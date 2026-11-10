@@ -58,7 +58,7 @@ test("la portada y las páginas de autenticación son públicas", async () => {
 });
 
 test("el dashboard y sus subrutas redirigen sin sesión", async () => {
-  for (const route of ["/dashboard", "/dashboard/accounts", "/dashboard/otra-ruta"]) {
+  for (const route of ["/dashboard", "/dashboard/accounts", "/dashboard/categories", "/dashboard/transactions", "/dashboard/otra-ruta"]) {
     const response = await fetch(`${baseUrl}${route}`, {
       redirect: "manual",
       headers: { accept: "text/html" },

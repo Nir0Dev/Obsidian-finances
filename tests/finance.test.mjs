@@ -1,0 +1,147 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { calculateBalances, decimalToCents, formatMoney, parsePositiveAmount } from "../src/lib/money.ts";
+import { createOwnCategory, deleteOwnCategory, listOwnCategories, parseCategoryInput, updateOwnCategory, CategoryDataError } from "../src/lib/categories.ts";
+import { createOwnTransaction, deleteOwnTransaction, listBalanceMovements, listOwnTransactions, parseTransactionInput, updateOwnTransaction, TransactionDataError } from "../src/lib/transactions.ts";
+import { createClerkSupabaseClient } from "../src/lib/supabase/client.ts";
+
+const ACCOUNT = "11111111-1111-4111-8111-111111111111";
+const CATEGORY = "22222222-2222-4222-8222-222222222222";
+const TX = "33333333-3333-4333-8333-333333333333";
+const OWNER = "user_synthetic_a";
+const input = { kind: "expense", amount: "12.50", account_id: ACCOUNT, category_id: CATEGORY, note: null, occurred_at: "2026-11-10T12:00:00-03:00" };
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+async function withMock(handler, run) {
+  const previous = [process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, globalThis.fetch];
+  process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
+  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_synthetic";
+  globalThis.fetch = async (source, init) => {
+    const request = new Request(source, init);
+    assert.equal(request.headers.get("authorization"), "Bearer synthetic-clerk-token");
+    assert.equal(request.headers.get("apikey"), "sb_publishable_synthetic");
+    return handler(request);
+  };
+  try { return await run(createClerkSupabaseClient(async () => "synthetic-clerk-token")); }
+  finally {
+    if (previous[0] === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL; else process.env.NEXT_PUBLIC_SUPABASE_URL = previous[0];
+    if (previous[1] === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY; else process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = previous[1];
+    globalThis.fetch = previous[2];
+  }
+}
+
+test("importes exactos y saldos independientes por moneda", () => {
+  assert.equal(parsePositiveAmount("0,01"), "0.01");
+  for (const bad of ["0", "-1", "1.234,56", "0.001", "1000000000000000000", "NaN"]) assert.equal(parsePositiveAmount(bad), null);
+  const balances = calculateBalances([
+    { id: "ars", currency_code: "ARS", opening_balance: "100.00" },
+    { id: "usd", currency_code: "USD", opening_balance: "-5.00" },
+  ], [
+    { account_id: "ars", currency_code: "ARS", kind: "income", amount: "0.10" },
+    { account_id: "ars", currency_code: "ARS", kind: "expense", amount: "0.20" },
+    { account_id: "usd", currency_code: "USD", kind: "income", amount: "1.00" },
+  ]);
+  assert.equal(formatMoney(balances.get("ars"), "ARS"), "ARS 99,90");
+  assert.equal(formatMoney(balances.get("usd"), "USD"), "−USD 4,00");
+  assert.equal(decimalToCents("123456789012345678.90"), 12345678901234567890n);
+  assert.throws(() => calculateBalances([{ id: "ars", currency_code: "ARS", opening_balance: "0.00" }], [{ account_id: "ars", currency_code: "USD", kind: "income", amount: "1.00" }]));
+});
+
+test("formularios rechazan categorías y movimientos inválidos", () => {
+  const form = new FormData();
+  form.set("name", "  Comida  "); form.set("kind", "expense");
+  assert.deepEqual(parseCategoryInput(form).value, { name: "Comida", kind: "expense" });
+  form.set("kind", "transfer"); assert.ok(parseCategoryInput(form).error);
+  const tx = new FormData();
+  for (const [key, value] of Object.entries({ ...input, amount: "12,50", occurred_at: "2026-11-10", note: "  comida  " })) tx.set(key, value ?? "");
+  assert.deepEqual(parseTransactionInput(tx).value, { ...input, note: "comida" });
+  for (const [field, bad] of [["amount", "0"], ["kind", "transfer"], ["account_id", "foreign"], ["occurred_at", "2026-02-30"]]) {
+    const old = tx.get(field); tx.set(field, bad); assert.ok(parseTransactionInput(tx).error); tx.set(field, old);
+  }
+});
+
+test("categorías: CRUD privado y conflicto al eliminar categoría usada", async () => {
+  const calls = [];
+  await withMock(async request => {
+    const url = new URL(request.url); calls.push([request.method, url.pathname]);
+    if (request.method === "GET") { assert.equal(url.searchParams.get("user_id"), `eq.${OWNER}`); return json([{ id: CATEGORY, name: "Comida", kind: "expense" }]); }
+    if (request.method === "POST") { assert.deepEqual(await request.json(), { name: "Comida", kind: "expense" }); return new Response(null, { status: 201 }); }
+    assert.equal(url.searchParams.get("id"), `eq.${CATEGORY}`);
+    assert.equal(url.searchParams.get("user_id"), `eq.${OWNER}`);
+    if (request.method === "PATCH") { assert.deepEqual(await request.json(), { name: "Supermercado" }); assert.equal(url.searchParams.get("kind"), "eq.expense"); return json({ id: CATEGORY }); }
+    return json({ code: "23503", message: "referenced" }, 409);
+  }, async client => {
+    assert.equal((await listOwnCategories(client, OWNER)).length, 1);
+    await createOwnCategory(client, { name: "Comida", kind: "expense" });
+    await updateOwnCategory(client, OWNER, CATEGORY, { name: "Supermercado", kind: "expense" });
+    await assert.rejects(deleteOwnCategory(client, OWNER, CATEGORY), error => error instanceof CategoryDataError && error.code === "23503");
+  });
+  assert.equal(calls.length, 4);
+});
+
+test("movimientos: valida pertenencia, tipo y moneda derivada antes de escribir", async () => {
+  const seen = [];
+  await withMock(async request => {
+    const url = new URL(request.url); seen.push([request.method, url.pathname]);
+    if (url.pathname.endsWith("/accounts")) { assert.equal(url.searchParams.get("user_id"), `eq.${OWNER}`); assert.equal(url.searchParams.get("id"), `eq.${ACCOUNT}`); return json({ id: ACCOUNT, currency_code: "ARS" }); }
+    if (url.pathname.endsWith("/categories")) { assert.equal(url.searchParams.get("user_id"), `eq.${OWNER}`); assert.equal(url.searchParams.get("kind"), "eq.expense"); return json({ id: CATEGORY }); }
+    assert.equal(request.method, "POST");
+    assert.deepEqual(await request.json(), { ...input, currency_code: "ARS" });
+    return new Response(null, { status: 201 });
+  }, client => createOwnTransaction(client, OWNER, input));
+  assert.equal(seen.length, 3);
+});
+
+test("movimientos: cuenta o categoría ajena impide escritura", async () => {
+  for (const missing of ["accounts", "categories"]) {
+    let writes = 0;
+    await withMock(request => {
+      const path = new URL(request.url).pathname;
+      if (path.endsWith("/transactions")) writes++;
+      return json(path.endsWith(`/${missing}`) ? null : { id: CATEGORY, currency_code: "ARS" });
+    }, client => assert.rejects(createOwnTransaction(client, OWNER, input), error => error instanceof TransactionDataError && error.code === (missing === "accounts" ? "account_missing" : "category_missing")));
+    assert.equal(writes, 0);
+  }
+});
+
+test("movimientos: consulta, edición y borrado filtran propietario y excluyen transferencias", async () => {
+  await withMock(async request => {
+    const url = new URL(request.url);
+    if (url.pathname.endsWith("/accounts")) return json({ id: ACCOUNT, currency_code: "ARS" });
+    if (url.pathname.endsWith("/categories")) return json({ id: CATEGORY });
+    assert.equal(url.searchParams.get("user_id"), `eq.${OWNER}`);
+    assert.equal(url.searchParams.get("kind"), "in.(income,expense)");
+    if (request.method === "PATCH" || request.method === "DELETE") { assert.equal(url.searchParams.get("id"), `eq.${TX}`); return json({ id: TX }); }
+    if (url.searchParams.get("select")?.includes("occurred_at")) return json([{ id: TX, ...input, currency_code: "ARS" }]);
+    return json([{ account_id: ACCOUNT, currency_code: "ARS", kind: "expense", amount: "12.50" }]);
+  }, async client => {
+    assert.equal((await listOwnTransactions(client, OWNER)).length, 1);
+    assert.equal((await listBalanceMovements(client, OWNER)).length, 1);
+    await updateOwnTransaction(client, OWNER, TX, input);
+    await deleteOwnTransaction(client, OWNER, TX);
+  });
+});
+
+test("ingreso usa categoría de ingreso y al editar un movimiento ajeno no se modifica nada", async () => {
+  const income = { ...input, kind: "income", amount: "0.01" };
+  await withMock(async request => {
+    const url = new URL(request.url);
+    if (url.pathname.endsWith("/accounts")) return json({ id: ACCOUNT, currency_code: "USD" });
+    if (url.pathname.endsWith("/categories")) { assert.equal(url.searchParams.get("kind"), "eq.income"); return json({ id: CATEGORY }); }
+    assert.equal(url.searchParams.get("user_id"), `eq.${OWNER}`);
+    assert.equal(url.searchParams.get("kind"), "in.(income,expense)");
+    assert.equal((await request.json()).currency_code, "USD");
+    return json(null);
+  }, client => assert.rejects(updateOwnTransaction(client, OWNER, TX, income), error => error instanceof TransactionDataError && error.code === "not_found"));
+});
+
+test("errores de Supabase se propagan sin exponer detalle de base de datos", async () => {
+  await withMock(request => {
+    const url = new URL(request.url);
+    if (url.pathname.endsWith("/categories")) return json({ code: "42501", message: "private internal detail" }, 403);
+    return json({ code: "42501", message: "private internal detail" }, 403);
+  }, async client => {
+    await assert.rejects(listOwnCategories(client, OWNER), error => error instanceof CategoryDataError && error.code === "42501" && !error.message.includes("private"));
+    await assert.rejects(listOwnTransactions(client, OWNER), error => error instanceof TransactionDataError && error.code === "42501" && !error.message.includes("private"));
+  });
+});

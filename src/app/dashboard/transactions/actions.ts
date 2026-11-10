@@ -1,0 +1,47 @@
+"use server";
+
+import { auth } from "@clerk/nextjs/server";
+import { revalidatePath } from "next/cache";
+import { parseAccountId } from "@/lib/accounts";
+import { createOwnTransaction, deleteOwnTransaction, parseTransactionInput, transactionErrorMessage, updateOwnTransaction, type TransactionState } from "@/lib/transactions";
+import { createServerSupabaseClient } from "@/lib/supabase/server";
+
+function revalidateFinancialPages() {
+  revalidatePath("/dashboard/transactions");
+  revalidatePath("/dashboard/accounts");
+}
+
+export async function createTransactionAction(_previous: TransactionState, form: FormData): Promise<TransactionState> {
+  const { userId } = await auth.protect();
+  const parsed = parseTransactionInput(form);
+  if (!("value" in parsed)) return { status: "error", message: parsed.error };
+  try {
+    await createOwnTransaction(createServerSupabaseClient(), userId, parsed.value);
+    revalidateFinancialPages();
+    return { status: "success", message: "Movimiento creado." };
+  } catch (error) { return { status: "error", message: transactionErrorMessage(error) }; }
+}
+
+export async function updateTransactionAction(_previous: TransactionState, form: FormData): Promise<TransactionState> {
+  const { userId } = await auth.protect();
+  const id = parseAccountId(form.get("id"));
+  if (!id) return { status: "error", message: "Movimiento inválido." };
+  const parsed = parseTransactionInput(form);
+  if (!("value" in parsed)) return { status: "error", message: parsed.error };
+  try {
+    await updateOwnTransaction(createServerSupabaseClient(), userId, id, parsed.value);
+    revalidateFinancialPages();
+    return { status: "success", message: "Movimiento actualizado." };
+  } catch (error) { return { status: "error", message: transactionErrorMessage(error) }; }
+}
+
+export async function deleteTransactionAction(_previous: TransactionState, form: FormData): Promise<TransactionState> {
+  const { userId } = await auth.protect();
+  const id = parseAccountId(form.get("id"));
+  if (!id) return { status: "error", message: "Movimiento inválido." };
+  try {
+    await deleteOwnTransaction(createServerSupabaseClient(), userId, id);
+    revalidateFinancialPages();
+    return { status: "success", message: "Movimiento eliminado." };
+  } catch (error) { return { status: "error", message: transactionErrorMessage(error) }; }
+}

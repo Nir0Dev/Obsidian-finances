@@ -1,6 +1,6 @@
 # Obsidian Finances 2.0
 
-Prototipo de finanzas personales para portfolio. La portada es pública; `/dashboard` y sus subrutas requieren una sesión de Clerk. `/dashboard/accounts` crea y consulta cuentas en Supabase. El resumen general todavía muestra cifras ficticias.
+Prototipo de finanzas personales para portfolio. La portada es pública; `/dashboard` y sus subrutas requieren una sesión de Clerk. Cuentas, categorías, ingresos y gastos se guardan en Supabase. El resumen general todavía muestra cifras ficticias.
 
 ## Stack
 
@@ -23,7 +23,7 @@ Abrí `http://localhost:3000` para la portada. Al entrar en `http://localhost:30
 
 Para usar cuentas reales, configurá personalmente en `.env.local` la URL pública `NEXT_PUBLIC_SUPABASE_URL` del proyecto `noajgkogaqoxzrnegxkl` y su `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` desde **Supabase Dashboard → Project Settings → API Keys**. También funciona la clave pública `NEXT_PUBLIC_SUPABASE_ANON_KEY` heredada. No uses `service_role` ni `sb_secret_` y no pegues claves en el chat. Reiniciá `npm run dev` después de editar el archivo.
 
-`http://localhost:3000/dashboard/accounts` muestra las cuentas del usuario autenticado y permite crear, editar y eliminar las propias. La migración `20261110163700_accounts_wallet.sql` permite guardar billeteras virtuales en el proyecto de desarrollo. El usuario confirmó la persistencia y el aislamiento con dos sesiones reales de Clerk; los detalles están en la guía de Fase 3B.
+`/dashboard/accounts` permite crear, editar y eliminar cuentas propias y muestra el saldo actual calculado. `/dashboard/categories` administra categorías propias; `/dashboard/transactions` registra ingresos y gastos en una cuenta y categoría compatibles. La migración `20261110163700_accounts_wallet.sql` permite billeteras virtuales. El resumen `/dashboard` sigue siendo una demostración con cifras ficticias. La comprobación manual de Fase 3C está en [docs/phase-3c.md](docs/phase-3c.md).
 
 ## Verificaciones
 
@@ -33,6 +33,7 @@ npm run typecheck
 npm run build
 npm run test:access
 npm run test:accounts
+npm run test:finance
 npm run test:supabase-client
 npx -y clerk@latest doctor
 ```
@@ -48,6 +49,8 @@ src/
       page.tsx           # Resumen ficticio
       loading.tsx        # Espera durante la comprobación de sesión
       accounts/          # Cuentas persistentes y acciones protegidas
+      categories/        # Categorías persistentes y acciones protegidas
+      transactions/      # Ingresos y gastos persistentes y acciones protegidas
     sign-in/             # Acceso con Clerk
     sign-up/             # Registro con Clerk
     globals.css          # Tokens visuales y Tailwind
@@ -58,9 +61,9 @@ src/
   proxy.ts               # Redirección temprana del dashboard
 ```
 
-Las rutas `/sign-in` y `/sign-up` son públicas. Además del proxy, el layout, las páginas privadas y cada Server Action de cuentas comprueban la sesión. `.env.example` documenta los nombres de variables sin incluir credenciales.
+Las rutas `/sign-in` y `/sign-up` son públicas. Además del proxy, el layout, las páginas privadas y cada Server Action financiera comprueban la sesión. `.env.example` documenta los nombres de variables sin incluir credenciales.
 
-La estructura SQL original está en [docs/phase-3a.md](docs/phase-3a.md). La [guía de Fase 3B](docs/phase-3b-accounts.md) explica cómo funcionan las cuentas y cómo verificar personalmente la persistencia y el aislamiento entre dos sesiones Clerk. El cliente Supabase usa el token de sesión obtenido por `accessToken`; cada solicitud crea su propio cliente. El formulario nunca envía `user_id`: la base lo obtiene del token y RLS comprueba el propietario. Los saldos `NUMERIC` se leen como texto para no perder precisión en JavaScript. Las escrituras se realizan en Server Actions protegidas y actualizan la página después de cada cambio.
+La estructura SQL original está en [docs/phase-3a.md](docs/phase-3a.md). La [guía de Fase 3B](docs/phase-3b-accounts.md) explica cómo se verificaron las cuentas. El cliente Supabase usa el token de sesión obtenido por `accessToken`; cada solicitud crea su propio cliente. Los formularios no envían `user_id`: la base lo obtiene del token y RLS comprueba el propietario. Los importes `NUMERIC` se leen como texto y se calculan en centavos exactos. No se guarda un saldo duplicado. Las escrituras se realizan en Server Actions protegidas y actualizan las páginas afectadas.
 
 ## Comprobación personal de la sesión
 

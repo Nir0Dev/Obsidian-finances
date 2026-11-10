@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { decimalToCents, formatMoney } from "./money.ts";
 
 export type AccountKind = "cash" | "bank" | "credit" | "investment" | "wallet";
 export type AccountCurrency = "ARS" | "USD";
@@ -69,20 +70,18 @@ export function parseAccountId(value: FormDataEntryValue | null): string | null 
 }
 
 export function formatAccountBalance(value: string, currency: AccountCurrency): string {
-  const [integer, fraction = "00"] = value.split(".");
-  const negative = integer.startsWith("-");
-  const digits = negative ? integer.slice(1) : integer;
-  return `${negative ? "−" : ""}${currency} ${digits.replace(/\B(?=(\d{3})+(?!\d))/g, ".")},${fraction.padEnd(2, "0")}`;
+  return formatMoney(decimalToCents(value), currency);
 }
 
 export async function listOwnAccounts(client: SupabaseClient, userId: string): Promise<Account[]> {
-  const { data, error } = await client
-    .from("accounts")
-    .select("id,name,kind,currency_code,opening_balance::text,created_at")
-    .eq("user_id", userId)
-    .order("created_at", { ascending: false });
-  if (error) throw new AccountDataError(error.code);
-  return (data ?? []) as Account[];
+  const rows: Account[] = [];
+  for (let start = 0; ; start += 500) {
+    const { data, error } = await client.from("accounts").select("id,name,kind,currency_code,opening_balance::text,created_at").eq("user_id", userId).order("created_at", { ascending: false }).order("id").range(start, start + 499);
+    if (error) throw new AccountDataError(error.code);
+    rows.push(...((data ?? []) as Account[]));
+    if (!data || data.length < 500) break;
+  }
+  return rows;
 }
 
 export async function createOwnAccount(client: SupabaseClient, input: AccountInput): Promise<void> {
