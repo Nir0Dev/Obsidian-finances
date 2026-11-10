@@ -1,0 +1,34 @@
+import Link from "next/link";
+import { Brand } from "@/components/brand";
+
+const navigation = [
+  { href: "/dashboard", label: "Resumen", number: "01" },
+  { href: "/dashboard#movimientos", label: "Movimientos", number: "02" },
+  { href: "/dashboard#presupuesto", label: "Presupuesto", number: "03" },
+];
+
+export default function DashboardLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  return (
+    <div className="mx-auto min-h-screen max-w-[1600px] lg:grid lg:grid-cols-[238px_minmax(0,1fr)]">
+      <aside className="border-b border-[var(--line)] px-6 py-6 sm:px-10 lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:border-b-0 lg:border-r lg:px-6 lg:py-8">
+        <Brand />
+        <div className="mt-8 hidden lg:block">
+          <p className="eyebrow px-3">ESPACIO PERSONAL</p>
+        </div>
+        <nav aria-label="Dashboard" className="mt-7 flex gap-1 overflow-x-auto lg:mt-5 lg:flex-col">
+          {navigation.map((item) => (
+            <Link key={item.href} className="flex shrink-0 items-center gap-3 rounded-md px-3 py-2.5 text-sm text-[var(--muted)] transition hover:bg-white/[0.05] hover:text-white" href={item.href}>
+              <span className="text-[10px] tabular-nums text-[var(--subtle)]">{item.number}</span>{item.label}
+            </Link>
+          ))}
+        </nav>
+        <div className="mt-auto hidden border-t border-[var(--line)] pt-6 lg:block">
+          <p className="eyebrow">MODO DEMO</p>
+          <p className="mt-2 text-xs leading-5 text-[var(--subtle)]">Datos ficticios para explorar la interfaz.</p>
+          <Link className="mt-5 inline-block text-xs text-[var(--muted)] hover:text-white" href="/">← Volver al inicio</Link>
+        </div>
+      </aside>
+      <main className="min-w-0 px-6 pb-16 pt-9 sm:px-10 lg:px-14 lg:pt-12">{children}</main>
+    </div>
+  );
+}

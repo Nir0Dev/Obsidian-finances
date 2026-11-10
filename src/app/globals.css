@@ -1,0 +1,30 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --canvas: #0e0f11;
+  --panel: #161719;
+  --raised: #1e2023;
+  --ink: #eceef0;
+  --muted: #a0a4ac;
+  --subtle: #858a93;
+  --line: #ffffff16;
+  --positive: #91b7a4;
+  --negative: #d49b9e;
+}
+
+@theme inline {
+  --color-background: var(--canvas);
+  --color-foreground: var(--ink);
+  --font-sans: Arial, Helvetica, sans-serif;
+}
+
+html { scroll-behavior: smooth; }
+body { background: var(--canvas); color: var(--ink); font-family: Arial, Helvetica, sans-serif; }
+::selection { background: var(--ink); color: var(--canvas); }
+:is(a, button):focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; }
+
+.eyebrow { color: var(--subtle); font-size: 10px; font-weight: 700; letter-spacing: .19em; }
+.button-primary { display: inline-flex; align-items: center; justify-content: center; gap: 1rem; min-height: 48px; padding: .75rem 1.25rem; border-radius: 7px; background: var(--ink); color: var(--canvas); font-size: 13px; font-weight: 700; transition: background .15s ease; }
+.button-primary:hover { background: #d5d8db; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { transition-duration: 0.01ms !important; } }
