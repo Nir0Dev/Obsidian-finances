@@ -6,8 +6,9 @@ import { Brand } from "@/components/brand";
 
 const navigation = [
   { href: "/dashboard", label: "Resumen", number: "01" },
-  { href: "/dashboard#movimientos", label: "Movimientos", number: "02" },
-  { href: "/dashboard#presupuesto", label: "Presupuesto", number: "03" },
+  { href: "/dashboard/accounts", label: "Cuentas", number: "02" },
+  { href: "/dashboard#movimientos", label: "Movimientos", number: "03" },
+  { href: "/dashboard#presupuesto", label: "Presupuesto", number: "04" },
 ];
 
 export default function DashboardLayout({ children }: Readonly<{ children: React.ReactNode }>) {
@@ -37,8 +38,8 @@ async function PrivateDashboardLayout({ children }: Readonly<{ children: React.R
         </nav>
         <div className="mt-5 border-t border-[var(--line)] pt-5 lg:mt-auto lg:pt-6">
           <AuthControls />
-          <p className="eyebrow mt-6">MODO DEMO</p>
-          <p className="mt-2 text-xs leading-5 text-[var(--subtle)]">Datos ficticios para explorar la interfaz.</p>
+          <p className="eyebrow mt-6">RESUMEN DEMO</p>
+          <p className="mt-2 text-xs leading-5 text-[var(--subtle)]">El resumen usa datos ficticios. Tus cuentas se guardan en Supabase.</p>
           <Link className="mt-5 inline-block text-xs text-[var(--muted)] hover:text-white" href="/">← Volver al inicio</Link>
         </div>
       </aside>

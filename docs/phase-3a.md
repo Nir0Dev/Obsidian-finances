@@ -1,5 +1,7 @@
 # Fase 3A — estructura financiera preparada
 
+**Actualización posterior:** el usuario confirmó que la migración inicial se aplicó al proyecto de desarrollo y que las pruebas SQL sintéticas pasaron. Este documento conserva el registro de la preparación anterior. La integración con dos sesiones reales de Clerk se verificó en [Fase 3B](phase-3b-accounts.md).
+
 ## Estado de la integración
 
 En este repositorio hay Clerk (`@clerk/nextjs`) y un cliente nuevo de Supabase (`@supabase/supabase-js`). `createServerSupabaseClient()` entrega a Supabase el token de sesión normal de Clerk mediante `accessToken: async () => (await auth()).getToken()`. No usa una plantilla JWT de Clerk ni una clave `service_role`. La prueba local comprueba la cabecera `Authorization` con un token sintético y una clave pública.
