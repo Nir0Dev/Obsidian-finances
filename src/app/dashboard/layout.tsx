@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AuthControls } from "@/components/auth-controls";
 import { Brand } from "@/components/brand";
 
 const navigation = [
@@ -22,8 +23,9 @@ export default function DashboardLayout({ children }: Readonly<{ children: React
             </Link>
           ))}
         </nav>
-        <div className="mt-auto hidden border-t border-[var(--line)] pt-6 lg:block">
-          <p className="eyebrow">MODO DEMO</p>
+        <div className="mt-5 border-t border-[var(--line)] pt-5 lg:mt-auto lg:pt-6">
+          <AuthControls />
+          <p className="eyebrow mt-6">MODO DEMO</p>
           <p className="mt-2 text-xs leading-5 text-[var(--subtle)]">Datos ficticios para explorar la interfaz.</p>
           <Link className="mt-5 inline-block text-xs text-[var(--muted)] hover:text-white" href="/">← Volver al inicio</Link>
         </div>

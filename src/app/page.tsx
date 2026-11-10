@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AuthControls } from "@/components/auth-controls";
 import { Brand } from "@/components/brand";
 import { Surface } from "@/components/surface";
 
@@ -7,9 +8,12 @@ export default function Home() {
     <div className="min-h-screen overflow-hidden">
       <header className="mx-auto flex max-w-7xl items-center justify-between px-6 py-7 sm:px-10">
         <Brand />
-        <Link className="text-sm text-[var(--muted)] transition hover:text-white" href="/dashboard">
-          Ver demo <span aria-hidden="true">↗</span>
-        </Link>
+        <div className="flex items-center gap-4 sm:gap-6">
+          <Link className="text-xs text-[var(--muted)] transition hover:text-white sm:text-sm" href="/dashboard">
+            Ver demo <span aria-hidden="true">↗</span>
+          </Link>
+          <AuthControls />
+        </div>
       </header>
 
       <main className="mx-auto grid max-w-7xl items-center gap-14 px-6 pb-20 pt-16 sm:px-10 lg:grid-cols-[1fr_0.9fr] lg:gap-20 lg:pb-28 lg:pt-28">
