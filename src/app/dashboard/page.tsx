@@ -1,3 +1,4 @@
+import { auth } from "@clerk/nextjs/server";
 import { Surface } from "@/components/surface";
 
 const movements = [
@@ -13,7 +14,9 @@ const categories = [
   { label: "Otros", amount: "$ 45.000", percent: 14 },
 ];
 
-export default function DashboardPage() {
+export default async function DashboardPage() {
+  await auth.protect();
+
   return (
     <div className="mx-auto max-w-6xl">
       <header className="flex flex-wrap items-start justify-between gap-5 border-b border-[var(--line)] pb-8">

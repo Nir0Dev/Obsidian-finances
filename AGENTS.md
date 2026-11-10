@@ -11,6 +11,6 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 # Obsidian Finances 2.0
 
 - Proyecto Next.js App Router con TypeScript y Tailwind. Usá `src/app` para rutas y `src/components` para piezas visuales compartidas.
-- Clerk está integrado para acceso con una aplicación de desarrollo existente. El dashboard sigue siendo una demo pública con datos ficticios. No agregues Supabase, datos reales ni otras integraciones sin una tarea que lo pida.
+- Clerk está vinculado a una aplicación de desarrollo existente. `/dashboard` y sus subrutas son privadas; comprobá la sesión en cada recurso de servidor nuevo. El cliente Supabase y la migración de Fase 3A están preparados, pero no aplicados; no uses datos reales sin una tarea que lo pida.
 - Mantené el diseño oscuro y sobrio. Preferí cambios pequeños y no copies código, configuración o secretos de `Bingx-Dashboard`.
 - Antes de un commit, ejecutá `npm run lint`, `npm run typecheck` y `npm run build`.

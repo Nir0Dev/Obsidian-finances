@@ -7,10 +7,13 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:access": "node --test tests/access.test.mjs",
+    "test:supabase-client": "node --test tests/supabase-client.test.mjs"
   },
   "dependencies": {
     "@clerk/nextjs": "^7.9.25",
+    "@supabase/supabase-js": "2.119.0",
     "next": "16.4.6",
     "react": "19.3.0",
     "react-dom": "19.3.0"

@@ -1,4 +1,6 @@
+import { auth } from "@clerk/nextjs/server";
 import Link from "next/link";
+import { Suspense } from "react";
 import { AuthControls } from "@/components/auth-controls";
 import { Brand } from "@/components/brand";
 
@@ -9,6 +11,16 @@ const navigation = [
 ];
 
 export default function DashboardLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  return (
+    <Suspense fallback={<div className="px-6 py-10 text-sm text-[var(--muted)]">Cargando espacio personal…</div>}>
+      <PrivateDashboardLayout>{children}</PrivateDashboardLayout>
+    </Suspense>
+  );
+}
+
+async function PrivateDashboardLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  await auth.protect();
+
   return (
     <div className="mx-auto min-h-screen max-w-[1600px] lg:grid lg:grid-cols-[238px_minmax(0,1fr)]">
       <aside className="border-b border-[var(--line)] px-6 py-6 sm:px-10 lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:border-b-0 lg:border-r lg:px-6 lg:py-8">

@@ -1,0 +1,75 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { createServer } from "node:net";
+import { after, before, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+let server;
+let baseUrl;
+let startupLog = "";
+
+function diagnostics() {
+  return startupLog.split(/\r?\n/).filter((line) => !/pk_|sk_|secret|token|key=/i.test(line)).slice(-14).join("\n");
+}
+
+before(async () => {
+  const reservation = createServer();
+  await new Promise((resolve, reject) => {
+    reservation.once("error", reject);
+    reservation.listen(0, "127.0.0.1", resolve);
+  });
+  const { port } = reservation.address();
+  await new Promise((resolve) => reservation.close(resolve));
+
+  baseUrl = `http://localhost:${port}`;
+  server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-H", "localhost", "-p", String(port)], {
+    cwd: root,
+    stdio: ["ignore", "pipe", "pipe"],
+    windowsHide: true,
+  });
+  for (const stream of [server.stdout, server.stderr]) {
+    stream.on("data", (chunk) => {
+      startupLog = `${startupLog}${chunk}`.slice(-1500);
+    });
+  }
+
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    if (server.exitCode !== null) throw new Error(`Next.js terminó antes de iniciar las pruebas (código ${server.exitCode}): ${startupLog}`);
+    try {
+      const response = await fetch(`${baseUrl}/icon.svg`, { signal: AbortSignal.timeout(1000) });
+      if (response.ok) return;
+    } catch {
+      // El servidor todavía está iniciando.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  throw new Error(`Next.js no respondió a tiempo: ${startupLog}`);
+});
+
+after(() => server?.kill());
+
+test("la portada y las páginas de autenticación son públicas", async () => {
+  for (const route of ["/", "/sign-in", "/sign-up"]) {
+    const response = await fetch(`${baseUrl}${route}`, { redirect: "manual" });
+    assert.equal(response.status, 200, `${route} debe permanecer pública\n${diagnostics()}`);
+  }
+});
+
+test("el dashboard y sus subrutas redirigen sin sesión", async () => {
+  for (const route of ["/dashboard", "/dashboard/otra-ruta"]) {
+    const response = await fetch(`${baseUrl}${route}`, {
+      redirect: "manual",
+      headers: { accept: "text/html" },
+    });
+    assert.ok(response.status >= 300 && response.status < 400, `${route} debe redirigir`);
+    const location = response.headers.get("location");
+    assert.ok(location, `${route} necesita una ubicación de redirección`);
+    assert.ok(
+      ["/sign-in", "/v1/client/handshake"].includes(new URL(location, baseUrl).pathname),
+      `la redirección debe iniciar el flujo de ingreso de Clerk\n${diagnostics()}`,
+    );
+    assert.ok(!(await response.text()).includes("Resumen financiero"), "el contenido privado no debe salir en la respuesta");
+  }
+});
