@@ -1,11 +1,41 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseAccountId } from "./accounts.ts";
 import { parsePositiveAmount, type BalanceMovement } from "./money.ts";
+import type { Transfer } from "./transfers.ts";
 
 export type TransactionKind = "income" | "expense";
-export type Transaction = { id: string; kind: TransactionKind; amount: string; currency_code: string; account_id: string; category_id: string; note: string | null; occurred_at: string; created_at: string };
+export type Transaction = { id: string; kind: TransactionKind; amount: string; currency_code: string; account_id: string | null; category_id: string; note: string | null; occurred_at: string; created_at: string };
 export type TransactionInput = { kind: TransactionKind; amount: string; account_id: string; category_id: string; note: string | null; occurred_at: string };
 export type TransactionState = { status: "idle" | "success" | "error"; message: string };
+
+export type MovementFeedItem =
+  | { type: "transaction"; data: Transaction }
+  | { type: "transfer"; data: Transfer };
+
+export function mergeMovementFeed(
+  transactions: Transaction[],
+  transfers: Transfer[],
+): MovementFeedItem[] {
+  return [
+    ...transactions.map((data) => ({
+      type: "transaction" as const,
+      data,
+    })),
+    ...transfers.map((data) => ({
+      type: "transfer" as const,
+      data,
+    })),
+  ]
+    .sort(
+      (a, b) =>
+        Date.parse(b.data.occurred_at) -
+          Date.parse(a.data.occurred_at) ||
+        Date.parse(b.data.created_at) -
+          Date.parse(a.data.created_at) ||
+        b.data.id.localeCompare(a.data.id),
+    )
+    .slice(0, 100);
+}
 
 export class TransactionDataError extends Error {
   readonly code: string;
@@ -47,7 +77,7 @@ export async function createOwnTransaction(client: SupabaseClient, userId: strin
 
 export async function updateOwnTransaction(client: SupabaseClient, userId: string, id: string, input: TransactionInput): Promise<void> {
   const payload = await checkedPayload(client, userId, input);
-  const { data, error } = await client.from("transactions").update(payload).eq("id", id).eq("user_id", userId).in("kind", ["income", "expense"]).select("id").maybeSingle();
+  const { data, error } = await client.from("transactions").update(payload).eq("currency_code", payload.currency_code).eq("id", id).eq("user_id", userId).in("kind", ["income", "expense"]).select("id").maybeSingle();
   if (error) throw new TransactionDataError(error.code);
   if (!data) throw new TransactionDataError("not_found");
 }
@@ -58,18 +88,22 @@ export async function deleteOwnTransaction(client: SupabaseClient, userId: strin
   if (!data) throw new TransactionDataError("not_found");
 }
 
-export async function listOwnTransactions(client: SupabaseClient, userId: string): Promise<Transaction[]> {
-  const { data, error } = await client.from("transactions").select("id,kind,amount::text,currency_code,account_id,category_id,note,occurred_at,created_at").eq("user_id", userId).in("kind", ["income", "expense"]).order("occurred_at", { ascending: false }).order("created_at", { ascending: false }).limit(100);
+export async function listOwnTransactions(client: SupabaseClient, userId: string, period?: { from: string; to: string }, unassigned = false): Promise<Transaction[]> {
+  let query = client.from("transactions").select("id,kind,amount::text,currency_code,account_id,category_id,note,occurred_at,created_at").eq("user_id", userId).in("kind", ["income", "expense"]);
+  if (unassigned) query = query.or("account_id.is.null,and(kind.eq.transfer,transfer_account_id.is.null)");
+  if (period) query = query.gte("occurred_at", period.from).lt("occurred_at", period.to);
+  const { data, error } = await query.order("occurred_at", { ascending: false }).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(100);
   if (error) throw new TransactionDataError(error.code);
   return (data ?? []) as Transaction[];
 }
 
-export async function listBalanceMovements(client: SupabaseClient, userId: string): Promise<BalanceMovement[]> {
-  const rows: BalanceMovement[] = [];
+
+export async function listBalanceMovements(client: SupabaseClient, userId: string): Promise<(BalanceMovement & { occurred_at: string })[]> {
+  const rows: (BalanceMovement & { occurred_at: string })[] = [];
   for (let start = 0; ; start += 500) {
-    const { data, error } = await client.from("transactions").select("account_id,currency_code,kind,amount::text").eq("user_id", userId).in("kind", ["income", "expense"]).order("id").range(start, start + 499);
+    const { data, error } = await client.from("transactions").select("account_id,transfer_account_id,currency_code,kind,amount::text,occurred_at").eq("user_id", userId).in("kind", ["income", "expense", "transfer"]).order("id").range(start, start + 499);
     if (error) throw new TransactionDataError(error.code);
-    rows.push(...((data ?? []) as BalanceMovement[]));
+    rows.push(...((data ?? []) as typeof rows));
     if (!data || data.length < 500) break;
   }
   return rows;
@@ -80,8 +114,91 @@ export function transactionErrorMessage(error: unknown): string {
   if (!(error instanceof TransactionDataError)) return "No pudimos conectar con Supabase. Intentá nuevamente.";
   if (error.code === "not_found") return "El movimiento no existe o no tenés permiso.";
   if (error.code === "account_missing") return "La cuenta no existe o no tenés permiso.";
+  if (error.code === "currency_mismatch") return "Elegí una cuenta de la moneda original del movimiento.";
   if (error.code === "category_missing") return "La categoría no coincide con el tipo o no tenés permiso.";
   if (error.code === "23503" || error.code === "23514") return "La cuenta, categoría, moneda o importe no cumplen las restricciones.";
   if (error.code === "42501") return "Tu sesión no tiene permiso. Volvé a iniciar sesión.";
   return "No pudimos guardar el movimiento. Intentá nuevamente.";
+}
+
+export type MonthlyMovement = {
+  kind: TransactionKind;
+  amount: string;
+  currency_code: string;
+  category_id: string;
+};
+
+export async function listOwnMonthlyMovements(
+  client: SupabaseClient,
+  userId: string,
+  from: string,
+  to: string,
+): Promise<MonthlyMovement[]> {
+  const rows: MonthlyMovement[] = [];
+
+  for (let start = 0; ; start += 500) {
+    const { data, error } = await client
+      .from("transactions")
+      .select("kind,amount::text,currency_code,category_id")
+      .eq("user_id", userId)
+      .in("kind", ["income", "expense"])
+      .gte("occurred_at", from)
+      .lt("occurred_at", to)
+      .order("id")
+      .range(start, start + 499);
+
+    if (error) throw new TransactionDataError(error.code);
+
+    rows.push(...((data ?? []) as MonthlyMovement[]));
+    if (!data || data.length < 500) break;
+  }
+
+  return rows;
+}
+
+export type MovementDay = {
+  key: string;
+  label: string;
+  items: MovementFeedItem[];
+};
+
+const dayKeyFormatter = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/Argentina/Buenos_Aires",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+const dayLabelFormatter = new Intl.DateTimeFormat("es-AR", {
+  timeZone: "America/Argentina/Buenos_Aires",
+  dateStyle: "long",
+});
+
+export function groupMovementFeedByDay(
+  items: MovementFeedItem[],
+): MovementDay[] {
+  const days = new Map<string, MovementDay>();
+
+  for (const item of items) {
+    const date = new Date(item.data.occurred_at);
+    const parts = dayKeyFormatter.formatToParts(date);
+    const part = (type: string) =>
+      parts.find((value) => value.type === type)?.value;
+
+    const key = `${part("year")}-${part("month")}-${part("day")}`;
+    let day = days.get(key);
+
+    if (!day) {
+      day = {
+        key,
+        label: dayLabelFormatter.format(date),
+        items: [],
+      };
+      days.set(key, day);
+    }
+
+    day.items.push(item);
+  }
+
+  return [...days.values()];
 }

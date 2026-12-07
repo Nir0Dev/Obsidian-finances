@@ -1,0 +1,25 @@
+.summary-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding-top: 20px; }
+.summary-currency-switch { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.summary-currency-option { display: grid; place-items: center; min-height: 40px; min-width: 64px; padding: 8px 16px; border-radius: 5px; color: var(--muted); font-size: 14px; font-weight: 600; transition: background-color 140ms ease, color 140ms ease; }
+.summary-currency-option:hover { background: var(--raised); color: var(--ink); }
+.summary-currency-option[aria-current] { background: var(--action); color: var(--action-ink); }
+.summary-activity { background: var(--panel); border-color: var(--line); }
+.activity-view-switch { display: inline-flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 24px; width: 100%; }
+.activity-view-switch button { min-height: 44px; padding: 8px 14px; border-bottom: 2px solid transparent; color: var(--muted); font-size: 14px; font-weight: 500; }
+.activity-view-switch button:hover { color: var(--ink); background: var(--raised); }
+.activity-view-switch button[aria-pressed="true"] { color: var(--action); border-bottom-color: var(--action); }
+/* Match Patrimonio's chart and legend, using a horizontal composition on desktop. */
+.summary-activity .patrimony-chart-content { gap: 28px; padding-top: 4px; }
+.summary-activity .patrimony-chart-ring { flex: 0 0 auto; }
+.summary-activity .patrimony-chart-legend { max-height: 320px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--accent-line) transparent; }
+.summary-activity .patrimony-chart-amount { font-size: clamp(14px, 2vw, 18px); }
+@media (min-width: 768px) {
+  .summary-activity .patrimony-chart-content { flex-direction: row; align-items: center; }
+  .summary-activity .patrimony-chart-ring { width: min(40%, 280px); }
+  .summary-activity .patrimony-chart-legend { flex: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .summary-currency-option, .summary-activity .patrimony-chart-segment path { transition: none; }
+}
+
+.summary-activity .patrimony-legend-group + .patrimony-legend-group { margin-top: 24px; }

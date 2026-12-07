@@ -1,0 +1,373 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-26T00:43:32.615Z",
+  "title": "Sistema de diseño de Obsidian Finances",
+  "extensions": {
+    "colorMeta": {
+      "canvas": {
+        "role": "neutral",
+        "displayName": "Grafito nocturno",
+        "tonalRamp": [
+          "oklch(15% 0.012 277.8)",
+          "oklch(26% 0.012 277.8)",
+          "oklch(38% 0.012 277.8)",
+          "oklch(49% 0.012 277.8)",
+          "oklch(61% 0.012 277.8)",
+          "oklch(72% 0.012 277.8)",
+          "oklch(84% 0.012 277.8)",
+          "oklch(95% 0.012 277.8)"
+        ]
+      },
+      "sidebar": {
+        "role": "neutral",
+        "displayName": "Grafito de navegación",
+        "tonalRamp": [
+          "oklch(15% 0.012 277.8)",
+          "oklch(26% 0.012 277.8)",
+          "oklch(38% 0.012 277.8)",
+          "oklch(49% 0.012 277.8)",
+          "oklch(61% 0.012 277.8)",
+          "oklch(72% 0.012 277.8)",
+          "oklch(84% 0.012 277.8)",
+          "oklch(95% 0.012 277.8)"
+        ]
+      },
+      "panel": {
+        "role": "neutral",
+        "displayName": "Grafito de panel",
+        "tonalRamp": [
+          "oklch(15% 0.019 276.0)",
+          "oklch(26% 0.019 276.0)",
+          "oklch(38% 0.019 276.0)",
+          "oklch(49% 0.019 276.0)",
+          "oklch(61% 0.019 276.0)",
+          "oklch(72% 0.019 276.0)",
+          "oklch(84% 0.019 276.0)",
+          "oklch(95% 0.019 276.0)"
+        ]
+      },
+      "raised": {
+        "role": "neutral",
+        "displayName": "Grafito elevado",
+        "tonalRamp": [
+          "oklch(15% 0.026 272.3)",
+          "oklch(26% 0.026 272.3)",
+          "oklch(38% 0.026 272.3)",
+          "oklch(49% 0.026 272.3)",
+          "oklch(61% 0.026 272.3)",
+          "oklch(72% 0.026 272.3)",
+          "oklch(84% 0.026 272.3)",
+          "oklch(95% 0.026 272.3)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Blanco frío",
+        "tonalRamp": [
+          "oklch(15% 0.009 279.7)",
+          "oklch(26% 0.009 279.7)",
+          "oklch(38% 0.009 279.7)",
+          "oklch(49% 0.009 279.7)",
+          "oklch(61% 0.009 279.7)",
+          "oklch(72% 0.009 279.7)",
+          "oklch(84% 0.009 279.7)",
+          "oklch(95% 0.009 279.7)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Plata secundaria",
+        "tonalRamp": [
+          "oklch(15% 0.027 276.3)",
+          "oklch(26% 0.027 276.3)",
+          "oklch(38% 0.027 276.3)",
+          "oklch(49% 0.027 276.3)",
+          "oklch(61% 0.027 276.3)",
+          "oklch(72% 0.027 276.3)",
+          "oklch(84% 0.027 276.3)",
+          "oklch(95% 0.027 276.3)"
+        ]
+      },
+      "subtle": {
+        "role": "neutral",
+        "displayName": "Plata auxiliar",
+        "tonalRamp": [
+          "oklch(15% 0.034 273.9)",
+          "oklch(26% 0.034 273.9)",
+          "oklch(38% 0.034 273.9)",
+          "oklch(49% 0.034 273.9)",
+          "oklch(61% 0.034 273.9)",
+          "oklch(72% 0.034 273.9)",
+          "oklch(84% 0.034 273.9)",
+          "oklch(95% 0.034 273.9)"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Divisor translúcido"
+      },
+      "positive": {
+        "role": "tertiary",
+        "displayName": "Verde de ingresos",
+        "tonalRamp": [
+          "oklch(15% 0.090 160.5)",
+          "oklch(26% 0.090 160.5)",
+          "oklch(38% 0.090 160.5)",
+          "oklch(49% 0.090 160.5)",
+          "oklch(61% 0.090 160.5)",
+          "oklch(72% 0.090 160.5)",
+          "oklch(84% 0.090 160.5)",
+          "oklch(95% 0.090 160.5)"
+        ]
+      },
+      "negative": {
+        "role": "tertiary",
+        "displayName": "Rosa de egresos y errores",
+        "tonalRamp": [
+          "oklch(15% 0.078 16.0)",
+          "oklch(26% 0.078 16.0)",
+          "oklch(38% 0.078 16.0)",
+          "oklch(49% 0.078 16.0)",
+          "oklch(61% 0.078 16.0)",
+          "oklch(72% 0.078 16.0)",
+          "oklch(84% 0.078 16.0)",
+          "oklch(95% 0.078 16.0)"
+        ]
+      },
+      "info": {
+        "role": "tertiary",
+        "displayName": "Cian informativo",
+        "tonalRamp": [
+          "oklch(15% 0.064 211.4)",
+          "oklch(26% 0.064 211.4)",
+          "oklch(38% 0.064 211.4)",
+          "oklch(49% 0.064 211.4)",
+          "oklch(61% 0.064 211.4)",
+          "oklch(72% 0.064 211.4)",
+          "oklch(84% 0.064 211.4)",
+          "oklch(95% 0.064 211.4)"
+        ]
+      },
+      "action": {
+        "role": "primary",
+        "displayName": "Índigo claro",
+        "tonalRamp": [
+          "oklch(15% 0.087 274.1)",
+          "oklch(26% 0.087 274.1)",
+          "oklch(38% 0.087 274.1)",
+          "oklch(49% 0.087 274.1)",
+          "oklch(61% 0.087 274.1)",
+          "oklch(72% 0.087 274.1)",
+          "oklch(84% 0.087 274.1)",
+          "oklch(95% 0.087 274.1)"
+        ]
+      },
+      "action-hover": {
+        "role": "primary",
+        "displayName": "Índigo de realce",
+        "tonalRamp": [
+          "oklch(15% 0.069 275.8)",
+          "oklch(26% 0.069 275.8)",
+          "oklch(38% 0.069 275.8)",
+          "oklch(49% 0.069 275.8)",
+          "oklch(61% 0.069 275.8)",
+          "oklch(72% 0.069 275.8)",
+          "oklch(84% 0.069 275.8)",
+          "oklch(95% 0.069 275.8)"
+        ]
+      },
+      "action-ink": {
+        "role": "primary",
+        "displayName": "Tinta índigo",
+        "tonalRamp": [
+          "oklch(15% 0.053 271.8)",
+          "oklch(26% 0.053 271.8)",
+          "oklch(38% 0.053 271.8)",
+          "oklch(49% 0.053 271.8)",
+          "oklch(61% 0.053 271.8)",
+          "oklch(72% 0.053 271.8)",
+          "oklch(84% 0.053 271.8)",
+          "oklch(95% 0.053 271.8)"
+        ]
+      },
+      "accent-soft": {
+        "role": "primary",
+        "displayName": "Índigo de selección",
+        "tonalRamp": [
+          "oklch(15% 0.050 272.1)",
+          "oklch(26% 0.050 272.1)",
+          "oklch(38% 0.050 272.1)",
+          "oklch(49% 0.050 272.1)",
+          "oklch(61% 0.050 272.1)",
+          "oklch(72% 0.050 272.1)",
+          "oklch(84% 0.050 272.1)",
+          "oklch(95% 0.050 272.1)"
+        ]
+      },
+      "accent-line": {
+        "role": "primary",
+        "displayName": "Borde índigo",
+        "tonalRamp": [
+          "oklch(15% 0.093 272.2)",
+          "oklch(26% 0.093 272.2)",
+          "oklch(38% 0.093 272.2)",
+          "oklch(49% 0.093 272.2)",
+          "oklch(61% 0.093 272.2)",
+          "oklch(72% 0.093 272.2)",
+          "oklch(84% 0.093 272.2)",
+          "oklch(95% 0.093 272.2)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Encabezado",
+        "purpose": "Título de Resumen desde sm."
+      },
+      "title": {
+        "displayName": "Título de bloque",
+        "purpose": "Identifica un grupo de datos o acciones."
+      },
+      "label": {
+        "displayName": "Etiqueta",
+        "purpose": "Nombre de campo, métrica o ayuda breve."
+      }
+    },
+    "shadows": [
+      {
+        "name": "button",
+        "value": "0 1px 2px rgb(0 0 0 / .2)",
+        "purpose": "Profundidad corta en botones."
+      },
+      {
+        "name": "button-hover",
+        "value": "0 3px 6px rgb(0 0 0 / .25)",
+        "purpose": "Realce al pasar el puntero."
+      },
+      {
+        "name": "dialog",
+        "value": "0 25px 50px -12px rgb(0 0 0 / .25)",
+        "purpose": "Sombra de diálogo sobre el velo oscuro."
+      }
+    ],
+    "motion": [
+      {
+        "name": "control",
+        "value": "150ms ease",
+        "purpose": "Transición de fondo, sombra y desplazamiento de los botones."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "0.01ms",
+        "purpose": "Acorta las transiciones con la preferencia de movimiento reducido."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "nav-inline",
+        "value": "480px"
+      },
+      {
+        "name": "activity-columns",
+        "value": "480px"
+      },
+      {
+        "name": "sm",
+        "value": "40rem"
+      },
+      {
+        "name": "md",
+        "value": "48rem"
+      },
+      {
+        "name": "lg",
+        "value": "64rem"
+      },
+      {
+        "name": "xl",
+        "value": "80rem"
+      },
+      {
+        "name": "2xl",
+        "value": "96rem"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Botón primario",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Acción principal para registrar o guardar.",
+      "html": "<button type=\"button\" class=\"ds-primary\">Crear ingreso o gasto</button>",
+      "css": ".ds-primary { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 12px 20px; border-radius: 6px; font: 600 14px \"IBM Plex Sans\", system-ui, sans-serif; box-shadow: 0 1px 2px rgb(0 0 0 / .2); transition: background 150ms ease, box-shadow 150ms ease, transform 150ms ease; border: 0; background: var(--action, #a9b7f3); color: var(--action-ink, #1d2440); }\n.ds-primary:hover { background: var(--action-hover, #c4ceff); }\n.ds-primary:focus-visible { outline: 2px solid var(--action, #a9b7f3); outline-offset: 4px; }\n.ds-primary:not(:disabled):active { transform: translateY(1px); }\n.ds-primary:disabled { opacity: .5; cursor: not-allowed; box-shadow: none; }\n@media (prefers-reduced-motion: reduce) { .ds-primary { transition-duration: .01ms; } }"
+    },
+    {
+      "name": "Botón secundario",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Acción complementaria con contorno y fondo transparente.",
+      "html": "<button type=\"button\" class=\"ds-secondary\">Transferir entre cuentas</button>",
+      "css": ".ds-secondary { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 12px 20px; border-radius: 6px; font: 600 14px \"IBM Plex Sans\", system-ui, sans-serif; box-shadow: 0 1px 2px rgb(0 0 0 / .2); transition: background 150ms ease, box-shadow 150ms ease, transform 150ms ease; border: 1px solid var(--subtle, #9ca2b9); background: transparent; color: var(--ink, #f0f1f8); }\n.ds-secondary:hover { background: var(--raised, #292d3b); }\n.ds-secondary:focus-visible { outline: 2px solid var(--action, #a9b7f3); outline-offset: 4px; }\n.ds-secondary:not(:disabled):active { transform: translateY(1px); }\n.ds-secondary:disabled { opacity: .5; cursor: not-allowed; box-shadow: none; }\n@media (prefers-reduced-motion: reduce) { .ds-secondary { transition-duration: .01ms; } }"
+    },
+    {
+      "name": "Campo con etiqueta",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Etiqueta persistente, ayuda próxima y foco visible.",
+      "html": "<label class=\"ds-field\">Importe <input inputmode=\"decimal\" placeholder=\"0,00\" aria-describedby=\"ds-amount-help\"><span id=\"ds-amount-help\">Hasta dos decimales.</span></label>",
+      "css": ".ds-field { display: block; max-width: 18rem; color: var(--muted, #b3b7ca); font: 12px/1.333 \"IBM Plex Sans\", system-ui, sans-serif; }\n.ds-field input { display: block; box-sizing: border-box; width: 100%; margin: 8px 0; padding: 10px 12px; font: 14px/1.4286 \"IBM Plex Sans\", system-ui, sans-serif; border: 1px solid var(--line, #ffffff22); border-radius: 6px; background: var(--canvas, #14151b); color: white; caret-color: var(--action, #a9b7f3); }\n.ds-field input::placeholder { color: var(--subtle, #9ca2b9); }\n.ds-field input:focus-visible { outline: 2px solid var(--action, #a9b7f3); outline-offset: 3px; }\n.ds-field span { color: var(--subtle, #9ca2b9); }\n@media (max-width: 639px) { .ds-field input { font-size: 16px; } }"
+    },
+    {
+      "name": "Navegación activa",
+      "kind": "nav",
+      "refersTo": "nav-current",
+      "description": "Selección de página con icono, texto y contorno índigo.",
+      "html": "<a href=\"/dashboard\" class=\"ds-nav\" aria-current=\"page\"><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 10h7V3H3v7Zm11 11h7v-7h-7v7ZM3 21h7v-7H3v7Zm11-11h7V3h-7v7Z\"/></svg> Resumen</a>",
+      "css": ".ds-nav { display: inline-flex; align-items: center; gap: 12px; min-height: 44px; box-sizing: border-box; padding: 10px 12px; text-decoration: none; border-radius: 6px; background: var(--accent-soft, #262d48); color: var(--action, #a9b7f3); box-shadow: inset 0 0 0 1px var(--accent-line, #515f98); font: 600 14px/1.4286 \"IBM Plex Sans\", system-ui, sans-serif; }\n.ds-nav:hover { color: var(--ink, #f0f1f8); }\n.ds-nav:focus-visible { outline: 2px solid var(--action, #a9b7f3); outline-offset: 4px; }"
+    },
+    {
+      "name": "Filtro activo",
+      "kind": "chip",
+      "refersTo": "filter-current",
+      "description": "Enlace que representa el filtro aplicado a Movimientos.",
+      "html": "<a href=\"/dashboard/transactions\" class=\"ds-filter\" aria-current=\"page\">Todos</a>",
+      "css": ".ds-filter { display: inline-flex; align-items: center; min-height: 44px; box-sizing: border-box; padding: 8px 12px; border-radius: 6px; border: 1px solid var(--accent-line, #515f98); background: var(--accent-soft, #262d48); color: var(--action, #a9b7f3); font: 14px/1.4286 \"IBM Plex Sans\", system-ui, sans-serif; text-decoration: none; }\n.ds-filter:focus-visible { outline: 2px solid var(--action, #a9b7f3); outline-offset: 4px; }"
+    },
+    {
+      "name": "Panel de contenido",
+      "kind": "card",
+      "refersTo": "surface",
+      "description": "Superficie compartida con borde fino y profundidad tonal.",
+      "html": "<div class=\"ds-panel\"><strong>Movimientos del mes</strong><p>No hay movimientos en este período.</p></div>",
+      "css": ".ds-panel { padding: 20px; border: 1px solid var(--line, #ffffff22); border-radius: 12px; color: var(--ink, #f0f1f8); background: var(--panel, #1d1f29); font: 14px/1.6 \"IBM Plex Sans\", system-ui, sans-serif; }\n.ds-panel strong { font-size: 18px; font-weight: 500; }\n.ds-panel p { margin: 12px 0 0; color: var(--muted, #b3b7ca); }"
+    },
+    {
+      "name": "Actividad por moneda",
+      "kind": "card",
+      "refersTo": "summary-activity",
+      "description": "Indicadores de ingresos, gastos y resultado en una sola moneda. La muestra usa datos sintéticos.",
+      "html": "<div class=\"ds-activity\"><strong>Actividad en ARS</strong><dl><div><dt>Ingresos del mes</dt><dd class=\"ds-positive\">+ARS 50.000,00</dd></div><div><dt>Gastos del mes</dt><dd class=\"ds-negative\">−ARS 35.000,00</dd></div><div><dt>Resultado del mes</dt><dd class=\"ds-positive\">+ARS 15.000,00</dd></div></dl></div>",
+      "css": ".ds-activity { padding: 20px; border: 1px solid var(--line, #ffffff22); border-radius: 12px; color: var(--ink, #f0f1f8); background: var(--panel, #1d1f29); font: 14px/1.6 \"IBM Plex Sans\", system-ui, sans-serif; background: var(--accent-soft, #262d48); border-color: var(--accent-line, #515f98); }\n.ds-activity strong { color: var(--action, #a9b7f3); }\n.ds-activity dl { display: flex; flex-wrap: wrap; gap: 16px; margin: 16px 0 0; }\n.ds-activity dt { color: var(--muted, #b3b7ca); font-size: 12px; }\n.ds-activity dd { margin: 4px 0 0; font-size: 18px; font-weight: 500; font-variant-numeric: tabular-nums; }\n.ds-activity .ds-positive { color: var(--positive, #8ed6b0); }\n.ds-activity .ds-negative { color: var(--negative, #e8a6a9); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Cuaderno financiero nocturno",
+    "overview": "Obsidian es sobrio y cercano. El grafito oscuro sostiene la lectura, el índigo marca acciones y selecciones, y las cifras se comparan con facilidad. Las superficies ordenan la información por tarea y mantienen los importes cerca de su moneda y período.\n\nLos controles buscan sentirse firmes y técnicos, con contornos claros. La dirección acordada para futuras iteraciones da más presencia a las capas y las sombras. Los valores de esta guía describen la interfaz vigente.",
+    "keyCharacteristics": [
+      "Grafito nocturno e índigo claro.",
+      "Cifras tabulares con moneda y signo visibles.",
+      "Controles firmes y contornos definidos.",
+      "Listas compactas con separadores y acciones accesibles."
+    ],
+    "rules": [],
+    "dos": [
+      "Reservá el índigo claro para acciones principales, foco y selecciones. Usá grafito para sostener el contenido.",
+      "Mostrá la moneda, el signo y el período junto a las cifras que los necesitan.",
+      "Usá iconos junto a nombres visibles. Conservá el foco visible y los nombres accesibles para acciones compactas.",
+      "Mantené los colores semánticos vinculados a su significado y acompañalos con texto o signos.",
+      "Aplicá la sombra de acuerdo con la profundidad real de cada elemento y mantené las listas fáciles de recorrer."
+    ],
+    "donts": []
+  }
+}

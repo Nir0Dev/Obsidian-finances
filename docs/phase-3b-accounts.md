@@ -25,7 +25,7 @@ Usá dos cuentas **de desarrollo** de Clerk que controles. Si solo tenés una, c
 4. Cerrá sesión con `UserButton`. Volvé a iniciar con A: la cuenta y el saldo modificado deben persistir.
 5. Cerrá sesión e iniciá con B. B no debe ver la cuenta de A. Creá una cuenta de prueba propia para disponer de su formulario de edición. Comprobá que la fila de B tiene su propio `user_id`.
 6. Para una prueba controlada de acceso cruzado, en la sesión B abrí el formulario «Editar cuenta» de **su cuenta de prueba**. En DevTools cambiá solo el valor del campo oculto `id` por el UUID de la cuenta de prueba de A y enviá el formulario con un nombre de prueba. La respuesta esperada es «La cuenta no existe o no tenés permiso». Iniciá nuevamente como A y comprobá que su fila no cambió. No uses el UUID de una cuenta real ajena a estas pruebas.
-7. Con B, eliminá su propia cuenta de prueba. Después, con A, eliminá la cuenta de prueba de A. Comprobá que desaparecen de la página y de Supabase. Si una cuenta tuviera movimientos, el borrado debe mostrar un error y conservarla.
+7. Con B, eliminá su propia cuenta de prueba. Después, con A, eliminá la cuenta de prueba de A. Comprobá que desaparecen de la página y de Supabase. La regla actual conserva sus movimientos con el método vacío al eliminar una cuenta. Ver docs/unassigned-movements.md para la migración aplicada y los controles de reasignación.
 
 La prueba con DevTools requiere cuidado: una vulneración podría cambiar la **cuenta de prueba** de A. Por eso se usa una fila descartable y se verifica el resultado después. La identidad SQL sintética de `finance_rls_sql_editor.sql` no sustituye estas sesiones reales, porque no verifica la firma ni la aceptación del token Clerk por Supabase.
 

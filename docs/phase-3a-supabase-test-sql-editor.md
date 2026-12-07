@@ -1,6 +1,6 @@
 # Fase 3A: validación manual en Supabase Test
 
-**Histórico:** la migración ya fue aplicada al proyecto `Obsidian-finances` (`noajgkogaqoxzrnegxkl`, `production`). **No ejecutes de nuevo la sección B de esta guía.** Para la validación actual, usá [la guía posterior a la migración](phase-3a-post-migration-rls.md).
+**Histórico:** la migración ya fue aplicada al proyecto `Obsidian-finances` (`noajgkogaqoxzrnegxkl`; el Dashboard mostró la rama `main` el 5 de diciembre de 2026). **No ejecutes de nuevo la sección B de esta guía.** Para la validación actual, usá [la guía posterior a la migración](phase-3a-post-migration-rls.md).
 
 Esta guía es para ejecutar **manualmente** en el SQL Editor del proyecto descartable `obsidian-finances-test`. No autoriza aplicar nada al proyecto principal. El archivo de migración es [finance_core.sql](../supabase/migrations/20261110142030_finance_core.sql); la prueba adaptada al Editor es [finance_rls_sql_editor.sql](../supabase/tests/finance_rls_sql_editor.sql).
 

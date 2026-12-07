@@ -49,9 +49,10 @@ test("importes exactos y saldos independientes por moneda", () => {
 
 test("formularios rechazan categorías y movimientos inválidos", () => {
   const form = new FormData();
-  form.set("name", "  Comida  "); form.set("kind", "expense");
-  assert.deepEqual(parseCategoryInput(form).value, { name: "Comida", kind: "expense" });
+  form.set("name", "  Comida  "); form.set("kind", "expense"); form.set("icon", "food"); form.set("icon_color", "#1baf7a");
+  assert.deepEqual(parseCategoryInput(form).value, { name: "Comida", kind: "expense", icon: "food", icon_color: "#1baf7a" });
   form.set("kind", "transfer"); assert.ok(parseCategoryInput(form).error);
+  form.set("kind", "expense"); form.set("icon", "<script>"); assert.ok(parseCategoryInput(form).error); form.set("icon", "food");
   const tx = new FormData();
   for (const [key, value] of Object.entries({ ...input, amount: "12,50", occurred_at: "2026-11-10", note: "  comida  " })) tx.set(key, value ?? "");
   assert.deepEqual(parseTransactionInput(tx).value, { ...input, note: "comida" });
@@ -64,19 +65,57 @@ test("categorías: CRUD privado y conflicto al eliminar categoría usada", async
   const calls = [];
   await withMock(async request => {
     const url = new URL(request.url); calls.push([request.method, url.pathname]);
-    if (request.method === "GET") { assert.equal(url.searchParams.get("user_id"), `eq.${OWNER}`); return json([{ id: CATEGORY, name: "Comida", kind: "expense" }]); }
-    if (request.method === "POST") { assert.deepEqual(await request.json(), { name: "Comida", kind: "expense" }); return new Response(null, { status: 201 }); }
+    if (url.pathname.endsWith("/rpc/ensure_default_categories")) {
+      assert.equal(request.method, "POST");
+      assert.deepEqual(await request.json(), {});
+      return json(18);
+    }
+    if (url.pathname.endsWith("/rpc/update_category_with_movements")) {
+      assert.deepEqual(await request.json(), { p_category_id: CATEGORY, p_name: "Supermercado", p_kind: "expense", p_icon: "food", p_icon_color: "#1baf7a", p_confirm_type_change: false });
+      return json(0);
+    }
+    if (request.method === "GET") { assert.equal(url.searchParams.get("user_id"), `eq.${OWNER}`); return json([{ id: CATEGORY, name: "Comida", kind: "expense", icon: "food", icon_color: "#1baf7a" }]); }
+    if (request.method === "POST") { assert.deepEqual(await request.json(), { name: "Comida", kind: "expense", icon: "food", icon_color: "#1baf7a" }); return new Response(null, { status: 201 }); }
     assert.equal(url.searchParams.get("id"), `eq.${CATEGORY}`);
     assert.equal(url.searchParams.get("user_id"), `eq.${OWNER}`);
-    if (request.method === "PATCH") { assert.deepEqual(await request.json(), { name: "Supermercado" }); assert.equal(url.searchParams.get("kind"), "eq.expense"); return json({ id: CATEGORY }); }
     return json({ code: "23503", message: "referenced" }, 409);
   }, async client => {
     assert.equal((await listOwnCategories(client, OWNER)).length, 1);
-    await createOwnCategory(client, { name: "Comida", kind: "expense" });
-    await updateOwnCategory(client, OWNER, CATEGORY, { name: "Supermercado", kind: "expense" });
+    await createOwnCategory(client, { name: "Comida", kind: "expense", icon: "food", icon_color: "#1baf7a" });
+    await updateOwnCategory(client, OWNER, CATEGORY, { name: "Supermercado", kind: "expense", icon: "food", icon_color: "#1baf7a" }, false);
     await assert.rejects(deleteOwnCategory(client, OWNER, CATEGORY), error => error instanceof CategoryDataError && error.code === "23503");
   });
-  assert.equal(calls.length, 4);
+  assert.equal(calls.length, 5);
+  assert.ok(calls[0][1].endsWith("/rpc/ensure_default_categories"));
+});
+
+test("una inicialización fallida no se confunde con una lista vacía", async () => {
+  let categoryReads = 0;
+  await withMock(request => {
+    const path = new URL(request.url).pathname;
+    if (path.endsWith("/rpc/ensure_default_categories")) {
+      return json({ code: "42501", message: "private detail" }, 403);
+    }
+    categoryReads += 1;
+    return json([]);
+  }, client => assert.rejects(
+    listOwnCategories(client, OWNER),
+    error => error instanceof CategoryDataError && error.code === "42501" && !error.message.includes("private"),
+  ));
+  assert.equal(categoryReads, 0);
+});
+
+test("las categorías existentes siguen disponibles antes de aplicar la migración", async () => {
+  await withMock(request => {
+    const url = new URL(request.url);
+    if (url.pathname.endsWith("/rpc/ensure_default_categories")) {
+      return json({ code: "PGRST202", message: "Function missing" }, 404);
+    }
+    assert.equal(url.searchParams.get("user_id"), `eq.${OWNER}`);
+    return json([{ id: CATEGORY, name: "Comida", kind: "expense" }]);
+  }, async client => {
+    assert.equal((await listOwnCategories(client, OWNER))[0].name, "Comida");
+  });
 });
 
 test("movimientos: valida pertenencia, tipo y moneda derivada antes de escribir", async () => {
@@ -110,7 +149,7 @@ test("movimientos: consulta, edición y borrado filtran propietario y excluyen t
     if (url.pathname.endsWith("/accounts")) return json({ id: ACCOUNT, currency_code: "ARS" });
     if (url.pathname.endsWith("/categories")) return json({ id: CATEGORY });
     assert.equal(url.searchParams.get("user_id"), `eq.${OWNER}`);
-    assert.equal(url.searchParams.get("kind"), "in.(income,expense)");
+    assert.equal(url.searchParams.get("kind"), url.searchParams.get("select")?.includes("transfer_account_id") ? "in.(income,expense,transfer)" : "in.(income,expense)");
     if (request.method === "PATCH" || request.method === "DELETE") { assert.equal(url.searchParams.get("id"), `eq.${TX}`); return json({ id: TX }); }
     if (url.searchParams.get("select")?.includes("occurred_at")) return json([{ id: TX, ...input, currency_code: "ARS" }]);
     return json([{ account_id: ACCOUNT, currency_code: "ARS", kind: "expense", amount: "12.50" }]);

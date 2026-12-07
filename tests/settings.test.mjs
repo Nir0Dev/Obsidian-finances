@@ -1,0 +1,108 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { listAccountTemplates, parseAccountTemplate, saveAccountTemplate } from "../src/lib/account-templates.ts";
+import { iconChoices, iconColors, iconChipBackground } from "../src/lib/appearance.ts";
+import { updateOwnCategory } from "../src/lib/categories.ts";
+import { createClerkSupabaseClient } from "../src/lib/supabase/client.ts";
+
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+test("los iconos Tabler están incluidos localmente y la paleta contrasta con el panel oscuro", () => {
+  const dir = new URL("../public/icons/tabler/", import.meta.url);
+  const files = readdirSync(dir).filter(name => name.endsWith(".svg"));
+  assert.equal(files.length, 86);
+  for (const name of files) assert.match(readFileSync(new URL(name, dir), "utf8"), /<svg[\s\S]*<\/svg>/);
+  assert.equal(iconChoices.length, 84);
+  assert.equal(new Set(iconChoices).size, 84);
+  const mapping = readFileSync(new URL("../src/app/dashboard/settings/settings-icon.tsx", import.meta.url), "utf8")
+    .split("const tablerFiles:")[1]?.split("};")[0];
+  assert.ok(mapping);
+  const svgNames = [...mapping.matchAll(/:\s*"([a-z0-9-]+)"/g)].map(match => match[1]);
+  assert.equal(svgNames.length, 86);
+  assert.equal(new Set(svgNames).size, 86);
+  for (const name of svgNames) assert.ok(files.includes(`${name}.svg`), `Falta el SVG ${name}`);
+  const luminance = hex => {
+    const [r, g, b] = [1, 3, 5].map(start => parseInt(hex.slice(start, start + 2), 16) / 255)
+      .map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  assert.equal(iconColors.length, 24);
+  assert.equal(new Set(iconColors).size, 24);
+  const migration = readFileSync(new URL("../supabase/migrations/20261125130000_settings_appearance.sql", import.meta.url), "utf8");
+  const sqlIcons = migration.match(/select p_icon in \(([\s\S]*?)\);/)?.[1];
+  const sqlColors = migration.match(/select p_color in \(([\s\S]*?)\);/)?.[1];
+  assert.ok(sqlIcons && sqlColors);
+  assert.deepEqual([...sqlIcons.matchAll(/'([a-z0-9-]+)'/g)].map(match => match[1]), [...iconChoices]);
+  assert.deepEqual([...sqlColors.matchAll(/'(#[0-9a-f]{6})'/g)].map(match => match[1]), [...iconColors]);
+  for (const color of iconColors) {
+    const background = iconChipBackground(color);
+    const foregroundLuminance = luminance(color);
+    const backgroundLuminance = luminance(background);
+    const ratio = (Math.max(foregroundLuminance, backgroundLuminance) + 0.05) /
+      (Math.min(foregroundLuminance, backgroundLuminance) + 0.05);
+    assert.ok(ratio >= 3, `${color} en ${background}: ${ratio.toFixed(2)}:1`);
+  }
+});
+
+async function withMock(handler, run) {
+  const previous = [process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, globalThis.fetch];
+  process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
+  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_synthetic";
+  globalThis.fetch = async (source, init) => {
+    const request = new Request(source, init);
+    assert.equal(request.headers.get("authorization"), "Bearer synthetic-clerk-token");
+    return handler(request);
+  };
+  try { return await run(createClerkSupabaseClient(async () => "synthetic-clerk-token")); }
+  finally {
+    if (previous[0] === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL; else process.env.NEXT_PUBLIC_SUPABASE_URL = previous[0];
+    if (previous[1] === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY; else process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = previous[1];
+    globalThis.fetch = previous[2];
+  }
+}
+
+test("valida nombre, tipo, icono y color del método", () => {
+  const form = new FormData();
+  form.set("kind", "wallet"); form.set("name", " Mi billetera ");
+  form.set("icon", "wallet"); form.set("icon_color", "#9085e9");
+  assert.deepEqual(parseAccountTemplate(form).value, { kind: "wallet", name: "Mi billetera", icon: "wallet", icon_color: "#9085e9" });
+  form.set("icon", "<script>"); assert.ok(parseAccountTemplate(form).error);
+  form.set("icon", "wallet"); form.set("kind", "service_role"); assert.ok(parseAccountTemplate(form).error);
+});
+
+test("carga plantillas privadas y guarda un cambio con token Clerk", async () => {
+  const requests = [];
+  await withMock(async request => {
+    const url = new URL(request.url); requests.push(request.method);
+    if (request.method === "GET") {
+      assert.equal(url.searchParams.get("user_id"), "eq.user_synthetic_a");
+      return json([{ kind: "wallet", name: "Mi billetera", icon: "coffee", icon_color: "#3987e5" }]);
+    }
+    assert.equal(request.method, "POST");
+    assert.deepEqual(await request.json(), { user_id: "user_synthetic_a", kind: "wallet", name: "Mi billetera", icon: "coffee", icon_color: "#3987e5" });
+    return new Response(null, { status: 201 });
+  }, async client => {
+    const templates = await listAccountTemplates(client, "user_synthetic_a");
+    assert.equal(templates.length, 4);
+    assert.equal(templates.find(template => template.kind === "wallet").label, "Mi billetera");
+    await saveAccountTemplate(client, "user_synthetic_a", { kind: "wallet", name: "Mi billetera", icon: "coffee", icon_color: "#3987e5" });
+  });
+  assert.deepEqual(requests, ["GET", "POST"]);
+});
+
+test("el cambio de tipo usa una RPC atómica y confirmación explícita", async () => {
+  await withMock(async request => {
+    assert.ok(new URL(request.url).pathname.endsWith("/rpc/update_category_with_movements"));
+    assert.deepEqual(await request.json(), {
+      p_category_id: "22222222-2222-4222-8222-222222222222",
+      p_name: "Salario", p_kind: "income", p_icon: "salary",
+      p_icon_color: "#1baf7a", p_confirm_type_change: true,
+    });
+    return json(3);
+  }, async client => {
+    assert.equal(await updateOwnCategory(client, "user_synthetic_a", "22222222-2222-4222-8222-222222222222", {
+      name: "Salario", kind: "income", icon: "salary", icon_color: "#1baf7a",
+    }, true), 3);
+  });
+});

@@ -13,6 +13,9 @@ export async function createCategoryAction(_previous: CategoryState, form: FormD
   try {
     await createOwnCategory(createServerSupabaseClient(), parsed.value);
     revalidatePath("/dashboard/categories");
+    revalidatePath("/dashboard/settings");
+    revalidatePath("/dashboard/transactions");
+    revalidatePath("/dashboard");
     return { status: "success", message: "Categoría creada." };
   } catch (error) { return { status: "error", message: categoryErrorMessage(error) }; }
 }
@@ -22,9 +25,13 @@ export async function updateCategoryAction(_previous: CategoryState, form: FormD
   const parsed = parseCategoryInput(form, true);
   if (!("value" in parsed) || !parsed.id) return { status: "error", message: "error" in parsed ? parsed.error : "Categoría inválida." };
   try {
-    await updateOwnCategory(createServerSupabaseClient(), userId, parsed.id, parsed.value);
+    const changed = await updateOwnCategory(createServerSupabaseClient(), userId, parsed.id, parsed.value, form.get("confirm_type_change") === "yes");
     revalidatePath("/dashboard/categories");
-    return { status: "success", message: "Categoría actualizada." };
+    revalidatePath("/dashboard/settings");
+    revalidatePath("/dashboard");
+    revalidatePath("/dashboard/transactions");
+    revalidatePath("/dashboard/accounts");
+    return { status: "success", message: changed > 0 ? `Categoría y ${changed} movimientos actualizados.` : "Categoría actualizada." };
   } catch (error) { return { status: "error", message: categoryErrorMessage(error) }; }
 }
 
@@ -35,6 +42,8 @@ export async function deleteCategoryAction(_previous: CategoryState, form: FormD
   try {
     await deleteOwnCategory(createServerSupabaseClient(), userId, id);
     revalidatePath("/dashboard/categories");
+    revalidatePath("/dashboard/settings");
+    revalidatePath("/dashboard");
     return { status: "success", message: "Categoría eliminada." };
   } catch (error) { return { status: "error", message: categoryErrorMessage(error) }; }
 }

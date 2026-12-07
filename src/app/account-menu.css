@@ -1,0 +1,62 @@
+:root[data-theme="light"] {
+  color-scheme: light;
+  --canvas: #f4f5f8;
+  --sidebar: #eef0f5;
+  --panel: #ffffff;
+  --raised: #e7eaf2;
+  --ink: #222633;
+  --muted: #596174;
+  --subtle: #626b80;
+  --line: #27314a29;
+  --positive: #216c49;
+  --negative: #a83848;
+  --info: #216d82;
+  --action: #4359a5;
+  --action-hover: #344783;
+  --action-ink: #ffffff;
+  --accent-soft: #e8ecfa;
+  --accent-line: #adb9df;
+}
+:root[data-theme="light"] .text-white,
+:root[data-theme="light"] .hover\:text-white:hover { color: var(--ink); }
+.brand-light { display: none; }
+:root[data-theme="light"] .brand-dark { display: none; }
+:root[data-theme="light"] .brand-light { display: block; }
+:root[data-theme="light"] .patrimony-chart-percentage { fill: #14151b; }
+
+.account-menu-position { justify-self: end; }
+.account-menu { position: relative; min-width: 0; }
+.account-menu-trigger { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px; border: 1px solid transparent; border-radius: 6px; text-align: left; color: var(--ink); }
+.account-menu-trigger:hover, .account-menu-trigger[aria-expanded="true"] { background: var(--raised); border-color: var(--line); }
+.account-menu-trigger > svg { width: 16px; height: 16px; flex: none; color: var(--muted); }
+.account-menu-identity { display: none; min-width: 0; flex: 1; }
+.account-menu-identity strong, .account-menu-identity span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-menu-identity strong { font-size: 14px; font-weight: 600; }
+.account-menu-identity span { margin-top: 2px; font-size: 12px; color: var(--muted); }
+.account-menu-panel { position: absolute; z-index: 40; top: calc(100% + 8px); right: 0; width: min(310px, calc(100vw - 32px)); max-height: calc(100dvh - 100px); overflow-y: auto; overscroll-behavior: contain; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); box-shadow: 0 12px 32px rgb(0 0 0 / .2); }
+.account-menu-header { padding: 12px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.account-menu-header strong, .account-menu-header span { display: block; overflow-wrap: anywhere; }
+.account-menu-header strong { font-size: 14px; }
+.account-menu-header span { margin-top: 4px; font-size: 12px; color: var(--muted); }
+.account-menu-panel > button, .account-menu-panel > a, .account-menu-footer > button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 10px 12px; border-radius: 6px; text-align: left; font-size: 14px; }
+.account-menu-panel svg { width: 18px; height: 18px; flex: none; color: var(--muted); }
+.account-menu-panel button:hover, .account-menu-panel a:hover { background: var(--raised); }
+.account-menu-theme { margin-block: 6px; padding: 12px; border-block: 1px solid var(--line); }
+.account-menu-theme > span { font-size: 12px; color: var(--muted); }
+.account-menu-theme > div { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-top: 8px; }
+.account-menu-theme button { display: flex; align-items: center; justify-content: center; min-height: 44px; padding: 6px; border: 1px solid var(--line); border-radius: 6px; }
+.account-menu-theme button svg { color: inherit; }
+.account-menu-theme button[aria-checked="true"] { border-color: var(--accent-line); background: var(--accent-soft); color: var(--action); font-weight: 600; }
+.account-menu-footer { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); }
+.account-menu-footer button { color: var(--negative); }
+.account-menu-footer button:disabled { opacity: .6; cursor: wait; }
+.account-menu-error { padding: 8px 12px; color: var(--negative); font-size: 12px; }
+.account-settings { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 20px; padding: 20px; }
+.account-settings-info { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.account-settings-info p { overflow-wrap: anywhere; }
+@media (min-width: 1024px) {
+  .account-menu-position { margin-top: auto; padding-top: 24px; width: 100%; order: 3; }
+  .account-menu-trigger { width: 100%; }
+  .account-menu-identity { display: block; }
+  .account-menu-panel { top: auto; bottom: calc(100% + 8px); right: auto; left: 0; }
+}

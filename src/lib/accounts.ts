@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { decimalToCents, formatMoney } from "./money.ts";
 
-export type AccountKind = "cash" | "bank" | "credit" | "investment" | "wallet";
+export type AccountKind = "cash" | "bank" | "credit" | "investment" | "wallet" | "other";
 export type AccountCurrency = "ARS" | "USD";
 
 export type Account = {
@@ -33,7 +33,7 @@ export class AccountDataError extends Error {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const AMOUNT = /^-?(?:0|[1-9]\d{0,17})(?:[.,]\d{1,2})?$/;
-const KINDS = ["cash", "bank", "credit", "investment", "wallet"];
+const KINDS = ["cash", "bank", "credit", "investment", "wallet", "other"];
 
 export function parseAccountInput(form: FormData): { value: AccountInput; error?: never } | { value?: never; error: string } {
   const rawName = form.get("name");

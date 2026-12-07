@@ -29,19 +29,28 @@ export function formatMoney(cents: bigint, currency: string): string {
 }
 
 export type BalanceAccount = { id: string; currency_code: string; opening_balance: string };
-export type BalanceMovement = { account_id: string; currency_code: string; kind: "income" | "expense"; amount: string };
+export type BalanceMovement = { account_id: string | null; transfer_account_id?: string | null; currency_code: string; kind: "income" | "expense" | "transfer"; amount: string };
 
 export function calculateBalances(accounts: BalanceAccount[], movements: BalanceMovement[]): Map<string, bigint> {
   const balances = new Map(accounts.map((account) => [account.id, decimalToCents(account.opening_balance)]));
   const currencies = new Map(accounts.map((account) => [account.id, account.currency_code]));
   for (const movement of movements) {
-    const balance = balances.get(movement.account_id);
-    if (balance === undefined || currencies.get(movement.account_id) !== movement.currency_code) {
-      throw new Error("Movimiento con cuenta o moneda incompatible");
-    }
     const amount = decimalToCents(movement.amount);
     if (amount <= 0n) throw new Error("Movimiento con importe inválido");
-    balances.set(movement.account_id, balance + (movement.kind === "income" ? amount : -amount));
+    if (!["income", "expense", "transfer"].includes(movement.kind)) throw new Error("Tipo de movimiento inválido");
+    const apply = (id: string | null | undefined, delta: bigint) => {
+      if (id == null) return;
+      const current = balances.get(id);
+      if (current === undefined || currencies.get(id) !== movement.currency_code) throw new Error("Movimiento con cuenta o moneda incompatible");
+      balances.set(id, current + delta);
+    };
+    if (movement.kind === "transfer") {
+      if (movement.account_id && movement.account_id === movement.transfer_account_id) throw new Error("Transferencia con destino incompatible");
+      apply(movement.account_id, -amount);
+      apply(movement.transfer_account_id, amount);
+    } else {
+      apply(movement.account_id, movement.kind === "income" ? amount : -amount);
+    }
   }
   return balances;
 }

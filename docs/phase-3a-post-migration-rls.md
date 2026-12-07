@@ -1,10 +1,10 @@
 # Fase 3A: prueba RLS después de la migración
 
-Destino informado por el usuario: **Obsidian-finances**, project ref `noajgkogaqoxzrnegxkl`, rama `production`. La migración `20261110142030_finance_core.sql` ya fue aplicada mediante CLI. **No volver a ejecutarla.** Este procedimiento no ejecuta SQL automáticamente.
+Destino: **Obsidian-finances**, project ref `noajgkogaqoxzrnegxkl`, rama `main` observada en el Dashboard el 5 de diciembre de 2026. La migración `20261110142030_finance_core.sql` ya fue aplicada mediante CLI. **No volver a ejecutarla.** Este procedimiento no ejecuta SQL automáticamente.
 
 ## Antes de la prueba
 
-1. Confirmá en el Dashboard el nombre, el ref de la URL y la rama `production`. El SQL Editor puede mostrar `current_database() = 'postgres'` en varios proyectos; eso no identifica el destino.
+1. Confirmá en el Dashboard el nombre, el ref de la URL y la rama `main`. El SQL Editor puede mostrar `current_database() = 'postgres'` en varios proyectos; eso no identifica el destino.
 2. En el SQL Editor de **ese** proyecto, ejecutá solo esta consulta de lectura. Esperado: `versiones = 1`, las tres tablas presentes y los tres conteos `0`. Si algo difiere, detenete; no corras el test.
 
 ```sql

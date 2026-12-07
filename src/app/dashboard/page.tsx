@@ -1,90 +1,340 @@
 import { auth } from "@clerk/nextjs/server";
+import Link from "next/link";
+import { Suspense } from "react";
 import { Surface } from "@/components/surface";
+import { RetryLoad } from "@/components/retry-load";
+import {
+  AccountDataError,
+  accountErrorMessage,
+  listOwnAccounts,
+} from "@/lib/accounts";
+import {
+  CategoryDataError,
+  categoryErrorMessage,
+  listOwnCategories,
+} from "@/lib/categories";
+import {
+  summarizeDashboard,
+  summarizeExpensesByCategory,
+  type CurrencySummary,
+  type CategoryExpense,
+} from "@/lib/dashboard";
+import {
+  calculateBalances,
+  decimalToCents,
+  formatMoney,
+} from "@/lib/money";
+import {
+  listBalanceMovements,
+  listOwnMonthlyMovements,
+  listOwnTransactions,
+  transactionErrorMessage,
+} from "@/lib/transactions";
+import {
+  listOwnTransfers,
+  TransferDataError,
+  transferErrorMessage,
+} from "@/lib/transfers";
+import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { dashboardMonth, dashboardMonths } from "@/lib/dashboard-month";
+import { DashboardMonthSelect } from "./dashboard-month-select";
+import "./accounts/patrimony.css";
+import "./activity.css";
+import { ActivityChart } from "@/components/activity-chart";
 
-const movements = [
-  { label: "Alquiler", category: "Hogar", date: "08 NOV", amount: "−$ 150.000", income: false },
-  { label: "Supermercado", category: "Alimentos", date: "06 NOV", amount: "−$ 38.200", income: false },
-  { label: "Ingreso mensual", category: "Ingresos", date: "05 NOV", amount: "+$ 840.000", income: true },
-];
+type RecentEntry = {
+  id: string;
+  occurredAt: string;
+  createdAt: string;
+  currency: string;
+  title: string;
+  detail: string;
+  amount: string;
+  kind: "income" | "expense" | "transfer";
+};
 
-const categories = [
-  { label: "Hogar", amount: "$ 150.000", percent: 46 },
-  { label: "Alimentos", amount: "$ 86.000", percent: 26 },
-  { label: "Transporte", amount: "$ 45.400", percent: 14 },
-  { label: "Otros", amount: "$ 45.000", percent: 14 },
-];
+type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
-export default async function DashboardPage() {
-  await auth.protect();
+const movementDate = new Intl.DateTimeFormat("es-AR", {
+  timeZone: "America/Argentina/Buenos_Aires",
+  dateStyle: "medium",
+});
+
+export default function DashboardPage({ searchParams }: { searchParams: SearchParams }) {
+  return (
+    <Suspense
+      fallback={<p role="status" className="text-sm text-[var(--muted)]">Cargando resumen…</p>}
+    >
+      <DashboardContent searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+async function DashboardContent({ searchParams }: { searchParams: SearchParams }) {
+  const { userId } = await auth.protect();
+  const params = await searchParams;
+  const requestedMonth = params.mes;
+  const currency = params.moneda === "USD" ? "USD" : "ARS";
+  let month = dashboardMonth(undefined);
+  let months: ReturnType<typeof dashboardMonths> = [];
+
+  let summaries: CurrencySummary[] = [];
+  let categoryExpenses: CategoryExpense[] = [];
+  let categoryIncomes: CategoryExpense[] = [];
+  let accountRows: {
+    id: string;
+    name: string;
+    currency: string;
+    balance: bigint;
+  }[] = [];
+  let recent: RecentEntry[] = [];
+  let hasAccounts = false;
+  let loadError: string | null = null;
+
+  try {
+    const client = createServerSupabaseClient();
+
+    const [accounts, balanceMovements, categories] = await Promise.all([
+      listOwnAccounts(client, userId),
+      listBalanceMovements(client, userId),
+      listOwnCategories(client, userId),
+    ]);
+    months = dashboardMonths(balanceMovements);
+    month = months.find(({ value }) => value === requestedMonth) ?? months[0] ?? month;
+
+    const [monthlyMovements, transactions, transfers] = await Promise.all([
+      listOwnMonthlyMovements(client, userId, month.from, month.to),
+      listOwnTransactions(client, userId, month),
+      listOwnTransfers(client, userId, month),
+    ]);
+
+    hasAccounts = accounts.length > 0 || balanceMovements.length > 0;
+    const balances = calculateBalances(accounts, balanceMovements);
+
+    summaries = summarizeDashboard(
+      accounts,
+      balances,
+      monthlyMovements,
+    );
+    categoryExpenses = summarizeExpensesByCategory(
+      categories,
+      monthlyMovements,
+    );
+    categoryIncomes = summarizeExpensesByCategory(categories, monthlyMovements, "income");
+
+    accountRows = accounts.map((account) => {
+      const balance = balances.get(account.id);
+      if (balance === undefined) {
+        throw new Error("Falta el saldo de una cuenta");
+      }
+
+      return {
+        id: account.id,
+        name: account.name,
+        currency: account.currency_code,
+        balance,
+      };
+    });
+
+    const accountNames = new Map(
+      accounts.map((account) => [account.id, account.name]),
+    );
+    const categoryNames = new Map(
+      categories.map((category) => [category.id, category.name]),
+    );
+
+    recent = [
+      ...transactions.map((transaction) => ({
+        id: transaction.id,
+        occurredAt: transaction.occurred_at,
+        createdAt: transaction.created_at,
+        currency: transaction.currency_code,
+        title:
+          categoryNames.get(transaction.category_id) ??
+          (transaction.kind === "income" ? "Ingreso" : "Gasto"),
+        detail: `${accountNames.get(transaction.account_id ?? "") ?? "Sin método"}${transaction.note ? ` · ${transaction.note}` : ""
+          }`,
+        amount: `${transaction.kind === "income" ? "+" : "−"
+          }${formatMoney(
+            decimalToCents(transaction.amount),
+            transaction.currency_code,
+          )}`,
+        kind: transaction.kind,
+      })),
+      ...transfers.map((transfer) => ({
+        id: transfer.id,
+        occurredAt: transfer.occurred_at,
+        createdAt: transfer.created_at,
+        currency: transfer.currency_code,
+        title: "Transferencia",
+        detail: `${accountNames.get(transfer.account_id ?? "") ?? "Sin método"
+          } → ${accountNames.get(transfer.transfer_account_id ?? "") ?? "Sin método"
+          }${transfer.note ? ` · ${transfer.note}` : ""}`,
+        amount: formatMoney(
+          decimalToCents(transfer.amount),
+          transfer.currency_code,
+        ),
+        kind: "transfer" as const,
+      })),
+    ]
+      .filter(entry => entry.currency === currency)
+      .sort(
+        (a, b) =>
+          Date.parse(b.occurredAt) - Date.parse(a.occurredAt) ||
+          Date.parse(b.createdAt) - Date.parse(a.createdAt),
+      )
+      .slice(0, 5);
+  } catch (error) {
+    loadError =
+      error instanceof AccountDataError
+        ? accountErrorMessage(error)
+        : error instanceof CategoryDataError
+          ? categoryErrorMessage(error)
+          : error instanceof TransferDataError
+            ? transferErrorMessage(error)
+            : transactionErrorMessage(error);
+  }
+
+  summaries = [summaries.find(summary => summary.currency === currency) ?? { currency, balance: 0n, income: 0n, expense: 0n }];
+  categoryExpenses = categoryExpenses.filter(item => item.currency === currency);
+  accountRows = accountRows.filter(account => account.currency === currency);
 
   return (
     <div className="mx-auto max-w-6xl">
-      <header className="flex flex-wrap items-start justify-between gap-5 border-b border-[var(--line)] pb-8">
-        <div>
-          <p className="eyebrow">TU PANORAMA / NOVIEMBRE 2026</p>
-          <h1 className="mt-3 text-3xl font-medium tracking-[-0.045em] text-white sm:text-4xl">Resumen financiero</h1>
-          <p className="mt-3 text-sm text-[var(--muted)]">Una lectura simple de tu mes.</p>
-        </div>
-        <span className="rounded-full border border-[var(--line)] px-3 py-1.5 text-xs text-[var(--muted)]">● Datos de ejemplo</span>
+      <header>
+        <h1 className="border-b border-[var(--line)] pb-5 text-2xl text-[var(--ink)] sm:text-3xl">Resumen financiero</h1>
+        {!loadError && months.length > 0 && (
+          <div className="summary-controls">
+            <DashboardMonthSelect value={month.value} months={months} currency={currency} />
+            <nav aria-label="Moneda del resumen" className="summary-currency-switch">
+              {(["ARS", "USD"] as const).map(unit => <Link key={unit}
+                href={`/dashboard?mes=${month.value}&moneda=${unit}`} scroll={false}
+                aria-current={unit === currency ? "true" : undefined}
+                className="summary-currency-option">{unit}</Link>)}
+            </nav>
+          </div>
+        )}
       </header>
 
-      <section aria-labelledby="balance-title" className="grid gap-4 pt-8 lg:grid-cols-[1.3fr_1fr]">
-        <Surface className="relative overflow-hidden p-7 sm:p-9">
-          <span className="absolute bottom-0 left-0 top-0 w-[2px] bg-white/35" />
-          <p id="balance-title" className="text-sm text-[var(--muted)]">Balance disponible</p>
-          <p className="mt-4 text-4xl font-medium tracking-[-0.055em] tabular-nums text-white sm:text-5xl">$ 1.284.500</p>
-          <p className="mt-4 text-xs text-[var(--subtle)]">ARS · monto ficticio</p>
-          <div className="mt-9 border-t border-[var(--line)] pt-5 text-xs text-[var(--muted)]">Tu punto de partida para decidir con calma.</div>
+      {loadError ? (
+        <Surface className="mt-8 p-6">
+          <p role="alert" className="text-sm text-[var(--negative)]">
+            {loadError}
+          </p>
+          <RetryLoad />
         </Surface>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1">
-          <Surface className="flex items-center justify-between gap-4 px-6 py-5">
-            <div><p className="text-xs text-[var(--muted)]">Ingresos del mes</p><p className="mt-2 text-xl font-medium tabular-nums text-[var(--positive)]">+$ 840.000</p></div>
-            <span aria-hidden="true" className="text-xl text-[var(--positive)]">↗</span>
-          </Surface>
-          <Surface className="flex items-center justify-between gap-4 px-6 py-5">
-            <div><p className="text-xs text-[var(--muted)]">Gastos del mes</p><p className="mt-2 text-xl font-medium tabular-nums text-[var(--negative)]">−$ 326.400</p></div>
-            <span aria-hidden="true" className="text-xl text-[var(--negative)]">↘</span>
-          </Surface>
-        </div>
-      </section>
+      ) : !hasAccounts ? (
+        <Surface className="mt-6 p-5 sm:p-7">
+          <h2 className="text-lg font-medium text-[var(--ink)]">Todavía no tenés cuentas</h2>
+          <p className="mt-2 text-sm text-[var(--muted)]">Creá una cuenta para registrar movimientos y ver tu resumen mensual.</p>
+          <Link
+            href="/dashboard/accounts"
+            className="button-primary button-create mt-4"
+          >
+            Crear mi primera cuenta
+          </Link>
+        </Surface>
+      ) : (
+        <>
+          <section aria-label={`Actividad de ${month.label} por moneda`} className="grid gap-4 pt-5">
+            {summaries.map((summary) => {
+              return (
+                <Surface key={summary.currency} className="summary-activity min-w-0 p-5 sm:p-6">
+                  <h2 className="text-lg font-medium tracking-tight text-[var(--ink)]">Actividad en {summary.currency}</h2>
+                  <ActivityChart summary={summary}
+                    expenses={categoryExpenses.filter(item => item.currency === summary.currency)}
+                    incomes={categoryIncomes.filter(item => item.currency === summary.currency)} />
+                  <p className="mt-4 [overflow-wrap:anywhere] border-t border-[var(--line)] pt-3 text-xs text-[var(--muted)]">
+                    Saldo actual <span className={`ml-1 font-medium tabular-nums ${summary.balance < 0n ? "text-[var(--negative)]" : "text-[var(--action)]"}`}>{formatMoney(summary.balance, summary.currency)}</span>
+                  </p>
+                </Surface>
+              );
+            })}
+          </section>
 
-      <div className="mt-9 grid gap-5 xl:grid-cols-[1.1fr_0.9fr]">
-        <section id="movimientos" aria-labelledby="movements-title" className="scroll-mt-8">
-          <Surface className="h-full p-6 sm:p-7">
-            <div className="flex items-baseline justify-between gap-3">
-              <h2 id="movements-title" className="text-lg font-medium text-white">Movimientos recientes</h2>
-              <span className="text-xs text-[var(--subtle)]">Muestra ilustrativa</span>
-            </div>
-            <div className="mt-6">
-              {movements.map((movement) => (
-                <div key={movement.label} className="flex items-center justify-between gap-4 border-t border-[var(--line)] py-4 first:border-t-0">
-                  <div className="min-w-0"><p className="truncate text-sm text-white">{movement.label}</p><p className="mt-1 text-xs text-[var(--subtle)]">{movement.category} · {movement.date}</p></div>
-                  <span className={`shrink-0 text-sm font-medium tabular-nums ${movement.income ? "text-[var(--positive)]" : "text-[var(--ink)]"}`}>{movement.amount}</span>
-                </div>
-              ))}
-            </div>
-          </Surface>
-        </section>
+          <p className="mt-3 text-xs text-[var(--muted)]">El resultado es ingresos menos gastos del mes, sin transferencias. Los saldos actuales incluyen todos los movimientos, independientemente del mes elegido.</p>
 
-        <section id="presupuesto" aria-labelledby="budget-title" className="scroll-mt-8">
-          <Surface className="h-full p-6 sm:p-7">
-            <h2 id="budget-title" className="text-lg font-medium text-white">Presupuesto del mes</h2>
-            <div className="mt-6 flex items-baseline justify-between gap-3"><span className="text-sm text-[var(--muted)]">Utilizado</span><span className="text-sm font-medium tabular-nums text-white">$ 326.400 <span className="text-[var(--subtle)]">/ $ 500.000</span></span></div>
-            <div aria-label="65 % del presupuesto utilizado" role="img" className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/10"><div className="h-full w-[65%] rounded-full bg-[var(--ink)]" /></div>
-            <p className="mt-3 text-xs text-[var(--subtle)]">Quedan $ 173.600 · valores ficticios</p>
-            <div className="mt-7 space-y-4 border-t border-[var(--line)] pt-6">
-              {categories.map((category) => (
-                <div key={category.label} className="grid grid-cols-[88px_1fr_auto] items-center gap-3 text-xs">
-                  <span className="text-[var(--muted)]">{category.label}</span>
-                  <div className="h-1 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-white/55" style={{ width: `${category.percent}%` }} /></div>
-                  <span className="tabular-nums text-[var(--ink)]">{category.amount}</span>
+
+          <div className="grid items-start gap-6 pt-6">
+            <section aria-labelledby="recent-title" className="min-w-0">
+              <Surface className="p-5 sm:p-6">
+                <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-4">
+                  <h2 id="recent-title" className="text-lg font-medium text-[var(--ink)]">
+                    Movimientos del mes
+                  </h2>
+                  <Link href="/dashboard/transactions" className="inline-flex min-h-11 items-center text-sm text-[var(--action)] underline hover:text-[var(--action-hover)]">
+                    Ver historial
+                  </Link>
                 </div>
-              ))}
-            </div>
-          </Surface>
-        </section>
-      </div>
-      <p className="mt-8 text-xs text-[var(--subtle)]">Prototipo visual. Sin cuentas, almacenamiento ni conexión bancaria.</p>
+
+                {recent.length === 0 ? (
+                  <p className="mt-3 text-sm text-[var(--muted)]">
+                    No hay movimientos en {currency} durante {month.label}.
+                  </p>
+                ) : (
+                  <ul role="list" className="mt-2 divide-y divide-[var(--line)]">
+                    {recent.map((entry) => (
+                      <li
+                        key={entry.id}
+                        className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 py-3"
+                      >
+                        <div className="min-w-0 flex-[1_1_9rem]">
+                          <p className="[overflow-wrap:anywhere] text-sm font-medium text-[var(--ink)]">{entry.title}</p>
+                          <p className="mt-1 [overflow-wrap:anywhere] text-xs text-[var(--subtle)]">
+                            {entry.detail} ·{" "}
+                            <time dateTime={entry.occurredAt}>{movementDate.format(new Date(entry.occurredAt))}</time>
+                          </p>
+                        </div>
+                        <span
+                          className={`ml-auto max-w-full text-right [overflow-wrap:anywhere] text-sm font-medium tabular-nums ${entry.kind === "income"
+                            ? "text-[var(--positive)]"
+                            : entry.kind === "expense" ? "text-[var(--negative)]" : "text-[var(--info)]"
+                            }`}
+                        >
+                          {entry.amount}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Surface>
+            </section>
+
+          </div>
+          <section aria-labelledby="accounts-title" className="pt-6">
+            <Surface className="p-5 sm:p-6">
+              <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-4">
+                <h2 id="accounts-title" className="text-lg font-medium text-[var(--ink)]">
+                  Cuentas · saldos actuales
+                </h2>
+                <Link
+                  href="/dashboard/accounts"
+                  className="inline-flex min-h-11 items-center text-sm text-[var(--action)] underline hover:text-[var(--action-hover)]"
+                >
+                  Ver todas ({accountRows.length})
+                </Link>
+              </div>
+
+              {accountRows.length === 0 && <p className="mt-3 text-sm text-[var(--muted)]">No tenés cuentas en {currency}.</p>}
+              <ul role="list" className="mt-2 divide-y divide-[var(--line)]">
+                {accountRows.slice(0, 4).map((account) => (
+                  <li
+                    key={account.id}
+                    className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3"
+                  >
+                    <p className="min-w-0 flex-[1_1_9rem] [overflow-wrap:anywhere] text-sm text-[var(--ink)]">
+                      {account.name}
+                    </p>
+                    <p className={`ml-auto max-w-full text-right [overflow-wrap:anywhere] text-sm font-medium tabular-nums ${account.balance < 0n ? "text-[var(--negative)]" : "text-[var(--action)]"}`}>
+                      {formatMoney(account.balance, account.currency)}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </Surface>
+          </section>
+        </>
+      )}
     </div>
   );
 }

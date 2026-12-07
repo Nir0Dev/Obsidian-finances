@@ -1,10 +1,17 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { DialogSuccess } from "@/components/dialog-success";
+
+import { useActionState, useEffect, useId, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useFormStatus } from "react-dom";
 import type { Account } from "@/lib/accounts";
 import type { Category } from "@/lib/categories";
 import type { Transaction, TransactionKind, TransactionState } from "@/lib/transactions";
+import { decimalToCents, formatMoney } from "@/lib/money";
+import { clearValidControl, FormFeedback, markInvalidControl, positiveAmountHelp, positiveAmountPattern } from "@/components/form-feedback";
+import { CategoryForm } from "../categories/category-form";
 import { createTransactionAction, deleteTransactionAction, updateTransactionAction } from "./actions";
 
 const initial: TransactionState = { status: "idle", message: "" };
@@ -18,29 +25,66 @@ const dateInArgentina = (date: Date) => {
 export function TransactionForm({ accounts, categories, transaction }: { accounts: Account[]; categories: Category[]; transaction?: Transaction }) {
   const [state, action] = useActionState(transaction ? updateTransactionAction : createTransactionAction, initial);
   const [kind, setKind] = useState<TransactionKind>(transaction?.kind ?? "expense");
+  const [creatingCategory, setCreatingCategory] = useState(false);
+  const router = useRouter();
+  const feedbackId = useId();
+  const amountHelpId = useId();
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => { if (!transaction && state.status === "success") form.current?.reset(); }, [transaction, state]);
   const available = categories.filter(category => category.kind === kind);
   const canSave = accounts.length > 0 && available.length > 0;
-  return <form action={action} ref={form} className="grid gap-4 sm:grid-cols-2">
+  return <><form action={action} ref={form} aria-describedby={state.status === "error" ? feedbackId : undefined} onInvalid={markInvalidControl} onInput={clearValidControl} className="grid gap-4 sm:grid-cols-2"><DialogSuccess state={state} />
     {transaction && <input type="hidden" name="id" value={transaction.id} />}
-    <label className="block"><span className="text-xs text-[var(--muted)]">Tipo</span><select className={control} name="kind" value={kind} onChange={event => setKind(event.target.value as TransactionKind)}><option value="expense">Gasto</option><option value="income">Ingreso</option></select></label>
-    <label className="block"><span className="text-xs text-[var(--muted)]">Importe</span><input className={control} name="amount" inputMode="decimal" required defaultValue={transaction?.amount ?? ""} placeholder="0,00" /></label>
-    <label className="block"><span className="text-xs text-[var(--muted)]">Cuenta</span><select className={control} name="account_id" defaultValue={transaction?.account_id ?? accounts[0]?.id} required>{accounts.map(account => <option key={account.id} value={account.id}>{account.name} · {account.currency_code}</option>)}</select></label>
+    <label className="block"><span className="text-xs text-[var(--muted)]">Tipo</span><select className={control} name="kind" value={kind} onChange={event => { setKind(event.target.value as TransactionKind); setCreatingCategory(false); }}><option value="expense">Gasto</option><option value="income">Ingreso</option></select></label>
+    <label className="block"><span className="text-xs text-[var(--muted)]">Importe</span><input className={control} name="amount" inputMode="decimal" required pattern={positiveAmountPattern} title={positiveAmountHelp} aria-describedby={amountHelpId} defaultValue={transaction?.amount ?? ""} placeholder="0,00" /><span id={amountHelpId} className="mt-2 block text-xs text-[var(--subtle)]">Mayor que cero, hasta dos decimales y sin separadores de miles.</span></label>
+    <label className="block"><span className="text-xs text-[var(--muted)]">Cuenta</span><select className={control} name="account_id" defaultValue={transaction?.account_id ?? accounts[0]?.id} required>{accounts.filter(account => !transaction || account.currency_code === transaction.currency_code).map(account => <option key={account.id} value={account.id}>{account.name} · {account.currency_code}</option>)}</select></label>
     <label className="block"><span className="text-xs text-[var(--muted)]">Categoría</span><select key={kind} className={control} name="category_id" defaultValue={transaction?.kind === kind ? transaction.category_id : available[0]?.id} required>{available.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
     <label className="block"><span className="text-xs text-[var(--muted)]">Fecha</span><input className={control} name="occurred_at" type="date" required defaultValue={transaction ? dateInArgentina(new Date(transaction.occurred_at)) : dateInArgentina(new Date())} /></label>
     <label className="block"><span className="text-xs text-[var(--muted)]">Descripción (opcional)</span><input className={control} name="note" maxLength={240} defaultValue={transaction?.note ?? ""} placeholder="Ej. Compra semanal" /></label>
-    {!canSave && <p className="text-xs text-[var(--muted)] sm:col-span-2">Necesitás una cuenta y una categoría de {kind === "expense" ? "gasto" : "ingreso"}.</p>}
-    <div className="flex flex-wrap items-center gap-3 sm:col-span-2"><Submit label={transaction ? "Guardar cambios" : "Crear movimiento"} disabled={!canSave} /><p role="status" className={`text-xs ${state.status === "error" ? "text-[var(--negative)]" : "text-[var(--positive)]"}`}>{state.message}</p></div>
-  </form>;
+    {accounts.length === 0 && <Link href="/dashboard/accounts" className="text-sm underline sm:col-span-2">Crear una cuenta para registrar este movimiento</Link>}
+    {available.length === 0 && <div className="text-sm text-[var(--muted)] sm:col-span-2"><p>Necesitás una categoría de {kind === "expense" ? "gasto" : "ingreso"}.</p><button type="button" className="button-create mt-2 inline-flex min-h-11 items-center gap-2 text-left underline" onClick={() => setCreatingCategory(true)}>Crear categoría de {kind === "expense" ? "gasto" : "ingreso"} sin salir</button></div>}
+    <div className="flex flex-wrap items-center gap-3 sm:col-span-2"><Submit label={transaction ? "Guardar cambios" : "Crear movimiento"} creating={!transaction} disabled={!canSave} /><FormFeedback id={feedbackId} state={state} /></div>
+  </form>
+  {creatingCategory && available.length === 0 && <section className="mt-6 space-y-4 border-t border-[var(--line)] pt-5" aria-label="Crear categoría sin perder el movimiento"><h3 className="font-medium">Nueva categoría de {kind === "expense" ? "gasto" : "ingreso"}</h3><CategoryForm key={kind} initialKind={kind} onCreated={() => { router.refresh(); setCreatingCategory(false); }} /><button type="button" className="min-h-11 text-sm underline" onClick={() => setCreatingCategory(false)}>Cancelar creación de categoría</button></section>}
+  </>;
 }
 
-export function DeleteTransaction({ id }: { id: string }) {
-  const [state, action] = useActionState(deleteTransactionAction, initial);
-  return <details><summary className="cursor-pointer text-xs text-[var(--negative)]">Eliminar</summary><form action={action} className="mt-3 space-y-3 rounded-md border border-[var(--line)] p-3"><input type="hidden" name="id" value={id} /><p className="text-xs text-[var(--muted)]">El saldo se recalculará al eliminarlo.</p><Submit label="Confirmar eliminación" /><p role="status" className="text-xs text-[var(--negative)]">{state.message}</p></form></details>;
+export function DeleteTransaction({ transaction, accountName, categoryName, onCancel }: { transaction: Transaction; accountName: string; categoryName: string; onCancel?: () => void }) {
+  const [state, action] = useActionState(
+    deleteTransactionAction,
+    initial,
+  );
+
+  return (
+    <form
+      action={action}
+      className="space-y-4 rounded-md border border-[var(--negative)]/40 bg-[var(--canvas)] p-4"
+    ><DialogSuccess state={state} />
+      <input type="hidden" name="id" value={transaction.id} />
+      <dl className="space-y-2 text-sm [overflow-wrap:anywhere]">
+        <div><dt className="text-[var(--muted)]">{transaction.kind === "income" ? "Ingreso" : "Gasto"}</dt><dd className="font-medium">{formatMoney(decimalToCents(transaction.amount), transaction.currency_code)}</dd></div>
+        <div><dt className="text-[var(--muted)]">Cuenta</dt><dd>{accountName}</dd></div>
+        <div><dt className="text-[var(--muted)]">Categoría</dt><dd>{categoryName}</dd></div>
+        <div><dt className="text-[var(--muted)]">Fecha</dt><dd>{new Intl.DateTimeFormat("es-AR", { timeZone: "America/Argentina/Buenos_Aires", dateStyle: "medium" }).format(new Date(transaction.occurred_at))}</dd></div>
+        {transaction.note && <div><dt className="text-[var(--muted)]">Descripción</dt><dd>{transaction.note}</dd></div>}
+      </dl>
+      <p className="text-sm text-[var(--muted)]">
+        Esta eliminación no se puede deshacer. El saldo de la cuenta se recalculará.
+      </p>
+      <Submit label="Confirmar eliminación" />
+      {onCancel && <button type="button" className="button-secondary ml-3" onClick={onCancel}>Cancelar</button>}
+      <p
+        role="status"
+        aria-live="polite"
+        className="text-xs text-[var(--negative)]"
+      >
+        {state.message}
+      </p>
+    </form>
+  );
 }
 
-function Submit({ label, disabled = false }: { label: string; disabled?: boolean }) {
+function Submit({ label, creating = false, disabled = false }: { label: string; creating?: boolean; disabled?: boolean }) {
   const { pending } = useFormStatus();
-  return <button type="submit" disabled={pending || disabled} className="button-primary disabled:opacity-60">{pending ? "Guardando…" : label}</button>;
+  return <button type="submit" disabled={pending || disabled} className={`button-primary ${creating ? "button-create" : ""} disabled:opacity-60`}>{pending ? "Guardando…" : label}</button>;
 }

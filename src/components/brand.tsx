@@ -1,10 +1,11 @@
 import Link from "next/link";
+import Image from "next/image";
 
-export function Brand() {
+export function Brand({ large = false }: { large?: boolean }) {
   return (
-    <Link aria-label="Obsidian Finances, inicio" className="inline-flex items-center gap-3 text-sm font-semibold tracking-[-0.02em] text-white" href="/">
-      <span aria-hidden="true" className="grid h-8 w-8 place-items-center rounded-md border border-white/25 bg-white/5 text-lg leading-none">✦</span>
-      <span>Obsidian <span className="font-normal text-[var(--muted)]">Finances</span></span>
+    <Link aria-label="Obsidian Finances, inicio" className={`block max-w-full rounded-md ${large ? "w-[260px]" : "w-[188px]"}`} href="/">
+      <Image src="/brand/obsidian-wordmark.svg" alt="" width={2280} height={950} loading="eager" className="brand-dark block h-auto w-full" />
+      <Image src="/brand/obsidian-wordmark-light.svg" alt="" width={2280} height={950} loading="eager" className="brand-light block h-auto w-full" />
     </Link>
   );
 }

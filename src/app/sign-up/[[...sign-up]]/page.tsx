@@ -1,12 +1,10 @@
 import { SignUp } from "@clerk/nextjs";
-import { Suspense } from "react";
+import { AccessShell } from "@/components/access-shell";
 
 export default function SignUpPage() {
   return (
-    <div className="flex min-h-screen items-center justify-center">
-      <Suspense>
-        <SignUp />
-      </Suspense>
-    </div>
+    <AccessShell label="Crear una cuenta de acceso">
+      <SignUp />
+    </AccessShell>
   );
 }

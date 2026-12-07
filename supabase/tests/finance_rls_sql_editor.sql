@@ -1,4 +1,4 @@
--- Solo en el SQL Editor del proyecto ref noajgkogaqoxzrnegxkl, rama production.
+-- Solo en el SQL Editor del proyecto ref noajgkogaqoxzrnegxkl, rama main (verificar antes de ejecutar).
 -- Ejecutar el archivo completo en una sola consulta. IDs y montos sintéticos.
 -- Ante cualquier error no capturado, detenerse; no interpretar un resultado parcial.
 -- PASS solo es válido si aparece antes de ROLLBACK y no hubo errores.

@@ -1,38 +1,191 @@
 import { auth } from "@clerk/nextjs/server";
-import { Suspense } from "react";
 import Link from "next/link";
+import { Suspense } from "react";
 import { Surface } from "@/components/surface";
-import { accountErrorMessage, listOwnAccounts, type Account } from "@/lib/accounts";
-import { categoryErrorMessage, listOwnCategories, type Category } from "@/lib/categories";
-import { decimalToCents, formatMoney } from "@/lib/money";
-import { listOwnTransactions, transactionErrorMessage, type Transaction } from "@/lib/transactions";
+import {
+  AccountDataError,
+  accountErrorMessage,
+  listOwnAccounts,
+  type Account,
+} from "@/lib/accounts";
+import {
+  CategoryDataError,
+  categoryErrorMessage,
+  listOwnCategories,
+  type Category,
+} from "@/lib/categories";
+import {
+  listOwnTransactions,
+  mergeMovementFeed,
+  transactionErrorMessage,
+  type Transaction,
+  groupMovementFeedByDay
+} from "@/lib/transactions";
+import {
+  listOwnTransfers,
+  TransferDataError,
+  transferErrorMessage,
+  type Transfer,
+} from "@/lib/transfers";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { TransactionForm, DeleteTransaction } from "./transaction-form";
+import { NewMovementActions } from "./new-movement-actions";
+import { MovementCard } from "./movement-card";
+import { RetryLoad } from "@/components/retry-load";
+import { TransferAction } from "../transfers/transfer-action";
 
-export default function TransactionsPage() {
-  return <Suspense fallback={<p className="text-sm text-[var(--muted)]">Cargando movimientos…</p>}><TransactionsContent /></Suspense>;
+
+type SearchParams = Promise<
+  Record<string, string | string[] | undefined>
+>;
+
+export default function TransactionsPage({
+  searchParams,
+}: {
+  searchParams: SearchParams;
+}) {
+  return (
+    <Suspense
+      fallback={
+        <p role="status" className="text-sm text-[var(--muted)]">
+          Cargando movimientos…
+        </p>
+      }
+    >
+      <TransactionsContent searchParams={searchParams} />
+    </Suspense>
+  );
 }
 
-async function TransactionsContent() {
+async function TransactionsContent({
+  searchParams,
+}: {
+  searchParams: SearchParams;
+}) {
   const { userId } = await auth.protect();
-  let accounts: Account[] = [], categories: Category[] = [], transactions: Transaction[] = [];
-  let error: string | null = null;
+  const params = await searchParams;
+  const onlyTransfers = params.tipo === "traspaso";
+  const unassigned = params.metodo === "sin-asignar";
+  let accounts: Account[] = [];
+  let categories: Category[] = [];
+  let transactions: Transaction[] = [];
+  let transfers: Transfer[] = [];
+  let loadError: string | null = null;
+
   try {
     const client = createServerSupabaseClient();
-    [accounts, categories, transactions] = await Promise.all([listOwnAccounts(client, userId), listOwnCategories(client, userId), listOwnTransactions(client, userId)]);
-  } catch (cause) {
-    error = cause instanceof Error && cause.message.includes("cuentas") ? accountErrorMessage(cause) : cause instanceof Error && cause.message.includes("categorías") ? categoryErrorMessage(cause) : transactionErrorMessage(cause);
+    [accounts, categories, transactions, transfers] = await Promise.all([
+      listOwnAccounts(client, userId),
+      listOwnCategories(client, userId),
+      listOwnTransactions(client, userId, undefined, unassigned),
+      listOwnTransfers(client, userId, undefined, unassigned),
+    ]);
+  } catch (error) {
+    loadError =
+      error instanceof AccountDataError
+        ? accountErrorMessage(error)
+        : error instanceof CategoryDataError
+          ? categoryErrorMessage(error)
+          : error instanceof TransferDataError
+            ? transferErrorMessage(error)
+            : transactionErrorMessage(error);
   }
-  const names = new Map(accounts.map(account => [account.id, account.name]));
-  const categoryNames = new Map(categories.map(category => [category.id, category.name]));
-  return <div className="mx-auto max-w-6xl">
-    <header className="border-b border-[var(--line)] pb-8"><p className="eyebrow">TU PATRIMONIO / MOVIMIENTOS</p><h1 className="mt-3 text-3xl font-medium tracking-[-0.045em] text-white sm:text-4xl">Ingresos y gastos</h1><p className="mt-3 text-sm text-[var(--muted)]">Registrá movimientos en tus cuentas. La moneda se toma de cada cuenta.</p></header>
-    <div className="grid gap-5 pt-8 xl:grid-cols-[minmax(0,1fr)_minmax(310px,0.8fr)]">
-      <section className="min-w-0"><h2 className="mb-4 text-lg font-medium text-white">Movimientos recientes</h2>
-        {error ? <Surface className="p-6"><p role="alert" className="text-sm text-[var(--negative)]">{error}</p></Surface> : transactions.length === 0 ? <Surface className="p-8"><p className="text-sm text-white">Todavía no tenés movimientos.</p><p className="mt-2 text-sm text-[var(--muted)]">Creá una cuenta y una categoría para empezar.</p></Surface> : <div className="space-y-3">{transactions.map(transaction => <Surface key={transaction.id} className="p-5"><div className="flex flex-wrap justify-between gap-4"><div><p className="font-medium text-white">{categoryNames.get(transaction.category_id) ?? "Categoría"}</p><p className="mt-1 text-xs text-[var(--muted)]">{names.get(transaction.account_id) ?? "Cuenta"} · {new Intl.DateTimeFormat("es-AR", { timeZone: "America/Argentina/Buenos_Aires", dateStyle: "medium" }).format(new Date(transaction.occurred_at))}</p>{transaction.note && <p className="mt-2 text-xs text-[var(--subtle)]">{transaction.note}</p>}</div><p className={`text-lg font-medium tabular-nums ${transaction.kind === "income" ? "text-[var(--positive)]" : "text-[var(--ink)]"}`}>{transaction.kind === "income" ? "+" : "−"}{formatMoney(decimalToCents(transaction.amount), transaction.currency_code)}</p></div><div className="mt-4 flex flex-wrap gap-6 border-t border-[var(--line)] pt-4"><details className="min-w-48 flex-1"><summary className="cursor-pointer text-xs text-[var(--muted)]">Editar movimiento</summary><div className="mt-4"><TransactionForm transaction={transaction} accounts={accounts} categories={categories} /></div></details><DeleteTransaction id={transaction.id} /></div></Surface>)}</div>}
-        {!error && transactions.length === 100 && <p className="mt-4 text-xs text-[var(--muted)]">Se muestran los 100 movimientos más recientes. El saldo considera todos los movimientos.</p>}
-      </section>
-      <section><Surface className="p-6 sm:p-7"><p className="eyebrow">NUEVO REGISTRO</p><h2 className="mb-3 mt-3 text-lg font-medium text-white">Agregar movimiento</h2><p className="mb-6 text-xs text-[var(--muted)]">{accounts.length === 0 ? <Link href="/dashboard/accounts" className="underline">Primero creá una cuenta</Link> : categories.length === 0 ? <Link href="/dashboard/categories" className="underline">Primero creá una categoría</Link> : "Importes positivos, con hasta dos decimales."}</p><TransactionForm accounts={accounts} categories={categories} /></Surface></section>
+
+  const movements = mergeMovementFeed(
+    onlyTransfers ? [] : transactions,
+    transfers,
+  );
+  const days = groupMovementFeedByDay(movements);
+
+  return (
+    <div className="mx-auto max-w-6xl">
+      <header className="border-b border-[var(--line)] pb-5 sm:pb-6">
+        <h1 className="text-2xl text-[var(--ink)] sm:text-3xl">
+          Movimientos
+        </h1>
+        <p className="mt-3 text-sm text-[var(--muted)]">
+          Ingresos, gastos y transferencias entre tus cuentas.
+        </p>
+        {!loadError && <div className="mt-4 flex flex-wrap gap-3">
+          <NewMovementActions accounts={accounts} categories={categories} />
+          <TransferAction accounts={accounts} initialRequestId={crypto.randomUUID()} />
+        </div>}
+      </header>
+
+      <div className="pt-6">
+        <section aria-labelledby="movements-title" className="min-w-0">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <h2 id="movements-title" className="text-lg font-medium text-[var(--ink)]">
+              {unassigned ? "Movimientos sin método de pago" : onlyTransfers ? "Transferencias recientes" : "Movimientos recientes"}
+            </h2>
+            <nav aria-label="Filtrar movimientos" className="flex flex-wrap gap-2">
+              <Link
+                href="/dashboard/transactions"
+                aria-current={!onlyTransfers && !unassigned ? "page" : undefined}
+                className={`inline-flex min-h-11 items-center rounded-md border px-3 py-2 text-sm ${!onlyTransfers && !unassigned
+                  ? "border-[var(--accent-line)] bg-[var(--accent-soft)] text-[var(--action)]"
+                  : "border-[var(--line)] text-[var(--muted)]"
+                  }`}
+              >
+                Todos
+              </Link>
+              <Link
+                href="/dashboard/transactions?tipo=traspaso"
+                aria-current={onlyTransfers ? "page" : undefined}
+                className={`inline-flex min-h-11 items-center rounded-md border px-3 py-2 text-sm ${onlyTransfers
+                  ? "border-[var(--accent-line)] bg-[var(--accent-soft)] text-[var(--action)]"
+                  : "border-[var(--line)] text-[var(--muted)]"
+                  }`}
+              >
+                Transferencias
+              </Link>
+            </nav>
+          </div>
+
+          {loadError ? (
+            <Surface className="p-6">
+              <p role="alert" className="text-sm text-[var(--negative)]">
+                {loadError}
+              </p>
+              <RetryLoad />
+            </Surface>
+          ) : movements.length === 0 ? (
+            <Surface className="p-5 sm:p-6">
+              <p className="text-sm font-medium text-[var(--ink)]">
+                {onlyTransfers
+                  ? "Todavía no tenés transferencias."
+                  : "Todavía no tenés movimientos."}
+              </p>
+              <p className="mt-1 text-sm text-[var(--muted)]">
+                {onlyTransfers ? "Podés registrar un traspaso entre dos cuentas propias de la misma moneda." : "Registrá un ingreso, gasto o transferencia para empezar tu historial."}
+              </p>
+            </Surface>
+          ) : (
+            <div className="space-y-5">
+              {days.map((day) => (
+                <section key={day.key} aria-label={day.label}>
+                  <h3 className="mb-2 text-xs font-semibold text-[var(--muted)]">
+                    {day.label}
+                  </h3>
+                  <Surface>
+                    <ul role="list" className="divide-y divide-[var(--line)]">
+                      {day.items.map((item) => (
+                        <MovementCard key={`${item.type}-${item.data.id}`} item={item} accounts={accounts} categories={categories} />
+                      ))}
+                    </ul>
+                  </Surface>
+                </section>
+              ))}
+            </div>
+          )}
+
+          {!loadError && movements.length === 100 && (
+            <p className="mt-4 text-xs text-[var(--muted)]">
+              Se muestran los 100 movimientos más recientes. Los saldos
+              consideran todos.
+            </p>
+          )}
+        </section>
+      </div>
     </div>
-  </div>;
+  );
 }

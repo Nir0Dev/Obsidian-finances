@@ -1,29 +1,57 @@
 "use client";
 
+import { DialogSuccess } from "@/components/dialog-success";
+
 import { useActionState } from "react";
 import { useFormStatus } from "react-dom";
 import type { AccountActionState } from "@/lib/accounts";
 import { deleteAccountAction } from "./actions";
 
-const initialState: AccountActionState = { status: "idle", message: "" };
+const initialState: AccountActionState = {
+  status: "idle",
+  message: "",
+};
 
 export function DeleteAccount({ id }: { id: string }) {
-  const [state, action] = useActionState(deleteAccountAction, initialState);
+  const [state, action] = useActionState(
+    deleteAccountAction,
+    initialState,
+  );
 
   return (
-    <details className="group">
-      <summary className="cursor-pointer text-xs text-[var(--negative)] hover:text-white">Eliminar cuenta</summary>
-      <form action={action} className="mt-3 rounded-md border border-[var(--line)] bg-[var(--canvas)] p-4">
-        <input type="hidden" name="id" value={id} />
-        <p className="text-xs leading-5 text-[var(--muted)]">Esta acción no se puede deshacer. Si la cuenta tiene movimientos, Supabase impedirá eliminarla.</p>
-        <DeleteButton />
-        <p role="status" aria-live="polite" className="mt-2 text-xs text-[var(--negative)]">{state.message}</p>
-      </form>
-    </details>
+    <form
+      action={action}
+      className="space-y-4 rounded-md border border-[var(--negative)]/40 bg-[var(--canvas)] p-4"
+    ><DialogSuccess state={state} />
+      <input type="hidden" name="id" value={id} />
+
+      <p className="text-sm leading-6 text-[var(--muted)]">
+        La cuenta se eliminará de forma permanente. Sus movimientos se conservarán con el método de pago vacío para que puedas reasignarlos. Las transferencias conservarán la otra cuenta.
+      </p>
+
+      <DeleteButton />
+
+      <p
+        role="status"
+        aria-live="polite"
+        className="text-xs text-[var(--negative)]"
+      >
+        {state.message}
+      </p>
+    </form>
   );
 }
 
 function DeleteButton() {
   const { pending } = useFormStatus();
-  return <button className="mt-3 rounded-md border border-[var(--negative)]/40 px-3 py-2 text-xs text-[var(--negative)] transition hover:bg-[var(--negative)]/10 disabled:opacity-60" type="submit" disabled={pending}>{pending ? "Eliminando…" : "Confirmar eliminación"}</button>;
+
+  return (
+    <button
+      type="submit"
+      disabled={pending}
+      className="rounded-md border border-[var(--negative)]/40 px-3 py-2 text-sm text-[var(--negative)] hover:bg-[var(--negative)]/10 disabled:opacity-60"
+    >
+      {pending ? "Eliminando…" : "Confirmar eliminación"}
+    </button>
+  );
 }

@@ -1,22 +1,131 @@
-import { Show, SignInButton, SignUpButton, UserButton } from "@clerk/nextjs";
-import { Suspense } from "react";
+"use client";
+
+import { Show, SignInButton, SignUpButton, UserAvatar, useClerk, useUser } from "@clerk/nextjs";
+import Link from "next/link";
+import { Suspense, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useTheme } from "./app-providers";
+
+const icons = {
+  profile: "M20 21v-2a7 7 0 0 0-14 0v2M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z",
+  security: "m12 3 8 4v5c0 5-8 9-8 9s-8-4-8-9V7l8-4Zm-3 9 2 2 4-4",
+  settings: "M4 7h16M4 12h16M4 17h16M8 5v4m8 1v4m-6 1v4",
+  logout: "M9 4H4v16h5m6-12 4 4-4 4m-7-4h11",
+  chevron: "m8 14 4-4 4 4",
+  light: "M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5",
+  dark: "M20.9 13a9 9 0 0 1-9.9-9.9A9 9 0 1 0 20.9 13Z",
+  system: "M3 4h18v13H3V4Zm9 13v4m-4 0h8",
+};
+
+const themes = [
+  { value: "light", label: "Claro" },
+  { value: "dark", label: "Oscuro" },
+  { value: "system", label: "Sistema" },
+] as const;
+
+function AccountIcon({ name }: { name: keyof typeof icons }) {
+  return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d={icons[name]} /></svg>;
+}
+
+function AccountMenu() {
+  const { user } = useUser();
+  const { openUserProfile, signOut } = useClerk();
+  const { theme, setTheme } = useTheme();
+  const [open, setOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [error, setError] = useState("");
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const menuId = useId();
+  const email = user?.primaryEmailAddress?.emailAddress ?? "";
+  const name = user?.firstName || user?.username || "Mi cuenta";
+
+  useEffect(() => {
+    if (!open) return;
+    menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true });
+    function dismiss(event: PointerEvent) {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    }
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, [open]);
+
+  function handleKey(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      setOpen(false);
+      trigger.current?.focus({ preventScroll: true });
+    }
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    if (!open) {
+      event.preventDefault();
+      setOpen(true);
+      return;
+    }
+    const items = [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"]') ?? [])];
+    if (!items.length) return;
+    event.preventDefault();
+    const current = items.indexOf(document.activeElement as HTMLElement);
+    const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : (current + (event.key === "ArrowUp" ? -1 : 1) + items.length) % items.length;
+    items[next].focus();
+  }
+
+  function profile(security = false) {
+    setOpen(false);
+    openUserProfile(security ? { __experimental_startPath: "/security" } : undefined);
+  }
+
+  async function logout() {
+    setSigningOut(true);
+    setError("");
+    try { await signOut({ redirectUrl: "/" }); }
+    catch {
+      setSigningOut(false);
+      setError("No pudimos cerrar la sesión. Intentá nuevamente.");
+    }
+  }
+
+  return (
+    <div className="account-menu" ref={root} onKeyDown={handleKey} onBlur={event => {
+      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false);
+    }}>
+      <button ref={trigger} type="button" className="account-menu-trigger" aria-label={`Mi cuenta, ${email || name}`} aria-haspopup="menu" aria-expanded={open} aria-controls={menuId} onClick={() => setOpen(!open)}>
+        <UserAvatar />
+        <span className="account-menu-identity"><strong>{name}</strong><span>{email}</span></span>
+        <AccountIcon name="chevron" />
+      </button>
+      {open && <div id={menuId} ref={menu} role="menu" aria-label="Opciones de mi cuenta" className="account-menu-panel">
+        <div className="account-menu-header"><strong>Mi cuenta</strong><span>{email}</span></div>
+        <button type="button" role="menuitem" onClick={() => profile()}><AccountIcon name="profile" />Perfil y datos personales</button>
+        <button type="button" role="menuitem" onClick={() => profile(true)}><AccountIcon name="security" />Contraseña y seguridad</button>
+        <div className="account-menu-theme" role="group" aria-label="Tema de la interfaz">
+          <span>Tema</span>
+          <div>
+            {themes.map(option => (
+              <button key={option.value} type="button" role="menuitemradio" aria-label={option.label} title={option.label} aria-checked={theme === option.value} onClick={() => setTheme(option.value)}>
+                <AccountIcon name={option.value} />
+              </button>
+            ))}
+          </div>
+        </div>
+        <Link href="/dashboard/settings" role="menuitem" onClick={() => setOpen(false)}><AccountIcon name="settings" />Ajustes</Link>
+        <div className="account-menu-footer"><button type="button" role="menuitem" disabled={signingOut} onClick={logout}><AccountIcon name="logout" />{signingOut ? "Cerrando sesión…" : "Cerrar sesión"}</button></div>
+        {error && <p role="alert" className="account-menu-error">{error}</p>}
+      </div>}
+    </div>
+  );
+}
 
 export function AuthControls() {
   return (
     <Suspense>
       <Show when="signed-out">
         <div className="flex items-center gap-3">
-          <SignInButton>
-            <button className="text-xs text-[var(--muted)] transition hover:text-white">Ingresar</button>
-          </SignInButton>
-          <SignUpButton>
-            <button className="rounded-md border border-[var(--line)] px-3 py-2 text-xs text-white transition hover:bg-white/[0.06]">Crear cuenta</button>
-          </SignUpButton>
+          <SignInButton><button className="text-sm text-[var(--muted)]">Ingresar</button></SignInButton>
+          <SignUpButton><button className="button-secondary">Crear cuenta</button></SignUpButton>
         </div>
       </Show>
-      <Show when="signed-in">
-        <UserButton />
-      </Show>
+      <Show when="signed-in"><AccountMenu /></Show>
     </Suspense>
   );
 }

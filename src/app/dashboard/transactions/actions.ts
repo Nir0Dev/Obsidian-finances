@@ -9,6 +9,8 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 function revalidateFinancialPages() {
   revalidatePath("/dashboard/transactions");
   revalidatePath("/dashboard/accounts");
+  revalidatePath("/dashboard");
+  revalidatePath("/dashboard", "layout");
 }
 
 export async function createTransactionAction(_previous: TransactionState, form: FormData): Promise<TransactionState> {

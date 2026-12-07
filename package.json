@@ -11,16 +11,21 @@
     "test:access": "node --test tests/access.test.mjs",
     "test:supabase-client": "node --test tests/supabase-client.test.mjs",
     "test:accounts": "node --test tests/accounts.test.mjs",
-    "test:finance": "node --test tests/finance.test.mjs"
+    "test:finance": "node --test tests/finance.test.mjs",
+    "test:transfers": "node --test tests/transfers.test.mjs"
   },
   "dependencies": {
+    "@clerk/localizations": "^4.28.0",
     "@clerk/nextjs": "^7.9.25",
     "@supabase/supabase-js": "2.119.0",
+    "csv-parse": "^7.0.3",
     "next": "16.4.6",
     "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "react-dom": "19.3.0",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
     "@types/react": "^19",

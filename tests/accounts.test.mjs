@@ -52,6 +52,8 @@ test("valida campos y conserva el importe como decimal exacto", () => {
   assert.deepEqual(parseAccountInput(valid).value, {
     name: "Mercado Pago", kind: "wallet", currency_code: "ARS", opening_balance: "123456789012345678.90",
   });
+  valid.set("kind", "other");
+  assert.equal(parseAccountInput(valid).value.kind, "other");
   for (const amount of ["NaN", "Infinity", "1.234,56", "0.001", "1000000000000000000", ""]) {
     valid.set("opening_balance", amount);
     assert.ok(parseAccountInput(valid).error, `Debe rechazar ${amount}`);
