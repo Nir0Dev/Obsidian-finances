@@ -1,6 +1,6 @@
 # Obsidian Finances 2.0
 
-Repositorio: [Nir0Dev/Obsidian-finances](https://github.com/Nir0Dev/Obsidian-finances).
+Repositorio público: [Nir0Dev/Obsidian-finances](https://github.com/Nir0Dev/Obsidian-finances). Creado de nuevo con el historial local de Obsidian, sin las ramas ni los pull requests del repositorio anterior.
 
 Fase 4 cerrada el 7 de diciembre de 2026: el propietario confirmó que completó las comprobaciones manuales pendientes. Fase 5 comienza con la publicación del código en GitHub. `vercel.json` bloquea los despliegues automáticos por Git; antes de habilitarlos se debe revisar la vinculación heredada con Vercel, configurar el proyecto de Obsidian y validar sus variables y dominios.
 

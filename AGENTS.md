@@ -108,7 +108,7 @@ Referencias útiles: `docs/phase-3a.md`, `docs/phase-3b-accounts.md`, `docs/phas
 
 ## 7. Hoja de ruta y criterios para avanzar
 
-**Actualización al 7 de diciembre de 2026:** Fase 4 cerrada según la confirmación del propietario sobre las pruebas manuales pendientes. Las menciones anteriores a pendientes describen el estado histórico. En Fase 5 se autorizó reutilizar y renombrar `Nir0Dev/Proyect_dashboard` como `Nir0Dev/Obsidian-finances` y reemplazar su `main` con el proyecto local. Mantener el repositorio privado. El repositorio heredó una vinculación con Vercel `bingx-finanzas`; `vercel.json` deshabilita los despliegues automáticos por Git. Revisar esa vinculación antes de habilitar publicación en Vercel; no desplegar sin autorización.
+**Actualización al 7 de diciembre de 2026:** Fase 4 cerrada según la confirmación del propietario sobre las pruebas manuales pendientes. Las menciones anteriores a pendientes describen el estado histórico. Por autorización expresa se eliminó el repositorio remoto heredado y se creó uno nuevo y **público**: `Nir0Dev/Obsidian-finances`, ID `1487729614`. Publicar únicamente `main` y el historial propio del proyecto local; no recuperar ramas ni PR del repositorio eliminado. `vercel.json` deshabilita los despliegues automáticos por Git. El despliegue en Vercel sigue pendiente y requiere autorización.
 
 ### Fase 3D — Transferencias (validación pendiente)
 
