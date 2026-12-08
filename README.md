@@ -1,10 +1,24 @@
 # Obsidian Finances 2.0
 
-Repositorio público: [Nir0Dev/Obsidian-finances](https://github.com/Nir0Dev/Obsidian-finances). Creado de nuevo con el historial local de Obsidian, sin las ramas ni los pull requests del repositorio anterior.
+Aplicación web de finanzas personales desarrollada como **proyecto de portfolio full-stack**. Permite organizar cuentas, registrar ingresos y gastos, transferir dinero entre cuentas propias y consultar un resumen financiero con datos persistentes, separados por moneda.
 
-Fase 4 cerrada el 7 de diciembre de 2026: el propietario confirmó que completó las comprobaciones manuales pendientes. Fase 5 comienza con la publicación del código en GitHub. `vercel.json` bloquea los despliegues automáticos por Git; antes de habilitarlos se debe revisar la vinculación heredada con Vercel, configurar el proyecto de Obsidian y validar sus variables y dominios.
+## Objetivo del proyecto
 
-Prototipo de finanzas personales para portfolio. La portada es pública; `/dashboard` y sus subrutas requieren una sesión de Clerk. Cuentas, categorías, ingresos, gastos y transferencias se guardan en Supabase. El resumen muestra saldos y movimientos del usuario autenticado, separados por moneda.
+El objetivo es presentar una aplicación pequeña, funcional y demostrable que evidencie desarrollo full-stack y buenas prácticas: autenticación, autorización en el servidor, persistencia, aislamiento entre usuarios, cálculos financieros y pruebas automatizadas. El alcance actual es una **v1.0 para portfolio**, sin lanzamiento comercial previsto.
+
+Las prioridades son el funcionamiento real, la seguridad y la corrección financiera, seguidas por la claridad del código y la experiencia de usuario.
+
+## Estado actual — 8 de diciembre de 2026
+
+**v1.0 funcional en etapa de prepublicación.** El código está disponible en [GitHub](https://github.com/Nir0Dev/Obsidian-finances); el despliegue y la validación desde una URL pública de Vercel siguen pendientes.
+
+- **Implementado:** registro y sesiones con Clerk; cuentas y categorías propias; ingresos, gastos y transferencias entre cuentas de la misma moneda; dashboard con datos del usuario; exportación CSV e importación revisada de CSV/Excel.
+- **Seguridad y corrección:** operaciones financieras protegidas en el servidor, aislamiento con RLS, importes decimales y saldos calculados desde los movimientos, sin sumar ARS y USD.
+- **Verificación local al 8 de diciembre:** 74 pruebas aprobadas, comprobación de tipos correcta y lint sin errores, con dos advertencias. El build fue aprobado en el cierre anterior; no se volvió a ejecutar en esta revisión.
+- **QA manual:** las fases 4 y 4B se cerraron el 7 de diciembre con la confirmación del propietario sobre las comprobaciones pendientes, incluida la persistencia y el aislamiento con usuarios distintos. Esa evidencia se distingue de las pruebas automatizadas.
+- **Pendiente para completar la v1.0 publicada:** configurar Vercel y los dominios de autenticación, validar las variables de entorno y repetir el recorrido completo desde la URL desplegada, incluida la persistencia y el aislamiento entre usuarios.
+
+`vercel.json` mantiene desactivados los despliegues automáticos por Git. La implementación local y la QA documentada no sustituyen la validación del entorno publicado.
 
 ## Stack
 
@@ -31,7 +45,7 @@ Para usar cuentas reales, configurá personalmente en `.env.local` la URL públi
 
 ## Verificaciones
 
-El recorrido visual y funcional pendiente está en [docs/phase-4-qa.md](docs/phase-4-qa.md).
+La evidencia de QA, el cierre de Fase 4 y los registros históricos están en [docs/phase-4-qa.md](docs/phase-4-qa.md). Las menciones antiguas a pendientes deben leerse junto con la nota de cierre al inicio de esa guía.
 
 Las categorías y plantillas iniciales se describen en [docs/default-categories.md](docs/default-categories.md). La migración de categorías predeterminadas está preparada localmente y aún requiere validación SQL y autorización antes de aplicarse a Supabase remoto.
 
