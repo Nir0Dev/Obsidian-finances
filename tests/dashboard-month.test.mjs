@@ -37,3 +37,20 @@ test("lista solo meses con movimientos, sin duplicados y con el corte del resume
   assert.deepEqual(dashboardMonths(movements).map(({ value }) => value), ["2026-11", "2026-10", "2026-08"]);
   assert.deepEqual(dashboardMonths([]), []);
 });
+
+test("incluye el mes actual aunque solo haya movimientos anteriores o no haya ninguno", () => {
+  const current = dashboardMonth(undefined, new Date("2026-12-07T12:00:00Z"));
+  const movements = [{ occurred_at: "2026-11-15T15:00:00Z" }];
+  assert.deepEqual(dashboardMonths(movements, [current.value]).map(({ value }) => value), ["2026-12", "2026-11"]);
+  assert.deepEqual(dashboardMonths([], [current.value]), [current]);
+  assert.equal(dashboardMonths(movements, [current.value])[0].value, current.value);
+});
+
+test("conserva el mes elegido sin movimientos y permite volver al actual sin duplicados", () => {
+  const now = new Date("2026-12-07T12:00:00Z");
+  const current = dashboardMonth(undefined, now);
+  const selected = dashboardMonth("2026-10", now);
+  const months = dashboardMonths([{ occurred_at: "2026-11-15T15:00:00Z" }], [current.value, selected.value, current.value]);
+  assert.deepEqual(months.map(({ value }) => value), ["2026-12", "2026-11", "2026-10"]);
+  assert.ok(months.some(({ value }) => value === selected.value));
+});

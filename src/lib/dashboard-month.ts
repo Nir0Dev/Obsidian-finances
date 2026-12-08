@@ -23,8 +23,11 @@ export function dashboardMonth(raw: unknown, now = new Date()) {
   };
 }
 
-export function dashboardMonths(movements: readonly { occurred_at: string }[]) {
-  const values = new Set<string>();
+export function dashboardMonths(
+  movements: readonly { occurred_at: string }[],
+  includedMonths: readonly string[] = [],
+) {
+  const values = new Set<string>(includedMonths);
 
   for (const { occurred_at } of movements) {
     // Use the same UTC−03:00 cutoff as the monthly queries.

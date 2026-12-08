@@ -75,7 +75,9 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
   const params = await searchParams;
   const requestedMonth = params.mes;
   const currency = params.moneda === "USD" ? "USD" : "ARS";
-  let month = dashboardMonth(undefined);
+  const now = new Date();
+  const currentMonth = dashboardMonth(undefined, now);
+  const month = dashboardMonth(requestedMonth, now);
   let months: ReturnType<typeof dashboardMonths> = [];
 
   let summaries: CurrencySummary[] = [];
@@ -99,8 +101,7 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
       listBalanceMovements(client, userId),
       listOwnCategories(client, userId),
     ]);
-    months = dashboardMonths(balanceMovements);
-    month = months.find(({ value }) => value === requestedMonth) ?? months[0] ?? month;
+    months = dashboardMonths(balanceMovements, [currentMonth.value, month.value]);
 
     const [monthlyMovements, transactions, transfers] = await Promise.all([
       listOwnMonthlyMovements(client, userId, month.from, month.to),
