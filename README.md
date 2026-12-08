@@ -1,4 +1,4 @@
-# Obsidian Finances 2.0
+# Obsidian Finances 1.0
 
 Aplicación web de finanzas personales desarrollada como **proyecto de portfolio full-stack**. Permite organizar cuentas, registrar ingresos y gastos, transferir dinero entre cuentas propias y consultar un resumen financiero con datos persistentes, separados por moneda.
 
@@ -10,21 +10,21 @@ Las prioridades son el funcionamiento real, la seguridad y la corrección financ
 
 ## Estado actual — 8 de diciembre de 2026
 
-**v1.0 funcional en etapa de prepublicación.** El código está disponible en [GitHub](https://github.com/Nir0Dev/Obsidian-finances); el despliegue y la validación desde una URL pública de Vercel siguen pendientes.
+**v1.0 implementada, con despliegue de producción en Vercel.** El código está disponible en [GitHub](https://github.com/Nir0Dev/Obsidian-finances). El despliegue figura como `READY` y tiene asociado el dominio [obsidian-finances.com](https://obsidian-finances.com).
 
 - **Implementado:** registro y sesiones con Clerk; cuentas y categorías propias; ingresos, gastos y transferencias entre cuentas de la misma moneda; dashboard con datos del usuario; exportación CSV e importación revisada de CSV/Excel.
 - **Seguridad y corrección:** operaciones financieras protegidas en el servidor, aislamiento con RLS, importes decimales y saldos calculados desde los movimientos, sin sumar ARS y USD.
-- **Pendiente para completar la v1.0 publicada:** configurar Vercel y los dominios de autenticación, validar las variables de entorno y repetir el recorrido completo desde la URL desplegada, incluida la persistencia y el aislamiento entre usuarios.
+- **Producción:** proyecto Next.js configurado en Vercel, con variables de entorno de Clerk y Supabase registradas para Production. El último despliegue corresponde al commit `bf2836f` de este repositorio.
 
-`vercel.json` mantiene desactivados los despliegues automáticos por Git. La demo pública todavía no está disponible.
+`vercel.json` mantiene desactivados los despliegues automáticos por Git; esto es independiente del despliegue de producción existente. El proyecto de Vercel conserva el nombre interno heredado `bingx-finanzas`.
 
 ## Stack
 
 - Next.js (App Router), React y TypeScript
 - Tailwind CSS
-- Clerk para autenticación, vinculado a una aplicación de desarrollo existente
-- Supabase PostgreSQL: esquema de cuentas, categorías y movimientos aplicado en el proyecto de desarrollo; las cuentas usan el token normal de Clerk y una clave pública
-- Vercel: previsto para una fase posterior
+- Clerk para autenticación y sesiones
+- Supabase PostgreSQL para cuentas, categorías y movimientos; el cliente usa el token normal de Clerk y una clave pública
+- Vercel para el despliegue de producción
 
 ## Ejecutar localmente
 
