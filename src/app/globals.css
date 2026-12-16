@@ -2,29 +2,34 @@
 
 :root {
   color-scheme: dark;
-  --canvas: #14151b;
-  --sidebar: #14151b;
-  --panel: #1d1f29;
-  --raised: #292d3b;
-  --ink: #f0f1f8;
-  --muted: #b3b7ca;
-  --subtle: #9ca2b9;
-  --line: #ffffff22;
-  --positive: #8ed6b0;
-  --negative: #e8a6a9;
-  --info: #91cdd9;
-  --action: #a9b7f3;
-  --action-hover: #c4ceff;
-  --action-ink: #1d2440;
-  --accent-soft: #262d48;
-  --accent-line: #515f98;
+  --canvas: #0b0b0f;
+  --sidebar: #101015;
+  --panel: #15151c;
+  --raised: #21212c;
+  --ink: #fff;
+  --muted: #ababba;
+  --subtle: #8e8e9a;
+  --line: rgb(255 255 255 / .08);
+  --positive: #34d399;
+  --negative: #fb7185;
+  --info: #38bdf8;
+  --action: #c084fc;
+  --action-hover: #dbb5ff;
+  --action-ink: #190c29;
+  --accent-soft: #281937;
+  --accent-line: #61368b;
+  --primary-fill: linear-gradient(110deg, #9333ea, #7425c8);
+  --glass: rgb(255 255 255 / .06);
   --shadow-button: 0 1px 2px rgb(0 0 0 / .2);
 }
 
 @theme inline {
   --color-background: var(--canvas);
   --color-foreground: var(--ink);
-  --font-sans: "IBM Plex Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: var(--font-geist), system-ui, sans-serif;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
 }
 
 html { scroll-behavior: smooth; }
@@ -41,12 +46,13 @@ input::placeholder, textarea::placeholder { color: var(--subtle); opacity: 1; }
   outline-offset: 3px;
 }
 
+#contenido:has(#alerts-title) .unassigned-banner { display: none; }
 .eyebrow { color: var(--subtle); font-size: 12px; font-weight: 600; letter-spacing: .08em; }
 .surface { border: 1px solid var(--line); }
-.button-primary, .button-secondary { display: inline-flex; align-items: center; justify-content: center; gap: .75rem; min-height: 48px; padding: .75rem 1.25rem; border-radius: 6px; font-size: 14px; font-weight: 600; box-shadow: var(--shadow-button); transition: background .15s ease, box-shadow .15s ease, transform .15s ease; }
-.button-primary { background: var(--action); color: var(--action-ink); }
-.button-primary:hover { background: var(--action-hover); }
-.button-secondary { border: 1px solid var(--subtle); color: var(--ink); }
+.button-primary, .button-secondary { display: inline-flex; align-items: center; justify-content: center; gap: .75rem; min-height: 48px; padding: .75rem 1.25rem; border-radius: 999px; font-size: 14px; font-weight: 600; box-shadow: var(--shadow-button); transition: background .15s ease, box-shadow .15s ease, transform .15s ease; }
+.button-primary { background: var(--primary-fill); color: white; box-shadow: inset 0 1px rgb(255 255 255 / .16), 0 3px 16px rgb(147 51 234 / .18); }
+.button-primary:hover { filter: brightness(1.06); }
+.button-secondary { border: 1px solid var(--line); background: var(--glass); backdrop-filter: blur(10px); color: var(--ink); }
 .button-secondary:hover { background: var(--raised); }
 .button-create::before {
   content: "";
@@ -57,10 +63,24 @@ input::placeholder, textarea::placeholder { color: var(--subtle); opacity: 1; }
     linear-gradient(currentColor, currentColor) center / 12px 2px no-repeat,
     linear-gradient(currentColor, currentColor) center / 2px 12px no-repeat;
 }
-.summary-activity { background: var(--accent-soft); border-color: var(--accent-line); }
+
 .button-primary:not(:disabled):active, .button-secondary:not(:disabled):active { transform: translateY(1px); box-shadow: 0 1px 2px rgb(0 0 0 / .2); }
 .button-primary:disabled, .button-secondary:disabled { opacity: .5; cursor: not-allowed; box-shadow: none; }
-.patrimony-ring { filter: drop-shadow(0 4px 5px rgb(0 0 0 / .24)); }
+button:enabled, select:enabled { cursor: pointer; }
+dialog { box-shadow: 0 24px 80px rgb(0 0 0 / .48); }
+dialog::backdrop { background: rgb(4 4 10 / .76); }
+dialog button[aria-label="Cerrar ventana"] { border-radius: 50%; background: var(--raised); }
+#contenido :is(input, select, textarea):not([type="checkbox"], [type="radio"], [type="hidden"]) {
+  border-color: color-mix(in srgb, var(--ink) 17%, transparent);
+}
+#contenido :is(input, select, textarea):focus-visible { border-color: var(--action); outline-offset: 1px; }
+.surface { box-shadow: 0 4px 18px rgb(0 0 0 / .055); }
+.surface :is([role="listitem"], li):hover { background-color: color-mix(in srgb, var(--ink) 3%, transparent); }
+:root:not([data-theme="light"]) .access-shell {
+  background: radial-gradient(ellipse 42rem 29rem at 50% 38%, #6b21a836, transparent 78%), var(--canvas);
+}
+.access-shell .cl-cardBox { max-width: 100%; border: 1px solid var(--line); border-radius: 20px; }
+.access-shell .cl-formButtonPrimary { background: var(--primary-fill); color: white; border-radius: 999px; }
 dialog button[aria-label="Cerrar ventana"] { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; flex-shrink: 0; }
 .icon-strip { scrollbar-width: thin; scrollbar-color: var(--accent-line) var(--raised); }
 .icon-strip::-webkit-scrollbar { width: 8px; }

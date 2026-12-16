@@ -4,7 +4,7 @@ const nextConfig: NextConfig = {
   experimental: { serverActions: { bodySizeLimit: "3mb" } },
   serverExternalPackages: ["xlsx"],
   outputFileTracingIncludes: {
-    "/*": ["./src/lib/finance-file-parser.mjs", "./node_modules/xlsx/**/*"],
+    "/*": ["./src/features/data-portability/finance-file-parser.mjs", "./node_modules/xlsx/**/*"],
   },
   /* config options here */
   cacheComponents: true,

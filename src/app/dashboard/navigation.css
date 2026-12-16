@@ -1,14 +1,10 @@
 .dashboard-navigation {
-  position: fixed;
-  z-index: 30;
-  inset: auto 0 0;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1.5fr)) minmax(44px, 1fr) repeat(3, minmax(0, 1fr));
   gap: 4px;
-  padding: 8px max(12px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  padding: 8px max(12px, env(safe-area-inset-left), env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);
   background: var(--sidebar);
-  box-shadow: 0 -4px 16px rgb(0 0 0 / .1);
 }
 
 .dashboard-navigation-link {
@@ -20,7 +16,7 @@
   min-width: 0;
   min-height: 56px;
   padding: 8px 4px;
-  border-radius: 6px;
+  border-radius: 14px;
   text-align: center;
   font-size: 12px;
   transition: background .15s ease, color .15s ease;
@@ -29,7 +25,8 @@
 .dashboard-navigation-link:hover { background: var(--raised); color: var(--ink); }
 .dashboard-navigation-link[aria-current="page"] {
   position: relative;
-  color: var(--ink);
+  background: var(--accent-soft);
+  color: var(--action);
   font-weight: 600;
 }
 .dashboard-navigation-link[aria-current="page"]::before {
@@ -41,15 +38,70 @@
   width: 2px;
   border-radius: 2px;
   background: var(--action);
+  box-shadow: 0 0 9px var(--action);
 }
 .dashboard-navigation-link svg { width: 20px; height: 20px; }
-.dashboard-navigation-create { color: var(--action); background: var(--accent-soft); border: 1px solid var(--accent-line); font-weight: 600; }
+.dashboard-navigation-create { color: white; background: var(--primary-fill); border: 1px solid var(--line); font-weight: 600; }
+.dashboard-navigation-create:hover { background: var(--primary-fill); filter: brightness(1.06); color: white; }
 .dashboard-navigation-create::before { width: 20px; height: 20px; }
-#contenido { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+.dashboard-navigation-divider, .dashboard-navigation .desktop-alerts-link { display: none; }
+.dashboard-navigation-link.mobile-alerts-link { width: 44px; min-height: 44px; }
+.mobile-alerts-link > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+@media (width < 1024px) {
+  html:has(.dashboard-mobile-header) {
+    --dashboard-nav-row: 70px;
+    --dashboard-nav-height: calc(var(--dashboard-nav-row) + 17px + env(safe-area-inset-bottom, 0px));
+    scroll-padding-top: calc(45px + env(safe-area-inset-top, 0px));
+    scroll-padding-bottom: var(--dashboard-nav-height);
+  }
+
+  .dashboard-mobile-header {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    padding-block: env(safe-area-inset-top, 0px) 0;
+  }
+
+  .dashboard-header-brand > a {
+    display: flex;
+    align-items: center;
+    width: 104px;
+    min-height: 44px;
+  }
+
+  .dashboard-mobile-header .account-menu-trigger {
+    justify-content: center;
+    width: 70px;
+    min-height: 70px;
+    padding: 0;
+  }
+
+  .dashboard-mobile-header .account-menu-trigger > svg { display: none; }
+
+  .dashboard-navigation {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 30;
+    grid-auto-rows: var(--dashboard-nav-row, 70px);
+  }
+
+  #contenido { padding-bottom: calc(var(--dashboard-nav-height) + 3rem); }
+  .dashboard-navigation-create { grid-area: 1 / 3; }
+  .dashboard-navigation-link { line-height: 1.25; }
+}
+
+@media (max-width: 699px) {
+  html:has(.dashboard-mobile-header) { --dashboard-nav-row: 48px; }
+  .dashboard-navigation { gap: 0; padding-inline: max(4px, env(safe-area-inset-left), env(safe-area-inset-right)); }
+  .dashboard-navigation-link { min-height: 48px; }
+  .dashboard-navigation-link svg { width: 22px; height: 22px; }
+  .dashboard-navigation-create { justify-self: center; align-self: center; width: min(100%, 48px); min-height: 0; aspect-ratio: 1; border-radius: 50%; }
+  .dashboard-navigation-link > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 
 @media (min-width: 1024px) {
   .dashboard-navigation {
-    position: static;
     display: flex;
     flex-direction: column;
     margin-top: 20px;
@@ -70,5 +122,7 @@
 
   .dashboard-navigation-link svg { width: 16px; height: 16px; }
   .dashboard-navigation-create::before { width: 16px; height: 16px; }
-  #contenido { padding-bottom: 48px; }
+  .dashboard-navigation-link.mobile-alerts-link { display: none; }
+  .dashboard-navigation .desktop-alerts-link { display: flex; }
+  .dashboard-navigation-divider { display: block; margin-block: 6px; border-top: 1px solid var(--line); }
 }

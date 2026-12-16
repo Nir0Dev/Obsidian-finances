@@ -1,5 +1,5 @@
 import { SignUp } from "@clerk/nextjs";
-import { AccessShell } from "@/components/access-shell";
+import { AccessShell } from "@/features/auth/access-shell";
 
 export default function SignUpPage() {
   return (

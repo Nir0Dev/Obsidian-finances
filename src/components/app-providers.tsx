@@ -57,15 +57,16 @@ export function AppProviders({ children }: { children: ReactNode }) {
   return (
     <ThemeContext.Provider value={{ theme, setTheme }}>
       <ClerkProvider localization={esES} appearance={{ variables: {
-        colorPrimary: light ? "#4359a5" : "#a9b7f3",
-        colorPrimaryForeground: light ? "#ffffff" : "#1d2440",
-        colorBackground: light ? "#ffffff" : "#1d1f29",
-        colorForeground: light ? "#222633" : "#f0f1f8",
-        colorMutedForeground: light ? "#596174" : "#b3b7ca",
-        colorInput: light ? "#f4f5f8" : "#14151b",
-        colorInputForeground: light ? "#222633" : "#f0f1f8",
-        colorRing: light ? "#4359a5" : "#a9b7f3",
-        fontFamily: '"IBM Plex Sans", system-ui, sans-serif',
+        colorPrimary: light ? "#4359a5" : "#c084fc",
+        colorPrimaryForeground: light ? "#ffffff" : "#190c29",
+        colorBackground: light ? "#ffffff" : "#15151c",
+        colorForeground: light ? "#222633" : "#ffffff",
+        colorMutedForeground: light ? "#596174" : "#ababba",
+        colorInput: light ? "#f4f5f8" : "#0b0b0f",
+        colorInputForeground: light ? "#222633" : "#ffffff",
+        colorRing: light ? "#4359a5" : "#c084fc",
+        borderRadius: "0.875rem",
+        fontFamily: 'var(--font-geist), system-ui, sans-serif',
       } }}>
         {children}
       </ClerkProvider>
