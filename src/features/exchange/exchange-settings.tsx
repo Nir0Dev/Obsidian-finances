@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { Surface } from "@/components/surface";
 import { dollarTypes, isDollarType, type DollarType } from "@/features/exchange/exchange";
 import { getDollarType, getQuote } from "@/features/exchange/exchange-server";
+import { saveProfileDollarType } from "@/features/profile/profile";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { ExchangeForm } from "./exchange-form";
 
@@ -12,9 +13,7 @@ async function saveExchange(_: string, form: FormData) {
   const type = form.get("dollar_type");
   if (!isDollarType(type)) return "Elegí un tipo de dólar válido.";
   try {
-    const { error } = await createServerSupabaseClient().from("user_preferences")
-      .upsert({ user_id: userId, dollar_type: type });
-    if (error) throw error;
+    await saveProfileDollarType(createServerSupabaseClient(), userId, type);
   } catch {
     return "No pudimos guardar la cotización.";
   }

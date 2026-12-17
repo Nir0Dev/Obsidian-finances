@@ -1,16 +1,15 @@
 import "server-only";
 import { connection } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { isDollarType, type DollarType } from "./exchange";
+import { type DollarType } from "./exchange";
+import { getOwnProfile } from "@/features/profile/profile";
 
 export type Quote = { type: DollarType; rate: string; updatedAt: string; stale: boolean };
 const lastQuotes = new Map<DollarType, Quote>();
 
 export async function getDollarType(client: SupabaseClient, user: string): Promise<DollarType> {
-  const { data, error } = await client.from("user_preferences")
-    .select("dollar_type").eq("user_id", user).maybeSingle();
-  if (error) throw error;
-  return isDollarType(data?.dollar_type) ? data.dollar_type : "oficial";
+  const profile = await getOwnProfile(client, user);
+  return profile.dollar_type;
 }
 
 export async function getQuote(type: DollarType): Promise<Quote | null> {
