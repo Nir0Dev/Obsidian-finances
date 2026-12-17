@@ -1,3 +1,9 @@
+# Perfil del estudiante
+- Nivel: Principiante con bases sólidas en lógica (variables, tipos, `for`, `if`), lectura inicial de funciones y lectura de errores (tipo y línea).
+- Herramientas que ya manejo: `pnpm` (`pnpm dev`, `pnpm build`), Git (`git status`, `git add .`, `git push`, clonar repos).
+- Stack habitual: Java, JavaScript, TypeScript, Node.js, React, Next.js y Tailwind CSS.
+- Dificultad principal: Pasar de una idea a un paso a paso concreto, estructurar funciones desde cero, modelar la forma de los datos y saber qué escribir después de cada bloque.
+
 # Repository Guidelines
 
 ## Project Structure

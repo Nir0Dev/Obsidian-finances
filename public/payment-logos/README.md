@@ -1,0 +1,1 @@
+Logos de bancos y billeteras de Argentina tomados de [Descuentito](https://github.com/nuloinc/descuentito/tree/a609914b8407662a0288bea6a20883d3c8b9a97b/sitio/src/logos/wallet-icons). Las marcas pertenecen a sus respectivos titulares.

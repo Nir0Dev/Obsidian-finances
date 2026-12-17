@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { Surface } from "@/components/surface";
+import { PaymentLogo } from "@/features/accounts/payment-logo";
 import { RetryLoad } from "@/components/retry-load";
 import {
   AccountDataError,
@@ -344,7 +345,7 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
                       className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3"
                     >
                       <p className="min-w-0 flex-[1_1_9rem] [overflow-wrap:anywhere] text-sm text-[var(--ink)]">
-                        {account.name}
+                        <PaymentLogo name={account.name} size={24} />{account.name}
                       </p>
                       <p className={`ml-auto max-w-full text-right [overflow-wrap:anywhere] text-sm font-medium tabular-nums ${account.balance < 0n ? "text-[var(--negative)]" : "text-[var(--action)]"}`}>
                         {formatMoney(account.balance, account.currency)}

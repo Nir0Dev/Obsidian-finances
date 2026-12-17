@@ -9,6 +9,8 @@ import { accountTemplates, type AccountTemplate } from "@/features/settings/acco
 import { createAccountAction, updateAccountAction } from "./actions";
 import { SettingsIcon } from "../settings/settings-icon";
 import { iconChipBackground } from "@/features/settings/appearance";
+import { PaymentLogo } from "./payment-logo";
+import { paymentProviders } from "./payment-providers";
 
 const initialState: AccountActionState = { status: "idle", message: "" };
 const control = "mt-2 w-full rounded-md border border-[var(--line)] bg-[var(--canvas)] px-3 py-2.5 text-sm text-white outline-none transition focus:border-white/40";
@@ -19,9 +21,9 @@ export function AccountForm({ account, templates }: { account?: Account; templat
   const nameRef = useRef<HTMLInputElement>(null);
   const kindRef = useRef<HTMLSelectElement>(null);
 
-  function applyTemplate(template: (typeof accountTemplates)[number] | AccountTemplate) {
-    if (nameRef.current) nameRef.current.value = template.label;
-    if (kindRef.current) kindRef.current.value = template.kind;
+  function applyTemplate(name: string, kind: Account["kind"]) {
+    if (nameRef.current) nameRef.current.value = name;
+    if (kindRef.current) kindRef.current.value = kind;
     nameRef.current?.focus();
   }
 
@@ -40,7 +42,7 @@ export function AccountForm({ account, templates }: { account?: Account; templat
               <button
                 key={template.kind}
                 type="button"
-                onClick={() => applyTemplate(template)}
+                onClick={() => applyTemplate(template.label, template.kind)}
                 className="flex min-h-11 max-w-full items-center gap-2 rounded-md border border-[var(--line)] px-3 py-2 text-left text-xs text-[var(--ink)] hover:bg-[var(--raised)] [overflow-wrap:anywhere]"
               >
                 <span className="inline-flex size-6 items-center justify-center rounded" style={{ color: "iconColor" in template ? template.iconColor : "#898781", backgroundColor: iconChipBackground("iconColor" in template ? template.iconColor : "#898781") }}><SettingsIcon name={"icon" in template ? template.icon : template.kind} className="size-4" /></span>
@@ -48,6 +50,24 @@ export function AccountForm({ account, templates }: { account?: Account; templat
               </button>
             ))}
           </div>
+          <details className="mt-3 text-sm">
+            <summary className="cursor-pointer py-2">Bancos y billeteras de Argentina</summary>
+            <div className="grid grid-cols-2 gap-1 sm:grid-cols-3">
+              {paymentProviders.map(provider => (
+                <button
+                  key={provider.logo}
+                  type="button"
+                  className="min-h-11 rounded-md px-1 text-left text-xs hover:bg-[var(--raised)]"
+                  onClick={event => {
+                    event.currentTarget.closest("details")?.removeAttribute("open");
+                    applyTemplate(provider.name, provider.kind);
+                  }}
+                >
+                  <PaymentLogo name={provider.name} size={24} />{provider.name}
+                </button>
+              ))}
+            </div>
+          </details>
         </div>
       )}
       <label className="block sm:col-span-2">

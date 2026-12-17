@@ -8,6 +8,7 @@ import { closeDialogOnBackdropClick } from "@/lib/dialog";
 import type { MovementFeedItem } from "@/features/movements/transactions/transactions";
 import { DeleteTransaction, TransactionForm } from "./transaction-form";
 import { AssignTransfer } from "./assign-transfer";
+import { PaymentLogo } from "@/features/accounts/payment-logo";
 
 type Panel = "detail" | "edit" | "delete" | null;
 
@@ -62,7 +63,7 @@ export function MovementCard({
           <p className="[overflow-wrap:anywhere] text-sm font-medium text-[var(--ink)]">{title}</p>
           {transaction && (
             <p className="mt-1 [overflow-wrap:anywhere] text-xs text-[var(--muted)]">
-              {accountName(transaction.account_id)} ·{" "}
+              <PaymentLogo name={accountName(transaction.account_id)} />{accountName(transaction.account_id)} ·{" "}
               {transaction.kind === "income" ? "Ingreso" : "Gasto"}
             </p>
           )}

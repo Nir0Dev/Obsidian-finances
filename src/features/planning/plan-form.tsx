@@ -2,6 +2,7 @@
 
 import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { PaymentLogo } from "@/features/accounts/payment-logo";
 import { positiveAmountHelp, positiveAmountPattern } from "@/components/form-feedback";
 import { AppearanceFields } from "@/features/settings/appearance-fields";
 import { closeDialogOnBackdropClick } from "@/lib/dialog";
@@ -52,7 +53,8 @@ export function PlanForm({ plan, item, action, accounts, categories, month, paym
   const [estimateAmount, setEstimateAmount] = useState(item?.amount ?? "");
   const selectedCategory = categories?.find(category => category.id === categoryId);
   const categoryColor = selectedCategory?.icon_color ?? "#eda100";
-  const accountCurrency = accounts?.find(account => account.id === accountId)?.currency;
+  const selectedAccount = accounts?.find(account => account.id === accountId);
+  const accountCurrency = selectedAccount?.currency;
   const estimate = parsePositiveAmount(estimateAmount);
   const chooseCurrency = editing && (fixed || !item);
   const form = (
@@ -127,7 +129,7 @@ export function PlanForm({ plan, item, action, accounts, categories, month, paym
             </label>
           </div>
         )}
-        <label>Método de pago<select className={field} name="account_id" required defaultValue={fixedItem?.account_id ?? ""} onChange={event => setAccountId(event.target.value)}>
+        <label><PaymentLogo name={selectedAccount?.name ?? ""} />Método de pago<select className={field} name="account_id" required defaultValue={fixedItem?.account_id ?? ""} onChange={event => setAccountId(event.target.value)}>
           <option value="" disabled>Elegí una cuenta</option>
           {accounts?.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
         <label>

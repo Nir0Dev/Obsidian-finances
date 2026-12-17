@@ -5,6 +5,7 @@ import type { Account } from "@/features/accounts/accounts";
 import { closeDialogOnBackdropClick } from "@/lib/dialog";
 import { TransferForm } from "../movements/transfers/transfer-form";
 import { AccountForm } from "./account-form";
+import { PaymentLogo } from "./payment-logo";
 import { ClearAccount } from "./clear-account";
 import { DeleteAccount } from "./delete-account";
 
@@ -59,7 +60,7 @@ export function AccountCard({
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 sm:gap-6">
         <div className="min-w-0">
           <p className="[overflow-wrap:anywhere] text-sm font-medium text-[var(--ink)]">
-            {account.name}
+            <PaymentLogo name={account.name} size={28} />{account.name}
           </p>
           <p className="mt-1 text-xs text-[var(--subtle)]">
             {kindLabel} · {account.currency_code}
