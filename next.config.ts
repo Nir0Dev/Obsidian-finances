@@ -17,6 +17,20 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  async redirects() {
+    return [
+      {
+        source: "/login",
+        destination: "/sign-in",
+        permanent: false,
+      },
+      {
+        source: "/login/:path*",
+        destination: "/sign-in/:path*",
+        permanent: false,
+      },
+    ];
+  },
 };
 
 export default nextConfig;

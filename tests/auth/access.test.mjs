@@ -57,6 +57,20 @@ test("la portada y las páginas de autenticación son públicas", async () => {
   }
 });
 
+test("/login redirige a /sign-in", async () => {
+  for (const [route, expected] of [
+    ["/login", "/sign-in"],
+    ["/login?redirect_url=%2Fdashboard", "/sign-in?redirect_url=%2Fdashboard"],
+  ]) {
+    const response = await fetch(`${baseUrl}${route}`, { redirect: "manual" });
+    assert.ok(response.status >= 300 && response.status < 400, `${route} debe redirigir\n${diagnostics()}`);
+    const location = response.headers.get("location");
+    assert.ok(location, `${route} necesita una ubicación de redirección`);
+    const target = new URL(location, baseUrl);
+    assert.equal(`${target.pathname}${target.search}`, expected, `${route} debe redirigir a ${expected}`);
+  }
+});
+
 test("el dashboard y sus subrutas redirigen sin sesión", async () => {
   for (const route of ["/dashboard", "/dashboard/accounts", "/dashboard/alerts", "/dashboard/fixed-expenses", "/dashboard/goals", "/dashboard/categories", "/dashboard/settings", "/dashboard/settings/data/export", "/dashboard/settings/data/template", "/dashboard/transactions", "/dashboard/transactions?tipo=traspaso", "/dashboard/transfers", "/dashboard/otra-ruta"]) {
     const response = await fetch(`${baseUrl}${route}`, {
