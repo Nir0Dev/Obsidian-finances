@@ -1,3 +1,6 @@
+# Reglas
+- Al completar un plan eliminar el md resultante de la planificacion, esperando confirmacion de test y pruebas unitarias ejecutadas antes de eliminar.
+
 # Perfil del estudiante
 - Nivel: Principiante con bases sólidas en lógica (variables, tipos, `for`, `if`), lectura inicial de funciones y lectura de errores (tipo y línea).
 - Herramientas que ya manejo: `pnpm` (`pnpm dev`, `pnpm build`), Git (`git status`, `git add .`, `git push`, clonar repos).
