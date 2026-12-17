@@ -72,7 +72,7 @@ async function Expenses() {
     <div className="grid gap-4 sm:grid-cols-2">
       <div className="balance-highlight !block">
         <h2>Total mensual previsto</h2>
-        <strong className="tabular-nums">{canConvert ? formatMoney(total, "ARS") : formatMoney(byCurrency.ARS, "ARS") + " + " + formatMoney(byCurrency.USD, "USD")}</strong>
+        <strong className="metric-display tabular-nums">{canConvert ? formatMoney(total, "ARS") : formatMoney(byCurrency.ARS, "ARS") + " + " + formatMoney(byCurrency.USD, "USD")}</strong>
         <span>{expenseCount} {expenseCount === 1 ? "gasto fijo" : "gastos fijos"}</span>
         {quote && byCurrency.USD > 0n && <p className="mt-2 text-sm">
           {dollarTypes[quote.type]} · Venta ARS {Number(quote.rate).toLocaleString("es-AR")}{quote.stale && " · Desactualizada"}
@@ -81,7 +81,7 @@ async function Expenses() {
       <Surface className="p-5 sm:p-6">
         <h2>Próximo vencimiento</h2>
         {upcoming ? <>
-          <p className="mt-2 text-2xl tabular-nums">{dateLabel(upcoming.due)}</p>
+          <p className="mt-2 text-2xl metric-display tabular-nums">{dateLabel(upcoming.due)}</p>
           <p className="mt-1 text-sm [overflow-wrap:anywhere]">{upcoming.name} · {formatMoney(decimalToCents(upcoming.amount), upcoming.currency)}</p>
           <p className="mt-1 text-sm text-[var(--info)]">{upcoming.due === today ? "Vence hoy" : "Vence en " +
             Math.round((Date.parse(upcoming.due) - Date.parse(today)) / 86400000) + " días"}</p>
@@ -129,7 +129,7 @@ async function Expenses() {
                 : next && <p className="text-sm text-[var(--muted)]">{!account || !category ? "Actualizá la cuenta o categoría" : "Cotización no disponible"}</p>}
               <details className="relative">
                 <summary aria-label={"Acciones de " + item.name} className="grid size-11 cursor-pointer list-none place-items-center rounded-lg hover:bg-[var(--raised)]">⋯</summary>
-                <div className="absolute bottom-full right-0 z-20 mb-2 w-40">
+                <div className="absolute right-0 top-full z-40 mt-2 w-40">
                   <PlanForm plan="fixed" action="edit" item={item} accounts={accountOptions} categories={categoryOptions} menuItem quote={quote} />
                   <PlanForm plan="fixed" action="delete" item={item} menuItem />
                 </div>

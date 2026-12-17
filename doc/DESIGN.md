@@ -1,37 +1,42 @@
 ---
 name: Obsidian Finances
-description: Cuaderno financiero nocturno con grafito, índigo claro y cifras fáciles de leer.
+description: Finanzas personales en grafito y violeta, con Inter para la interfaz y Doto para las cifras destacadas.
 colors:
-  canvas: "#14151b"
-  sidebar: "#14151b"
-  panel: "#1d1f29"
-  raised: "#292d3b"
-  ink: "#f0f1f8"
-  muted: "#b3b7ca"
-  subtle: "#9ca2b9"
-  line: "#ffffff22"
-  positive: "#8ed6b0"
-  negative: "#e8a6a9"
-  info: "#91cdd9"
-  action: "#a9b7f3"
-  action-hover: "#c4ceff"
-  action-ink: "#1d2440"
-  accent-soft: "#262d48"
-  accent-line: "#515f98"
+  canvas: "#0b0b0f"
+  sidebar: "#101015"
+  panel: "#15151c"
+  raised: "#21212c"
+  ink: "#ffffff"
+  muted: "#ababba"
+  subtle: "#8e8e9a"
+  line: "rgb(255 255 255 / .08)"
+  positive: "#34d399"
+  negative: "#fb7185"
+  info: "#38bdf8"
+  action: "#c084fc"
+  action-hover: "#dbb5ff"
+  action-ink: "#190c29"
+  accent-soft: "#281937"
+  accent-line: "#61368b"
+  primary-fill: "linear-gradient(110deg, #9333ea, #7425c8)"
+  glass: "rgb(255 255 255 / .06)"
 typography:
   headline:
-    fontFamily: '"IBM Plex Sans", system-ui, sans-serif'
+    fontFamily: '"Inter", system-ui, sans-serif'
     fontSize: "1.875rem"
-    fontWeight: 600
+    fontWeight: 650
     lineHeight: 1.2
     letterSpacing: "-0.035em"
   title:
     fontSize: "1.125rem"
-    fontWeight: 500
+    fontWeight: 600
     lineHeight: 1.5556
-    letterSpacing: "-0.02em"
+    letterSpacing: "-0.025em"
+  metric:
+    fontFamily: '"Doto", "Inter", system-ui, sans-serif'
+    fontWeight: 700
   body:
-    fontFamily: '"IBM Plex Sans", system-ui, sans-serif'
+    fontFamily: '"Inter", system-ui, sans-serif'
     fontSize: "1rem"
     lineHeight: 1.6
   body-sm:
@@ -44,8 +49,11 @@ typography:
     fontSize: "0.875rem"
     fontWeight: 600
 rounded:
-  control: "6px"
-  surface: "12px"
+  control: "10px"
+  navigation: "14px"
+  surface: "18px"
+  highlight: "20px"
+  pill: "999px"
 spacing:
   xs: "4px"
   sm: "8px"
@@ -56,17 +64,16 @@ spacing:
   3xl: "32px"
 components:
   button-primary:
-    backgroundColor: "{colors.action}"
-    textColor: "{colors.action-ink}"
-    typography: "{typography.button}"
-    rounded: "{rounded.control}"
-    padding: "12px 20px"
-  button-primary-hover:
-    backgroundColor: "{colors.action-hover}"
-  button-secondary:
+    background: "{colors.primary-fill}"
     textColor: "{colors.ink}"
     typography: "{typography.button}"
-    rounded: "{rounded.control}"
+    rounded: "{rounded.pill}"
+    padding: "12px 20px"
+  button-secondary:
+    backgroundColor: "{colors.glass}"
+    textColor: "{colors.ink}"
+    typography: "{typography.button}"
+    rounded: "{rounded.pill}"
     padding: "12px 20px"
   button-secondary-hover:
     backgroundColor: "{colors.raised}"
@@ -74,88 +81,83 @@ components:
     backgroundColor: "{colors.canvas}"
     rounded: "{rounded.control}"
     typography: "{typography.body-sm}"
-    padding: "10px 12px"
+    padding: "8px 12px"
   surface:
     backgroundColor: "{colors.panel}"
     rounded: "{rounded.surface}"
   summary-activity:
-    backgroundColor: "{colors.accent-soft}"
+    backgroundColor: "{colors.panel}"
     rounded: "{rounded.surface}"
     padding: "{spacing.xl}"
   nav-current:
     backgroundColor: "{colors.accent-soft}"
     textColor: "{colors.action}"
-    rounded: "{rounded.control}"
+    rounded: "{rounded.navigation}"
   filter-current:
-    backgroundColor: "{colors.accent-soft}"
-    textColor: "{colors.action}"
-    rounded: "{rounded.control}"
-    padding: "8px 12px"
+    backgroundColor: "{colors.action}"
+    textColor: "{colors.action-ink}"
+    rounded: "{rounded.pill}"
+    padding: "8px 16px"
 ---
 
 # Sistema de diseño de Obsidian Finances
 
 ## Overview
 
-**Creative North Star: "Cuaderno financiero nocturno"**
-
-Obsidian es sobrio y cercano. El grafito oscuro sostiene la lectura, el índigo marca acciones y selecciones, y las cifras se comparan con facilidad. Las superficies ordenan la información por tarea y mantienen los importes cerca de su moneda y período.
-
-Los controles buscan sentirse firmes y técnicos, con contornos claros. La dirección acordada para futuras iteraciones da más presencia a las capas y las sombras. Los valores de esta guía describen la interfaz vigente.
-
-**Key Characteristics:**
-
-- Grafito nocturno e índigo claro.
-- Cifras tabulares con moneda y signo visibles.
-- Controles firmes y contornos definidos.
-- Listas compactas con separadores y acciones accesibles.
+La interfaz prioriza tres lecturas en Inicio. El saldo actual ocupa el primer plano, Actividad explica el resultado del período y las vistas previas muestran qué vence y cómo avanzan los ahorros. Los importes se pueden comparar a simple vista y cada tarjeta lleva a la tarea correspondiente.
 
 ## Colors
 
-El **grafito nocturno** es la base de página y barra lateral. Los paneles y superficies elevadas usan tonos progresivamente más claros. Los textos principal, secundario y auxiliar tienen roles diferenciados. El borde translúcido separa regiones y filas.
+El bloque de configuración describe el tema oscuro. Los colores de la aplicación se definen en [globals.css](../src/app/globals.css) y las variantes claras en [account-menu.css](../src/app/account-menu.css).
 
-El **índigo claro** destaca la acción primaria y el foco de teclado. El índigo tenue y el borde de acento señalan selecciones y el resumen de actividad. El verde indica ingresos o resultados positivos y el rosa suave señala egresos, saldos negativos o errores. El cian sirve para detalles informativos, como transferencias. Las leyendas de Patrimonio y los iconos personalizados tienen sus propias paletas.
+| Uso | Oscuro | Claro |
+| --- | --- | --- |
+| Fondo y navegación | `#0b0b0f` y `#101015` | `#f4f5f8` y `#eef0f5` |
+| Panel y superficie elevada | `#15151c` y `#21212c` | `#ffffff` y `#e7eaf2` |
+| Texto principal y secundario | `#ffffff` y `#ababba` | `#222633` y `#596174` |
+| Acción y foco | `#c084fc` | `#4359a5` |
+| Ingreso o meta alcanzada | `#34d399` | `#216c49` |
+| Egreso, saldo negativo o error | `#fb7185` | `#a83848` |
+| Información y transferencias | `#38bdf8` | `#216d82` |
 
-El menú Mi cuenta permite elegir Oscuro, Claro o Sistema. La preferencia se guarda en este navegador y se sincroniza entre sus pestañas. El modo claro conserva los roles de color con superficies claras e índigo más oscuro. Los formularios de Clerk siguen el tema elegido.
-
-Los colores se definen en `@src/app/globals.css`. La apariencia de Clerk usa valores equivalentes en `@src/app/layout.tsx`.
+Mi cuenta ofrece Oscuro, Claro y Sistema. Los controles de tema tienen iconos y nombres accesibles. El formulario de Clerk acompaña el tema elegido. Las categorías y los objetivos usan colores personalizables. Cada estado incluye también texto, signo o porcentaje.
 
 ## Typography
 
-IBM Plex Sans se usa en toda la interfaz, incluidos los formularios de acceso. La versión variable latina se aloja en `public/fonts/ibm-plex-sans/`, con pesos de 400 a 700 y `font-display: swap`. Los títulos del área privada parten de 24 px y suben a 30 px desde `sm`. Los títulos de bloque habituales usan 18–20 px. Las filas, controles y textos secundarios suelen usar 14 px, y las etiquetas y ayudas breves usan 12 px. Los campos pasan a 16 px en pantallas estrechas.
+[Inter y Doto](../src/app/layout.tsx) se cargan con `next/font`. La [hoja tipográfica](../src/app/typography.css) distingue los siguientes usos.
 
-Usar cifras tabulares para comparar importes, porcentajes y saldos. Conservar el signo y el código de moneda en el texto visible. La marca mantiene los trazados aprobados del SVG en `@public/brand/obsidian-wordmark.svg`.
+- **Inter** para navegación, formularios, listas y textos. En el panel, los títulos de página pasan de 24 a 30 px desde 640 px y usan peso 650. Los títulos de sección usan peso 600. Los textos secundarios suelen medir 14 px y las ayudas, 12 px.
+- **Doto** en peso 700 para métricas destacadas con `metric-display`, como el saldo, el total mensual previsto y el ahorro acumulado. El saldo principal escala entre 1,65 y 2,5 rem.
+- **Cifras tabulares** para importes y porcentajes. Mostrar moneda y signo cuando correspondan. Mantener las fechas y los importes de las filas legibles con Inter.
 
 ## Layout
 
-- El área privada tiene un contenedor máximo de 1.600 px y secciones de hasta 72 rem. El margen interior principal pasa de 16 px a 40 px desde `sm`, y a 56 px desde `lg`.
-- En pantallas estrechas, marca, perfil y navegación ocupan la cabecera. Los tres enlaces ocupan el mismo ancho. Por debajo de 480 px, el icono va encima del nombre. A partir de ese ancho va a su lado. Desde `lg`, la navegación pasa a una barra lateral fija durante el desplazamiento, de 238 px.
-- Las listas agrupan elementos relacionados con divisores. Los bloques de Resumen se apilan en pantallas estrechas. Movimientos del mes y gastos por categoría pueden quedar lado a lado desde `xl`, y las tarjetas de actividad por moneda desde `2xl`.
-- Las separaciones entre elementos siguen una escala de 4 px. En paneles de administración es habitual usar 20–24 px de relleno, con separaciones más estrechas en filas.
+El [panel privado](../src/app/dashboard/layout.tsx) ocupa hasta 1.600 px. Las páginas usan un ancho máximo de 72 rem y márgenes interiores de 16, 40 y 56 px según el ancho de pantalla. Los paneles suelen tener entre 20 y 24 px de relleno.
+
+- **Desde 1.024 px**, la barra lateral de 238 px permanece visible al desplazarse. Nuevo movimiento aparece primero. Una línea lateral de 2 px, un fondo tenue y `aria-current` identifican la sección activa.
+- **Por debajo de 1.024 px**, la cabecera conserva marca, Alertas y perfil. La barra inferior fija respeta el área segura y reserva la tercera posición para Nuevo movimiento. Hasta 699 px, muestra iconos con etiquetas accesibles y un botón circular de creación.
+- **Inicio** coloca Próximo gasto fijo y Objetivos pendientes debajo de Actividad. Comparten fila desde 768 px. Movimientos del mes y Cuentas aparecen después, en dos columnas desde 1.280 px.
 
 ## Elevation & Depth
 
-Hoy la jerarquía de profundidad se apoya en el grafito del fondo, el tono de los paneles y los bordes. Los botones tienen sombra corta, que aumenta al pasar el puntero. Los diálogos usan una sombra amplia y un velo oscuro. La dirección acordada para futuros cambios pide capas más visibles, con sombras que expresen la separación entre fondo, contenido y superposición.
-
-Las transiciones de controles duran 150 ms. El botón sube o baja 1 px según el estado. La configuración de movimiento reducido acorta las transiciones y desactiva el desplazamiento suave.
+Los paneles comunes usan borde de 1 px y sombra suave. El saldo y el total mensual previsto comparten un fondo en degradado índigo y violeta con reflejos magenta. Los diálogos se superponen con sombra amplia y un velo oscuro. El acceso público utiliza un halo violeta detrás del formulario en modo oscuro.
 
 ## Shapes
 
-Los controles usan curvas contenidas (6 px), y las tarjetas y diálogos comparten esquinas de 12 px. Los bordes de 1 px delimitan controles, paneles y filas. Las formas redondas completas se reservan para muestras de color y barras pequeñas. La marca conserva las aristas de su SVG.
+Los campos habituales tienen radio de 10 px, los enlaces de navegación de 14 px, las superficies y diálogos de 18 px y los bloques destacados de 20 px. Los botones principales, secundarios y el selector de moneda usan extremos redondeados.
 
 ## Components
 
-- **Botones.** La acción primaria lleva relleno índigo y texto oscuro. La secundaria tiene fondo transparente y borde. Ambas usan un mínimo de 48 px de alto y texto seminegrita. En menús y acciones compactas, los objetivos habituales son de 44 px.
-- **Superficies.** Los paneles comunes agrupan contenido en una sola superficie con borde. La tarjeta de actividad usa el fondo y el contorno índigo para orientar la atención. `@src/components/surface.tsx`
-- **Campos.** Etiqueta visible, fondo grafito, borde fino y foco índigo de 2 px. Las ayudas, mensajes y nombres accesibles explican el formato y el estado. `@src/app/dashboard/transactions/transaction-form.tsx`
-- **Navegación y filtros.** Nombre visible, icono lineal cuando corresponde y selección marcada por fondo, contorno y texto índigo. Mi cuenta muestra avatar, nombre y correo al pie de la barra lateral en escritorio y junto a la marca en móvil. Su menú reúne perfil, seguridad, tema, Ajustes y cierre de sesión. Perfil y seguridad usan los paneles nativos de Clerk en español. `@src/components/dashboard-nav.tsx` · `@src/components/auth-controls.tsx`
-- **Filas de Ajustes.** Un icono de 20 px dentro de un recuadro de 32 px acompaña el nombre. Editar tiene acceso directo, y la eliminación de categorías está en el menú de acciones. El selector usa iconos y muestras con nombre accesible y una vista previa. `@src/app/dashboard/categories/category-actions.tsx` · `@src/app/dashboard/settings/appearance-fields.tsx`
-- **Datos financieros.** Resumen destaca ingresos, egresos y resultado por moneda. Las barras de gastos tienen importe y porcentaje escritos. El gráfico de Patrimonio acompaña la distribución con una leyenda textual. `@src/app/dashboard/page.tsx` · `@src/components/patrimony-chart.tsx`
+- **Acciones.** Los botones principales usan texto blanco sobre degradado violeta en oscuro y azul sólido en claro. Los secundarios tienen borde y fondo translúcido. Ambos miden al menos 48 px de alto. Los menús y cierres de diálogo reservan al menos 44 px de alto.
+- **Campos y formularios.** Etiqueta visible, ayuda breve y foco de 2 px. En pantallas de hasta 639 px, el texto de los campos mide 16 px. Crear, editar y registrar pagos o aportes abre un diálogo contextual.
+- **Actividad.** El panel neutro contiene las vistas Totales, En qué gastaste y De dónde vino. Los gráficos de anillo se acompañan con leyendas e importes. La curva junto al saldo muestra la evolución del resultado acumulado del mes.
+- **Vistas previas.** Toda la tarjeta funciona como enlace. Una flecha indica navegación. El próximo gasto reúne fecha, tiempo restante, nombre e importe. Los objetivos muestran nombre, barra de color y porcentaje visible.
+- **Objetivos.** El resumen separa las monedas. Las tarjetas pasan de una a dos columnas desde 768 px. El icono y la barra comparten el color elegido. El verde y el texto identifican metas alcanzadas. Editar y Eliminar están en el menú de tres puntos.
+- **Personalización.** El [selector compartido](../src/features/settings/appearance-fields.tsx) ofrece una cuadrícula de iconos con desplazamiento vertical, muestras de color con nombre y vista previa.
 
 ## Do's and Don'ts
 
-- Reservá el índigo claro para acciones principales, foco y selecciones. Usá grafito para sostener el contenido.
-- Mostrá la moneda, el signo y el período junto a las cifras que los necesitan.
-- Usá iconos junto a nombres visibles. Conservá el foco visible y los nombres accesibles para acciones compactas.
-- Mantené los colores semánticos vinculados a su significado y acompañalos con texto o signos.
-- Aplicá la sombra de acuerdo con la profundidad real de cada elemento y mantené las listas fáciles de recorrer.
+- Conservá el orden de lectura y el foco visible al navegar con teclado. En móvil, reservá espacio para la barra inferior.
+- Acompañá cada gráfico con cifras o texto. Diferenciá el saldo actual, el resultado mensual y el disponible para gastar.
+- Usá las transiciones de 150 ms de los botones y de 300 ms de las barras de progreso. Respetá la preferencia de movimiento reducido.
+- Mantené la marca en sus [trazados originales](../public/brand/obsidian-finances.svg). Usá las variantes de la marca según el fondo.

@@ -8,7 +8,9 @@ import { listBalanceMovements, transactionErrorMessage, TransactionDataError } f
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { NewAccountAction } from "./new-account-action";
 import { PatrimonyChart } from "@/features/accounts/patrimony-chart";
-import { summarizePatrimony } from "@/features/accounts/patrimony";
+import { summarizeConvertedPatrimony, summarizePatrimony } from "@/features/accounts/patrimony";
+import { dollarTypes } from "@/features/exchange/exchange";
+import { getDollarType, getQuote, type Quote } from "@/features/exchange/exchange-server";
 import { AccountCard } from "./account-card";
 import Link from "next/link";
 import { RetryLoad } from "@/components/retry-load";
@@ -45,17 +47,20 @@ async function AccountsContent({ searchParams }: { searchParams: SearchParams })
   let balances = new Map<string, bigint>();
   const reservations = new Map<string, bigint>();
   let movementCounts = new Map<string, number>();
+  let quote: Quote | null = null;
   let loadError: string | null = null;
 
   try {
     const client = createServerSupabaseClient();
-    const [ownAccounts, movements, ownCategories, ownTemplates, goals] = await Promise.all([
+    const [ownAccounts, movements, ownCategories, ownTemplates, goals, currentQuote] = await Promise.all([
       listOwnAccounts(client, userId), listBalanceMovements(client, userId), listOwnCategories(client, userId),
       listAccountTemplates(client, userId), listGoals(client, userId),
+      getDollarType(client, userId).then(getQuote).catch(() => null),
     ]);
     accounts = ownAccounts;
     categories = ownCategories;
     templates = ownTemplates;
+    quote = currentQuote;
     balances = calculateBalances(accounts, movements);
     for (const goal of goals) {
       if (goal.account_id) reservations.set(goal.account_id, (reservations.get(goal.account_id) ?? 0n) + decimalToCents(goal.saved));
@@ -78,16 +83,24 @@ async function AccountsContent({ searchParams }: { searchParams: SearchParams })
   } catch (error) {
     loadError = error instanceof TransactionDataError ? transactionErrorMessage(error) : error instanceof CategoryDataError ? categoryErrorMessage(error) : accountErrorMessage(error);
   }
-  const summaries = loadError ? [] : summarizePatrimony(accounts, balances);
-  const currency = requestedCurrency === "USD" || requestedCurrency === "ARS"
+  const hasPatrimony = !loadError && accounts.length > 0;
+  const defaultCurrency: "ARS" | "USD" = accounts.length > 0 && accounts.every(account => account.currency_code === "USD")
+    ? "USD"
+    : "ARS";
+  const currency: "ARS" | "USD" = requestedCurrency === "USD" || requestedCurrency === "ARS"
     ? requestedCurrency
-    : summaries[0]?.currency ?? "ARS";
-  const summary = summaries.find(item => item.currency === currency) ?? {
-    currency,
-    total: 0n,
-    negativeCount: 0,
-    slices: [],
-  };
+    : defaultCurrency;
+  const needsConversion = accounts.some(account => account.currency_code !== currency);
+  const canConvert = !needsConversion || quote !== null;
+  const rawSummaries = hasPatrimony ? summarizePatrimony(accounts, balances) : [];
+  const summary = hasPatrimony && canConvert
+    ? summarizeConvertedPatrimony(accounts, balances, currency, quote?.rate ?? "1")
+    : {
+      currency,
+      total: 0n,
+      negativeCount: 0,
+      slices: [],
+    };
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -96,25 +109,45 @@ async function AccountsContent({ searchParams }: { searchParams: SearchParams })
           Patrimonio
         </h1>
         <p className="mt-3 max-w-2xl text-sm leading-6 text-[var(--muted)]">
-          Saldos, distribución y transferencias entre tus cuentas. ARS y USD se muestran por separado.
+          Saldo total de tus cuentas, distribución y transferencias, con conversión entre ARS y USD.
         </p>
         {!loadError && accounts.length > 0 && <div className="mt-4 flex flex-wrap items-center gap-3">
           <NewMovementActions accounts={accounts} categories={categories} />
         </div>}
       </header>
 
-      {summaries.length > 0 && (
+      {hasPatrimony && (
         <section aria-labelledby="patrimony-title" className="pt-6">
-          <h2 id="patrimony-title" className="sr-only">Saldos netos por moneda</h2>
+          <h2 id="patrimony-title" className="sr-only">Saldo total del patrimonio</h2>
           <Surface className="p-5 sm:p-6">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <dl className="min-w-0">
                 <div>
-                  <dt className="text-sm text-[var(--muted)]">Saldo neto en {summary.currency}</dt>
-                  <dd className={`mt-2 [overflow-wrap:anywhere] text-2xl font-medium tracking-[-0.02em] tabular-nums sm:text-3xl ${summary.total < 0n ? "text-[var(--negative)]" : "text-[var(--action)]"}`}>{formatMoney(summary.total, summary.currency)}</dd>
+                  <dt className="text-sm text-[var(--muted)]">Saldo total{needsConversion && canConvert ? ` convertido a ${currency}` : ` en ${currency}`}</dt>
+                  {canConvert ? (
+                    <>
+                      <dd className={`mt-2 [overflow-wrap:anywhere] text-2xl tracking-[-0.02em] metric-display tabular-nums sm:text-3xl ${summary.total < 0n ? "text-[var(--negative)]" : "text-[var(--action)]"}`}>
+                        {formatMoney(summary.total, summary.currency)}
+                      </dd>
+                      {needsConversion && quote && (
+                        <p className="mt-2 text-xs text-[var(--muted)]">
+                          Dólar {dollarTypes[quote.type].toLowerCase()} · ARS {Number(quote.rate).toLocaleString("es-AR")} por USD{quote.stale ? " · Cotización desactualizada" : ""}
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <dd className="mt-2 [overflow-wrap:anywhere] text-2xl tracking-[-0.02em] metric-display tabular-nums text-[var(--action)] sm:text-3xl">
+                        {rawSummaries.map(item => formatMoney(item.total, item.currency)).join(" + ")}
+                      </dd>
+                      <p className="mt-2 text-xs text-[var(--muted)]">
+                        Cotización no disponible temporalmente para convertir entre ARS y USD.
+                      </p>
+                    </>
+                  )}
                 </div>
               </dl>
-              <nav aria-label="Moneda del patrimonio" className="patrimony-currency">
+              <nav aria-label="Convertir moneda del patrimonio" className="patrimony-currency">
                 {(["ARS", "USD"] as const).map(option => (
                   <Link key={option} href={`/dashboard/accounts?moneda=${option}`} scroll={false} aria-current={currency === option ? "true" : undefined}>
                     {option}
@@ -126,7 +159,7 @@ async function AccountsContent({ searchParams }: { searchParams: SearchParams })
         </section>
       )}
 
-      {summaries.length > 0 && <section aria-label={`Distribución del patrimonio en ${currency}`} className="pt-6">
+      {hasPatrimony && canConvert && <section aria-label={`Distribución del patrimonio en ${currency}`} className="pt-6">
 
         <Surface className="patrimony-distribution">
           <div className="distribution-charts">

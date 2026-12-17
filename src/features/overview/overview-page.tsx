@@ -258,7 +258,7 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
                   <div className="balance-highlight">
                     <div>
                       <span>Saldo actual · {summary.currency}</span>
-                      <strong className="tabular-nums">{formatMoney(summary.balance, summary.currency)}</strong>
+                      <strong className="metric-display tabular-nums">{formatMoney(summary.balance, summary.currency)}</strong>
                     </div>
                     <MonthlyTrend movements={history} currency={currency} month={month} now={now} />
                   </div>

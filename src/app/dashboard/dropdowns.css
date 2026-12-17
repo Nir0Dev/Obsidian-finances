@@ -2,6 +2,8 @@
   min-width: 0;
   max-width: 100%;
   min-height: 44px;
+  align-items: center;
+  align-content: center;
   color: var(--ink);
   text-overflow: ellipsis;
   transition: border-color .15s ease, box-shadow .15s ease;
@@ -16,6 +18,10 @@
 select option { background-color: var(--panel); color: var(--ink); }
 
 .account-menu-panel, details > summary + .absolute {
+  box-sizing: border-box;
+  max-width: calc(100vw - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 6px;
   border: 1px solid var(--line);
   border-radius: 18px;
@@ -23,8 +29,14 @@ select option { background-color: var(--panel); color: var(--ink); }
   box-shadow: 0 14px 36px rgb(0 0 0 / .26);
 }
 details[open] > summary.list-none { background: var(--accent-soft); color: var(--action); }
-details > summary + .absolute > button { border-radius: 12px; }
-details > summary + .absolute > button:is(:hover, :focus-visible) { background: var(--raised); }
+details > summary + .absolute > :is(button, a),
+details > summary + .absolute > div > button {
+  display: flex;
+  align-items: center;
+  border-radius: 12px;
+}
+details > summary + .absolute > :is(button, a):is(:hover, :focus-visible),
+details > summary + .absolute > div > button:is(:hover, :focus-visible) { background: var(--raised); }
 
 details > summary:not(.list-none) {
   display: flex;
@@ -56,6 +68,8 @@ details[open] > summary:not(.list-none)::after {
   select, select::picker(select) { appearance: base-select; }
   select {
     position: relative;
+    align-items: center;
+    align-content: center;
     padding-inline-end: 36px;
     overflow: hidden;
     white-space: nowrap;
@@ -83,10 +97,13 @@ details[open] > summary:not(.list-none)::after {
       linear-gradient(45deg, transparent calc(50% - .75px), currentColor 0 calc(50% + .75px), transparent 0);
   }
   select::picker(select) {
+    box-sizing: border-box;
     margin-block: 6px;
     padding: 6px;
     max-height: min(360px, 45dvh);
     max-width: calc(100vw - 24px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
     border: 1px solid var(--line);
     border-radius: 16px;
     background: var(--panel);
@@ -97,6 +114,8 @@ details[open] > summary:not(.list-none)::after {
   select option {
     min-height: 42px;
     padding: 9px 12px;
+    align-items: center;
+    align-content: center;
     border-radius: 10px;
     font: inherit;
     white-space: normal;

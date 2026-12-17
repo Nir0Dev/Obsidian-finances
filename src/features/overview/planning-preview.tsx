@@ -30,7 +30,7 @@ export async function PlanningPreview({ userId, now }: { userId: string; now: Da
         </p>
         <time dateTime={upcoming.due} className="mt-1 block text-xl font-medium">{dateFormat.format(new Date(upcoming.due))}</time>
         <p className="mt-3 text-sm text-[var(--muted)] [overflow-wrap:anywhere]">{upcoming.name}</p>
-        <p className="text-lg tabular-nums [overflow-wrap:anywhere]">{formatMoney(decimalToCents(upcoming.amount), upcoming.currency)}</p>
+        <p className="text-lg metric-display tabular-nums [overflow-wrap:anywhere]">{formatMoney(decimalToCents(upcoming.amount), upcoming.currency)}</p>
       </> : <p className="mt-3 text-sm text-[var(--muted)]">
         {expenses ? "No hay vencimientos próximos." : "No pudimos cargar el próximo vencimiento."}
       </p>}

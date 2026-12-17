@@ -20,7 +20,7 @@ export function DashboardMonthSelect({
       name="mes"
       defaultValue={value}
       onChange={(event) => router.push(`/dashboard?mes=${encodeURIComponent(event.currentTarget.value)}&moneda=${currency}`, { scroll: false })}
-      className="min-h-12 w-full rounded-md border border-[var(--line)] bg-[var(--panel)] px-3 text-sm text-[var(--ink)] sm:w-52"
+      className="min-h-12 min-w-0 flex-1 rounded-md border border-[var(--line)] bg-[var(--panel)] px-3 text-sm text-[var(--ink)] sm:w-52 sm:flex-none"
     >
       {months.map((month) => <option key={month.value} value={month.value}>{month.label}</option>)}
     </select>

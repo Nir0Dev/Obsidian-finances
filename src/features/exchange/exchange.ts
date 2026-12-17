@@ -15,5 +15,6 @@ export function convertCents(cents: bigint, from: string, to: string, rate: stri
   const scale = 10n ** BigInt(fraction.length);
   const units = BigInt(whole + fraction);
   const [numerator, denominator] = from === "USD" ? [cents * units, scale] : [cents * scale, units];
-  return (numerator + denominator / 2n) / denominator;
+  const half = cents < 0n ? -(denominator / 2n) : denominator / 2n;
+  return (numerator + half) / denominator;
 }

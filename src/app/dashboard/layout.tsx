@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { AuthControls } from "@/features/auth/auth-controls";
 import { Brand } from "@/components/brand";
 import { DashboardNav, MobileAlertsLink } from "@/components/dashboard-nav";
+import { DropdownGuard } from "@/components/dropdown-guard";
 import { UnassignedMovementsAlert } from "@/features/alerts/unassigned-movements-alert";
 import "./navigation.css";
 import "./dropdowns.css";
@@ -22,11 +23,12 @@ async function PrivateDashboardLayout({ children }: Readonly<{ children: React.R
 
   return (
     <div className="mx-auto flex min-h-screen max-w-[1600px] flex-col lg:grid lg:grid-cols-[238px_minmax(0,1fr)]">
+      <DropdownGuard />
       <a href="#contenido" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-[var(--action)] focus:px-4 focus:py-3 focus:text-[var(--action-ink)]">
         Ir al contenido
       </a>
-      <aside className="contents lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:border-r lg:border-[var(--line)] lg:bg-[var(--sidebar)] lg:px-6 lg:py-6">
-        <div className="dashboard-mobile-header flex items-center justify-between gap-x-4 border-b border-[var(--line)] bg-[var(--sidebar)] px-4 py-4 sm:px-10 lg:flex-col lg:items-stretch lg:gap-0 lg:border-0 lg:p-0">
+      <aside className="contents lg:sticky lg:top-0 lg:z-30 lg:flex lg:h-dvh lg:flex-col lg:border-r lg:border-[var(--line)] lg:bg-[var(--sidebar)] lg:px-6 lg:py-6">
+        <div className="dashboard-mobile-header flex items-center justify-between gap-x-4 border-b border-[var(--line)] bg-[var(--sidebar)] px-4 py-4 sm:px-10 lg:contents">
           <div className="dashboard-header-brand min-w-0"><Brand /></div>
           <div className="account-menu-position flex items-center gap-1 lg:block">
             <MobileAlertsLink />

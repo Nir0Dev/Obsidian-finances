@@ -66,7 +66,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
         colorInputForeground: light ? "#222633" : "#ffffff",
         colorRing: light ? "#4359a5" : "#c084fc",
         borderRadius: "0.875rem",
-        fontFamily: 'var(--font-geist), system-ui, sans-serif',
+        fontFamily: 'var(--font-inter), system-ui, sans-serif',
       } }}>
         {children}
       </ClerkProvider>

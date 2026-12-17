@@ -3,23 +3,30 @@
 .patrimony-chart-content { display: flex; flex-direction: column; align-items: center; gap: 24px; }
 .patrimony-chart-ring { position: relative; width: min(100%, 280px); }
 .patrimony-chart-ring svg { display: block; width: 100%; height: auto; overflow: visible; filter: drop-shadow(0 6px 10px rgb(0 0 0 / .24)); }
-.patrimony-chart-segment { cursor: pointer; outline: none; }
+.patrimony-chart-segment { cursor: pointer; outline: none; transition: opacity .15s ease; }
 .patrimony-chart-segment path { transition: stroke-width .15s ease; }
+.patrimony-chart-ring:has(.patrimony-chart-segment[data-active="true"]) .patrimony-chart-segment:not([data-active="true"]) { opacity: .45; }
 .patrimony-chart-segment[data-active="true"] path { stroke-width: 40; filter: drop-shadow(0 0 5px color-mix(in srgb, currentColor 40%, transparent)); }
 .patrimony-chart-segment:focus-visible path { stroke-width: 44; }
 .patrimony-chart-segment:focus-visible text { text-decoration: underline; }
 .patrimony-chart-percentage { fill: var(--canvas); font-size: 12px; font-weight: 700; pointer-events: none; }
 .patrimony-chart-center { position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%); width: 56%; text-align: center; overflow-wrap: anywhere; pointer-events: none; }
 .patrimony-chart-caption { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--muted); font-size: 12px; line-height: 1.4; }
-.patrimony-chart-amount { margin-top: 4px; color: var(--ink); font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.patrimony-chart-center[data-has-active="true"] .patrimony-chart-caption { color: var(--ink); font-weight: 600; }
+.patrimony-chart-amount { margin-top: 4px; color: var(--ink); font-family: var(--font-doto), var(--font-inter), system-ui, sans-serif; font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .patrimony-chart-share { margin-top: 4px; color: var(--action); font-size: 14px; font-variant-numeric: tabular-nums; }
 .patrimony-chart-legend { width: 100%; max-width: 560px; }
 .patrimony-chart-legend li + li { border-top: 1px solid var(--line); }
-.patrimony-chart-account { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto minmax(0, auto); align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 12px 8px; border-radius: 12px; text-align: left; font-size: 14px; }
-.patrimony-chart-account:hover, .patrimony-chart-account[data-active="true"] { background: var(--raised); }
-.patrimony-chart-dot { width: 10px; height: 10px; border-radius: 50%; }
-.patrimony-chart-name { min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
-.patrimony-chart-account-share { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+.patrimony-chart-account { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto minmax(0, auto); align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 12px 10px; border-radius: 12px; text-align: left; font-size: 14px; transition: background-color .15s ease, box-shadow .15s ease, opacity .15s ease; }
+.patrimony-chart-account:hover { background: var(--raised); }
+.patrimony-chart-legend:has(.patrimony-chart-account[data-active="true"]) .patrimony-chart-account:not([data-active="true"]) { opacity: .58; }
+.patrimony-chart-account[data-active="true"] { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-line); }
+.patrimony-chart-dot { width: 10px; height: 10px; border-radius: 50%; transition: transform .15s ease, box-shadow .15s ease; }
+.patrimony-chart-account[data-active="true"] .patrimony-chart-dot { transform: scale(1.25); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink) 14%, transparent); }
+.patrimony-chart-name { min-width: 0; color: var(--muted); overflow-wrap: anywhere; transition: color .15s ease; }
+.patrimony-chart-account[data-active="true"] .patrimony-chart-name { color: var(--ink); font-weight: 600; }
+.patrimony-chart-account-share { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; transition: color .15s ease; }
+.patrimony-chart-account[data-active="true"] .patrimony-chart-account-share { color: var(--action); font-weight: 600; }
 .patrimony-chart-account-amount { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
 @media (max-width: 479px) {
   .patrimony-chart-account { grid-template-columns: 10px minmax(0, 1fr) auto; gap: 4px 8px; }

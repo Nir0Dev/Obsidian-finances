@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { formatMoney } from "@/lib/money";
 import type { PatrimonySummary } from "@/features/accounts/patrimony";
 
@@ -18,16 +18,57 @@ export function PatrimonyChart({ summary, caption = "Saldos positivos", centerAm
   legendGroups?: { label: string; ids: string[] }[];
 }) {
   const [activeId, setActiveId] = useState<string | null>(null);
+  const lastPointerType = useRef<string>("mouse");
+  const legendRef = useRef<HTMLDivElement>(null);
+  const itemRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
   const tooltipId = useId();
   const active = summary.slices.find(slice => slice.id === activeId);
   const total = summary.slices.reduce((sum, slice) => sum + slice.balance, 0n);
 
+  function revealInLegend(id: string) {
+    const container = legendRef.current;
+    const item = itemRefs.current.get(id);
+    if (!container || !item || container.scrollHeight <= container.clientHeight) return;
+    const containerRect = container.getBoundingClientRect();
+    const itemRect = item.getBoundingClientRect();
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (itemRect.top < containerRect.top) {
+      container.scrollBy({
+        top: itemRect.top - containerRect.top - 6,
+        behavior: reducedMotion ? "auto" : "smooth",
+      });
+    } else if (itemRect.bottom > containerRect.bottom) {
+      container.scrollBy({
+        top: itemRect.bottom - containerRect.bottom + 6,
+        behavior: reducedMotion ? "auto" : "smooth",
+      });
+    }
+  }
+
   return (
-    <section aria-label={`Distribución en ${summary.currency}`} className="min-w-0">
+    <section
+      aria-label={`Distribución en ${summary.currency}`}
+      className="min-w-0"
+      onPointerLeave={event => {
+        if (event.pointerType === "mouse") setActiveId(null);
+      }}
+    >
       {summary.slices.length > 0 ? (
         <div className="patrimony-chart-content">
-          <div className="patrimony-chart-ring">
-            <svg viewBox="0 0 220 220" role="group" aria-label={`${legendLabel ?? "Distribución de saldos positivos"} en ${summary.currency}`}>
+          <div
+            className="patrimony-chart-ring"
+            onPointerLeave={event => {
+              if (event.pointerType === "mouse") setActiveId(null);
+            }}
+          >
+            <svg
+              viewBox="0 0 220 220"
+              role="group"
+              aria-label={`${legendLabel ?? "Distribución de saldos positivos"} en ${summary.currency}`}
+              onPointerLeave={event => {
+                if (event.pointerType === "mouse") setActiveId(null);
+              }}
+            >
               <circle cx="110" cy="110" r="86" fill="none" stroke="var(--raised)" strokeWidth="34" />
               {summary.slices.map((slice, index) => {
                 const share = slice.endBp - slice.startBp;
@@ -51,18 +92,46 @@ export function PatrimonyChart({ summary, caption = "Saldos positivos", centerAm
                     role="button"
                     tabIndex={0}
                     aria-label={label}
-                    aria-describedby={centerAmount === undefined && activeId === slice.id ? tooltipId : undefined}
+                    aria-describedby={activeId === slice.id ? tooltipId : undefined}
                     data-active={activeId === slice.id}
-                    onPointerEnter={() => setActiveId(slice.id)}
-                    onPointerLeave={() => setActiveId(null)}
-                    onFocus={() => setActiveId(slice.id)}
-                    onBlur={() => setActiveId(null)}
-                    onClick={() => setActiveId(slice.id)}
+                    onPointerDown={event => {
+                      lastPointerType.current = event.pointerType;
+                      if (event.pointerType === "mouse") event.preventDefault();
+                    }}
+                    onPointerEnter={event => {
+                      lastPointerType.current = event.pointerType;
+                      if (event.pointerType === "mouse") {
+                        setActiveId(slice.id);
+                        revealInLegend(slice.id);
+                      }
+                    }}
+                    onPointerLeave={event => {
+                      if (event.pointerType === "mouse") {
+                        setActiveId(current => (current === slice.id ? null : current));
+                      }
+                    }}
+                    onFocus={event => {
+                      if (event.currentTarget.matches(":focus-visible")) {
+                        setActiveId(slice.id);
+                        revealInLegend(slice.id);
+                      }
+                    }}
+                    onBlur={() => setActiveId(current => (current === slice.id ? null : current))}
+                    onClick={() => {
+                      if (lastPointerType.current !== "mouse") {
+                        setActiveId(current => {
+                          const next = current === slice.id ? null : slice.id;
+                          if (next) revealInLegend(slice.id);
+                          return next;
+                        });
+                      }
+                    }}
                     onKeyDown={event => {
                       if (event.key === "Escape") setActiveId(null);
                       if (event.key === "Enter" || event.key === " ") {
                         event.preventDefault();
                         setActiveId(slice.id);
+                        revealInLegend(slice.id);
                       }
                     }}
                   >
@@ -81,14 +150,30 @@ export function PatrimonyChart({ summary, caption = "Saldos positivos", centerAm
                 );
               })}
             </svg>
-            <div className="patrimony-chart-center" role={centerAmount === undefined && active ? "tooltip" : undefined} id={active ? tooltipId : undefined}>
-              <p className="patrimony-chart-caption">{centerAmount !== undefined ? caption : active ? active.name : caption}</p>
-              <p className="patrimony-chart-amount" style={centerAmount === undefined || !showCenterSign ? undefined : { color: centerAmount > 0n ? "var(--positive)" : centerAmount < 0n ? "var(--negative)" : "var(--ink)" }}>{showCenterSign && centerAmount !== undefined && centerAmount > 0n ? "+" : ""}{formatMoney(centerAmount ?? active?.balance ?? total, summary.currency)}</p>
-              {centerAmount === undefined && active && <p className="patrimony-chart-share">{percentage.format((active.endBp - active.startBp) / 100)} %</p>}
+            <div className="patrimony-chart-center" data-has-active={active ? "true" : undefined} role={active ? "tooltip" : undefined} id={active ? tooltipId : undefined}>
+              <p className="patrimony-chart-caption">{active ? active.name : caption}</p>
+              <p
+                className="patrimony-chart-amount"
+                style={
+                  active || centerAmount === undefined || !showCenterSign
+                    ? undefined
+                    : { color: centerAmount > 0n ? "var(--positive)" : centerAmount < 0n ? "var(--negative)" : "var(--ink)" }
+                }
+              >
+                {!active && showCenterSign && centerAmount !== undefined && centerAmount > 0n ? "+" : ""}
+                {formatMoney(active ? active.balance : (centerAmount ?? total), summary.currency)}
+              </p>
+              {active && <p className="patrimony-chart-share">{percentage.format((active.endBp - active.startBp) / 100)} %</p>}
             </div>
           </div>
 
-          <div className="patrimony-chart-legend">
+          <div
+            ref={legendRef}
+            className="patrimony-chart-legend"
+            onPointerLeave={event => {
+              if (event.pointerType === "mouse") setActiveId(null);
+            }}
+          >
           {(legendGroups ?? [{ label: "", ids: summary.slices.map(slice => slice.id) }]).map(group => (
             <section key={group.label} aria-label={group.label || legendLabel || "Saldos por cuenta"} className="patrimony-legend-group">
               {group.label && <h3 className="mb-2 text-sm font-medium text-[var(--ink)]">{group.label}</h3>}
@@ -97,15 +182,39 @@ export function PatrimonyChart({ summary, caption = "Saldos positivos", centerAm
             {summary.slices.map((slice, index) => group.ids.includes(slice.id) && (
               <li key={slice.id}>
                 <button
+                  ref={node => {
+                    if (node) itemRefs.current.set(slice.id, node);
+                    else itemRefs.current.delete(slice.id);
+                  }}
                   type="button"
                   className="patrimony-chart-account"
                   data-active={activeId === slice.id}
-                  onPointerEnter={() => setActiveId(slice.id)}
-                  onPointerLeave={() => setActiveId(null)}
-                  onFocus={() => setActiveId(slice.id)}
-                  onBlur={() => setActiveId(null)}
-                  onClick={() => setActiveId(slice.id)}
-                  onKeyDown={event => { if (event.key === "Escape") setActiveId(null); }}
+                  onPointerDown={event => {
+                    lastPointerType.current = event.pointerType;
+                  }}
+                  onPointerEnter={event => {
+                    lastPointerType.current = event.pointerType;
+                    if (event.pointerType === "mouse") setActiveId(slice.id);
+                  }}
+                  onPointerLeave={event => {
+                    if (event.pointerType === "mouse") {
+                      setActiveId(current => (current === slice.id ? null : current));
+                    }
+                  }}
+                  onFocus={event => {
+                    if (event.currentTarget.matches(":focus-visible")) {
+                      setActiveId(slice.id);
+                    }
+                  }}
+                  onBlur={() => setActiveId(current => (current === slice.id ? null : current))}
+                  onClick={() => {
+                    if (lastPointerType.current !== "mouse") {
+                      setActiveId(current => (current === slice.id ? null : slice.id));
+                    }
+                  }}
+                  onKeyDown={event => {
+                    if (event.key === "Escape") setActiveId(null);
+                  }}
                 >
                   <span aria-hidden="true" className="patrimony-chart-dot" style={{ backgroundColor: sliceColors[index % sliceColors.length] }} />
                   <span className="patrimony-chart-name">{slice.name}</span>

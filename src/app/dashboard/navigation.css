@@ -104,6 +104,9 @@
   .dashboard-navigation {
     display: flex;
     flex-direction: column;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     margin-top: 20px;
     padding: 0;
     border-top: 0;

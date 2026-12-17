@@ -21,19 +21,21 @@
   --primary-fill: linear-gradient(110deg, #9333ea, #7425c8);
   --glass: rgb(255 255 255 / .06);
   --shadow-button: 0 1px 2px rgb(0 0 0 / .2);
+  --font-metric: var(--font-doto), var(--font-inter), system-ui, sans-serif;
 }
 
 @theme inline {
   --color-background: var(--canvas);
   --color-foreground: var(--ink);
-  --font-sans: var(--font-geist), system-ui, sans-serif;
+  --font-sans: var(--font-inter), system-ui, sans-serif;
+  --font-metric: var(--font-doto), var(--font-inter), system-ui, sans-serif;
   --radius-md: 10px;
   --radius-lg: 14px;
   --radius-xl: 18px;
 }
 
 html { scroll-behavior: smooth; }
-body { background: var(--canvas); color: var(--ink); font-family: var(--font-sans); line-height: 1.6; }
+body { background: var(--canvas); color: var(--ink); font-family: var(--font-inter), system-ui, sans-serif; line-height: 1.6; }
 h1 { font-weight: 600; letter-spacing: -.035em; text-wrap: balance; }
 h2 { letter-spacing: -.02em; }
 a { text-underline-offset: 3px; }

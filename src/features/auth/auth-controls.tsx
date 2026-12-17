@@ -2,7 +2,7 @@
 
 import { Show, SignInButton, SignUpButton, UserAvatar, useClerk, useUser } from "@clerk/nextjs";
 import Link from "next/link";
-import { Suspense, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTheme } from "../../components/app-providers";
 
 const icons = {
@@ -39,6 +39,68 @@ function AccountMenu() {
   const menuId = useId();
   const email = user?.primaryEmailAddress?.emailAddress ?? "";
   const name = user?.firstName || user?.username || "Mi cuenta";
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    function updatePosition() {
+      const triggerEl = trigger.current;
+      const panel = menu.current;
+      if (!triggerEl || !panel) return;
+
+      const viewportW = window.innerWidth;
+      const viewportH = window.innerHeight;
+      const margin = 12;
+      const desktop = viewportW >= 1024;
+
+      panel.style.maxWidth = `${Math.max(200, viewportW - margin * 2)}px`;
+      panel.style.left = desktop ? "0px" : "auto";
+      panel.style.right = desktop ? "auto" : "0px";
+
+      let bottomBound = viewportH - margin;
+      if (!desktop) {
+        const mobileNav = document.querySelector<HTMLElement>(".dashboard-navigation");
+        if (mobileNav) bottomBound = Math.min(bottomBound, mobileNav.getBoundingClientRect().top - 8);
+      }
+
+      const triggerRect = triggerEl.getBoundingClientRect();
+      const spaceAbove = triggerRect.top - margin - 8;
+      const spaceBelow = bottomBound - triggerRect.bottom - 8;
+      const openUp = desktop
+        ? spaceAbove >= 180 || spaceAbove >= spaceBelow
+        : panel.scrollHeight > spaceBelow && spaceAbove > spaceBelow;
+
+      if (openUp) {
+        panel.style.top = "auto";
+        panel.style.bottom = "calc(100% + 8px)";
+        panel.style.maxHeight = `${Math.max(150, Math.floor(spaceAbove))}px`;
+      } else {
+        panel.style.top = "calc(100% + 8px)";
+        panel.style.bottom = "auto";
+        panel.style.maxHeight = `${Math.max(150, Math.floor(spaceBelow))}px`;
+      }
+
+      const rect = panel.getBoundingClientRect();
+      if (desktop) {
+        if (rect.right > viewportW - margin) {
+          panel.style.left = `${-Math.ceil(rect.right - (viewportW - margin))}px`;
+        } else if (rect.left < margin) {
+          panel.style.left = `${Math.ceil(margin - rect.left)}px`;
+        }
+      } else if (rect.left < margin) {
+        panel.style.right = `${-Math.ceil(margin - rect.left)}px`;
+      } else if (rect.right > viewportW - margin) {
+        panel.style.right = `${Math.ceil(rect.right - (viewportW - margin))}px`;
+      }
+    }
+
+    updatePosition();
+    window.addEventListener("resize", updatePosition);
+    window.addEventListener("scroll", updatePosition, { passive: true, capture: true });
+    return () => {
+      window.removeEventListener("resize", updatePosition);
+      window.removeEventListener("scroll", updatePosition, true);
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -87,7 +149,9 @@ function AccountMenu() {
 
   return (
     <div className="account-menu" ref={root} onKeyDown={handleKey} onBlur={event => {
-      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false);
+      // A touch can blur the focused item before its click, with no new focus target.
+      // The pointerdown listener handles taps outside the menu in that case.
+      if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node)) setOpen(false);
     }}>
       <button ref={trigger} type="button" className="account-menu-trigger" aria-label={`Mi cuenta, ${email || name}`} aria-haspopup="menu" aria-expanded={open} aria-controls={menuId} onClick={() => setOpen(!open)}>
         <UserAvatar />

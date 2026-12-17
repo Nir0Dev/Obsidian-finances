@@ -8,43 +8,76 @@ web
 
 ## Users
 
-Personas que administran sus finanzas personales en pesos argentinos (ARS) y dólares (USD). Necesitan saber cuánto tienen en sus cuentas, cómo les fue en el mes y en qué gastaron. El portfolio muestra ese recorrido a quienes evalúan el proyecto.
+Personas que administran sus finanzas personales en pesos argentinos (ARS) y dólares (USD). Necesitan saber cuánto tienen disponible, cómo evolucionaron sus ingresos y gastos, qué pagos se acercan y cuánto les falta para alcanzar sus metas.
 
 ## Product Purpose
 
-Obsidian Finances reúne cuentas, ingresos, gastos y transferencias internas en un espacio privado. El recorrido principal funciona cuando una persona puede iniciar sesión, crear una cuenta, registrar y clasificar movimientos, consultar saldos y resultado mensual, y recuperar sus datos al volver. El propósito del portfolio es demostrar un producto funcional de punta a punta.
+Obsidian Finances 1.0 es una aplicación web de finanzas personales desarrollada como proyecto de portfolio full-stack. Reúne el registro diario, el análisis mensual y la planificación de pagos y ahorros en un espacio privado.
+
+El recorrido habitual empieza con una cuenta y su saldo inicial. Al registrar movimientos, la persona puede consultar el resultado del mes, programar pagos periódicos y reservar parte del saldo para un objetivo.
 
 ## Operating Context
 
-- **Resumen:** consultar ingresos, gastos y resultado del mes por moneda, elegir otro mes y revisar gastos por categoría y movimientos del período. El saldo actual tiene un alcance distinto al resultado del mes.
-- **Patrimonio:** consultar saldos actuales, distribución de saldos positivos y detalle por cuenta. Crear y administrar cuentas propias.
-- **Movimientos:** registrar o corregir ingresos y gastos. Las transferencias internas son entre dos cuentas propias, distintas y de la misma moneda. Cambian los saldos de ambas cuentas y quedan fuera del resultado mensual.
-- **Ajustes:** administrar las categorías de ingresos y egresos y consultar las plantillas de tipos de cuenta. Los tipos disponibles para nuevas cuentas son Efectivo, Banco, Billetera virtual y Otra.
+| Sección | Tareas principales |
+| --- | --- |
+| Inicio | Elegir mes y moneda, consultar saldo actual, evolución diaria del resultado, totales, ingresos y egresos por categoría, movimientos recientes y cuentas. |
+| Patrimonio | Administrar cuentas, consultar el saldo neto y la distribución de saldos positivos por moneda. Ver el importe reservado y el disponible de cada cuenta vinculada. |
+| Movimientos | Registrar y corregir ingresos, gastos y transferencias. Reasignar movimientos que quedaron sin método de pago. |
+| Gastos fijos | Programar pagos semanales, mensuales o anuales. Revisar el total previsto, la distribución por categoría, los vencimientos y los períodos pendientes. Registrar cada pago como gasto. |
+| Objetivos | Crear metas con moneda, monto, ahorro inicial, icono, color y fecha opcional. Sumar aportes, consultar el progreso y ordenar por fecha, avance o nombre. |
+| Alertas | Identificar gastos fijos pendientes que vencen hoy o ya vencieron, movimientos sin cuenta y cuentas con saldo negativo. |
+| Ajustes | Administrar categorías y métodos de pago, elegir la cotización del dólar, importar CSV o Excel con vista previa y exportar extractos CSV. |
+
+### Inicio y planificación
+
+Debajo de Actividad hay dos accesos directos. Las tarjetas reflejan la situación actual, incluso al consultar un mes anterior o cambiar la moneda del resumen.
+
+- **Próximo gasto fijo** muestra el vencimiento más cercano desde hoy, el nombre, el importe en su moneda y el tiempo restante. Abre Gastos fijos. Los pagos atrasados también se consultan en Alertas.
+- **Objetivos pendientes** muestra la cantidad de metas activas y hasta tres de ellas, ordenadas por fecha objetivo y nombre, con su porcentaje de avance. Abre la vista de objetivos activos.
+
+### Gastos fijos y cotización
+
+Cada gasto tiene un importe previsto, moneda, frecuencia, fecha de inicio, categoría de egreso y cuenta de pago. Los pagos se registran desde el período pendiente más antiguo. Al editar la programación, los cambios de frecuencia, vencimiento, importe y moneda rigen desde el mes siguiente.
+
+Cuando la moneda del gasto y la de la cuenta difieren, se muestra una estimación con la cotización de venta de DolarAPI elegida en Ajustes. El dólar oficial es la opción inicial. El pago registra el importe debitado en la moneda de la cuenta y conserva la referencia original. Si cambia la cotización antes de confirmar, la persona debe revisar el importe actualizado.
+
+El total mensual previsto puede expresarse en ARS mediante conversión explícita. Si falta una cotización necesaria, se muestran los importes por moneda. La interfaz señala las cotizaciones desactualizadas.
+
+### Objetivos y reservas
+
+El resumen muestra lo ahorrado, lo que falta y el progreso por moneda, junto con la cantidad de metas completadas. Cada objetivo se puede editar o eliminar. Al alcanzar el monto previsto pasa a Completados.
+
+- **Independiente.** El ahorro se registra manualmente y solo afecta el progreso de la meta.
+- **Vinculado.** El ahorro se reserva en una cuenta propia de la misma moneda. Cada nueva reserva debe caber en el saldo disponible. El aporte conserva el saldo contable y queda fuera de los ingresos y gastos.
+- **Disponible.** Se calcula restando del saldo actual todas las reservas vinculadas, incluidas las de metas completadas. Los gastos y transferencias siguen habilitados. Desvincular o eliminar la meta libera la reserva. Si se elimina la cuenta, la meta conserva el ahorro como independiente.
+- **Ritmo de ahorro.** Con una fecha futura, la sugerencia mensual divide el importe pendiente por los meses calendario desde el actual hasta el de la meta, ambos incluidos. Se redondea hacia arriba al centavo y se recalcula con cada aporte.
 
 ## Capabilities and Constraints
 
-- Mantener ARS y USD separados. Un total combinado requiere una conversión explícita. Los importes se calculan con precisión decimal y se muestran con formato argentino. Los períodos usan la hora de Buenos Aires.
-- El saldo actual se calcula con el saldo inicial y los movimientos de la cuenta. Preservar la integridad de las relaciones entre cuentas, categorías y movimientos al editarlos o eliminarlos.
-- La portada y el acceso son públicos. Las rutas financieras requieren sesión de Clerk. Supabase guarda los registros bajo el usuario autenticado y aplica políticas de acceso por fila. Cada persona solo puede consultar o modificar sus propios datos.
-- El alcance actual es una aplicación personal para portfolio. Presupuestos, alertas, gestión de tarjetas, inversiones y conversión de moneda quedan para decisiones posteriores.
+- ARS y USD se presentan por separado salvo conversión explícita. Los cálculos usan centavos y los importes se muestran con formato argentino. Los días y períodos siguen la hora de Buenos Aires.
+- El saldo actual parte del saldo inicial y aplica todos los movimientos de la cuenta. El resultado mensual suma ingresos y resta egresos del período. Las transferencias entre cuentas propias, distintas y de igual moneda modifican ambos saldos y quedan fuera del resultado.
+- Al eliminar una cuenta se conserva el historial de movimientos. Las referencias pendientes pueden reasignarse desde Movimientos.
+- La portada y el acceso son públicos. Clerk autentica las rutas privadas y las operaciones financieras. Supabase aplica políticas de acceso por fila según el usuario autenticado.
+- El alcance actual cubre finanzas personales. Los presupuestos, la gestión de tarjetas de crédito y el seguimiento de inversiones quedan fuera de esta versión.
 
 ## Brand Commitments
 
-- Nombre de producto: Obsidian Finances. La marca aprobada usa los trazados del SVG entregado por el propietario. El original está en `public/brand/obsidian-finances.svg` y la aplicación usa `public/brand/obsidian-wordmark.svg`.
-- Interfaz en español de Argentina, con voseo y términos de uso cotidiano como Resumen, Patrimonio, Movimientos y Ajustes.
+La marca es **Obsidian Finances**. La interfaz usa español de Argentina, voseo y los mismos nombres de sección en la navegación y en las acciones. La [guía de diseño](DESIGN.md) define la identidad visual y los componentes.
 
 ## Evidence on Hand
 
-- `AGENTS.md` describe el alcance, las reglas de privacidad y los criterios de cierre. `docs/phase-4-qa.md` registra las pruebas disponibles y el recorrido de navegador pendiente. Revisar el código actual antes de afirmar qué está implementado o validado.
-- Para demos y capturas del portfolio, usar datos sintéticos. La publicación y su validación se registran aparte.
+- [Inicio](../src/features/overview/overview-page.tsx) y [vistas previas](../src/features/overview/planning-preview.tsx).
+- [Planificación](../src/features/planning/planning.ts), [registro de aportes y pagos](../src/features/planning/actions.ts) y [cotizaciones](../src/features/exchange/exchange-server.ts).
+- [Patrimonio](../src/features/accounts/accounts-page.tsx), [alertas](../src/features/alerts/alerts-page.tsx) y [ajustes](../src/features/settings/settings-page.tsx).
+- [Reglas del proyecto](AGENTS.md), [migraciones](../supabase/migrations) y [pruebas de planificación](../tests/planning/planning.test.mjs). Las demostraciones y capturas de portfolio usan datos sintéticos.
 
 ## Product Principles
 
-1. Priorizar las tareas diarias: ver saldos, entender el mes y registrar un movimiento.
-2. Hacer explícito qué moneda y qué período representa cada cifra.
-3. Proteger los datos de cada persona y explicar el efecto de las acciones que pueden cambiar sus saldos.
-4. Mostrar estados vacíos y errores con un próximo paso concreto.
+1. Facilitar el registro de movimientos y la consulta de saldos desde cualquier dispositivo.
+2. Mostrar la moneda, el período y el efecto de cada operación antes de confirmarla.
+3. Distinguir los importes previstos, los pagos realizados y el dinero reservado.
+4. Proteger los datos de cada persona y ofrecer una acción concreta ante errores o estados vacíos.
 
 ## Accessibility & Inclusion
 
-El recorrido principal debe poder completarse en escritorio y móvil con teclado, foco visible y controles con nombre accesible. Las etiquetas, signos e importes deben comunicar el significado aunque no se distinga el color.
+El recorrido principal debe poder completarse en escritorio y móvil con teclado, foco visible y controles con nombre accesible. Las etiquetas, signos, fechas y porcentajes deben comunicar el significado aunque no se distinga el color.

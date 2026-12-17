@@ -80,8 +80,8 @@ async function Goals({ searchParams }: { searchParams: SearchParams }) {
             return <div key={currency} className="min-w-0 rounded-xl border border-[var(--line)] p-4">
               <h3 className="text-xs font-medium text-[var(--muted)]">{currency}</h3>
               <dl className="mt-2 grid grid-cols-2 gap-3 [overflow-wrap:anywhere]">
-                <div><dt className="text-xs text-[var(--muted)]">Total ahorrado</dt><dd className="text-lg tabular-nums">{formatMoney(totals.saved, currency)}</dd></div>
-                <div><dt className="text-xs text-[var(--muted)]">Por alcanzar</dt><dd className="text-lg tabular-nums">{formatMoney(totals.target - totals.saved, currency)}</dd></div>
+                <div><dt className="text-xs text-[var(--muted)]">Total ahorrado</dt><dd className="text-lg metric-display tabular-nums">{formatMoney(totals.saved, currency)}</dd></div>
+                <div><dt className="text-xs text-[var(--muted)]">Por alcanzar</dt><dd className="text-lg metric-display tabular-nums">{formatMoney(totals.target - totals.saved, currency)}</dd></div>
               </dl>
               <GoalProgress value={progress(totals.saved, totals.target)} label={`Avance total en ${currency}`} />
             </div>;
@@ -98,7 +98,7 @@ async function Goals({ searchParams }: { searchParams: SearchParams }) {
         </nav>
         <details key={sort} className="relative">
           <summary className="button-secondary cursor-pointer list-none">Ordenar <span aria-hidden="true">▾</span></summary>
-          <div className="absolute right-0 z-20 mt-2 w-44 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-1 shadow-lg">
+          <div className="absolute right-0 top-full z-40 mt-2 w-44 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-1 shadow-lg">
             {Object.entries(sorts).map(([value, label]) => <Link key={value} href={href(showCompleted, value)} scroll={false}
               aria-current={sort === value ? "true" : undefined}
               className={`block rounded px-3 py-2 text-sm hover:bg-[var(--raised)] ${sort === value ? "text-[var(--action)]" : ""}`}>{label}</Link>)}
@@ -135,13 +135,13 @@ function GoalCard({ goal, saved, target, today, accounts }: {
       </div>
       <details className="relative">
         <summary aria-label={`Acciones de ${goal.name}`} className="grid size-11 cursor-pointer list-none place-items-center rounded-lg text-xl hover:bg-[var(--raised)]">⋯</summary>
-        <div className="absolute right-0 z-20 w-40 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-1 shadow-lg">
+        <div className="absolute right-0 top-full z-40 mt-2 w-40 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-1 shadow-lg">
           <PlanForm plan="goal" item={goal} action="edit" accounts={accounts} menuItem />
           <PlanForm plan="goal" item={goal} action="delete" menuItem />
         </div>
       </details>
     </div>
-    <p className="mt-4 text-2xl font-medium tabular-nums [overflow-wrap:anywhere]">{money(saved)}</p>
+    <p className="mt-4 text-2xl metric-display tabular-nums [overflow-wrap:anywhere]">{money(saved)}</p>
     <p className="text-sm tabular-nums text-[var(--muted)]">de {money(target)}</p>
     <GoalProgress value={progress(saved, target)} label={`Avance de ${goal.name}`} color={remaining ? goal.icon_color : "var(--positive)"} />
     <div className="mt-4 flex-1 space-y-1 text-sm">

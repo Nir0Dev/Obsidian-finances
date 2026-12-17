@@ -187,7 +187,7 @@ export function PlanForm({ plan, item, action, accounts, categories, month, paym
         }}>{!fixed && (action === "create" || action === "contribute") ? "+ " : ""}{label}</button>
       <dialog ref={dialog} aria-label={label} onClick={closeDialogOnBackdropClick} onClose={event => {
         setGoalFormOpen(false);
-        if (!fixed && menuItem) {
+        if (menuItem) {
           const menu = event.currentTarget.closest("details");
           if (menu) {
             menu.open = false;

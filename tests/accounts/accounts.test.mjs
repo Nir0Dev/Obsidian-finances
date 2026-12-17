@@ -11,6 +11,7 @@ import {
   parseAccountInput,
   updateOwnAccount,
 } from "../../src/features/accounts/accounts.ts";
+import { summarizeConvertedPatrimony } from "../../src/features/accounts/patrimony.ts";
 import { createClerkSupabaseClient } from "../../src/lib/supabase/client.ts";
 
 const ID = "11111111-1111-4111-8111-111111111111";
@@ -178,4 +179,35 @@ test("identifica una configuración pública de Supabase ausente sin mostrar val
     if (oldAnonKey === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     else process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = oldAnonKey;
   }
+});
+
+test("resume el patrimonio total unificando cuentas y convirtiendo entre ARS y USD", () => {
+  const accounts = [
+    { id: "a1", user_id: "u", name: "Mercado Pago", kind: "wallet", currency_code: "ARS", opening_balance: "0.00", created_at: "", updated_at: "" },
+    { id: "a2", user_id: "u", name: "Ahorros USD", kind: "bank", currency_code: "USD", opening_balance: "0.00", created_at: "", updated_at: "" },
+    { id: "a3", user_id: "u", name: "Tarjeta", kind: "credit", currency_code: "ARS", opening_balance: "0.00", created_at: "", updated_at: "" },
+  ];
+  const balances = new Map([
+    ["a1", 120_000_00n],
+    ["a2", 100_00n],
+    ["a3", -20_000_00n],
+  ]);
+
+  const inArs = summarizeConvertedPatrimony(accounts, balances, "ARS", "1200");
+  assert.equal(inArs.currency, "ARS");
+  assert.equal(inArs.total, 220_000_00n);
+  assert.equal(inArs.negativeCount, 1);
+  assert.equal(inArs.slices.length, 2);
+  assert.equal(inArs.slices[0].name, "Mercado Pago");
+  assert.equal(inArs.slices[1].name, "Ahorros USD (USD)");
+  assert.equal(inArs.slices[0].startBp, 0);
+  assert.equal(inArs.slices[0].endBp, 5000);
+  assert.equal(inArs.slices[1].endBp, 10000);
+
+  const inUsd = summarizeConvertedPatrimony(accounts, balances, "USD", "1200");
+  assert.equal(inUsd.currency, "USD");
+  assert.equal(inUsd.total, 183_33n);
+  assert.equal(inUsd.negativeCount, 1);
+  assert.equal(inUsd.slices[0].name, "Mercado Pago (ARS)");
+  assert.equal(inUsd.slices[1].name, "Ahorros USD");
 });
