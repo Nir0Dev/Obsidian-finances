@@ -80,8 +80,8 @@ export async function readFinanceFile(name: string, bytes: Uint8Array): Promise<
     skippedAccountRows += preview.skippedAccountRows;
     sheets.push({ name, rows: preview.rows.length, imported: true, kind: "movements" });
   }
-  if (!sheets.some(sheet => sheet.imported && sheet.kind === "movements")) {
-    throw new Error("Ninguna hoja tiene las columnas de la plantilla o de movimientos de Sandía.");
+  if (!sheets.some(sheet => sheet.imported)) {
+    throw new Error("Ninguna hoja tiene las columnas de la plantilla o de movimientos, cuentas o categorías.");
   }
   return {
     rows,

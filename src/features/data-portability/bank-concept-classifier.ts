@@ -39,6 +39,34 @@ const SALARY_PATTERNS = [
   /\bADELANTO DE SUELDO\b/,
 ];
 
+const INCOMING_TRANSFER_PATTERNS = [
+  /\bTRANSFERENCIA RECIBIDA\b/,
+  /\bTRANSF\.?\s*RECIBIDA\b/,
+  /\bTRASPASO DESDE\b/,
+  /\bACREDITACION\b/,
+  /\bDEPOSITO EN EFECTIVO\b/,
+];
+
+const REFUND_OR_YIELD_PATTERNS = [
+  /\bRENDIMIENTO DIARIO\b/,
+  /\bINTERESES GANADOS\b/,
+  /\bRENDIMIENTOS\b/,
+  /\bREINTEGRO\b/,
+  /\bDEVOLUCION\b/,
+  /\bCASHBACK\b/,
+];
+
+const INCOME_ONLY_CATEGORIES = new Set([
+  "SUELDO",
+  "HABERES",
+  "SALARIO",
+  "AGUINALDO",
+  "OTROS INGRESOS",
+  "INGRESOS",
+  "INGRESO",
+  "HONORARIOS",
+]);
+
 const DEBT_PATTERNS = [
   /\bPAGO DE TARJETA\b/,
   /\bPAGO VISA\b/,
@@ -58,6 +86,40 @@ const TRANSPORT_PATTERNS = [
   /\bCARGA SUBE\b/,
   /\bRECARGA SUBE\b/,
 ];
+
+export function detectMislabelledIncome(row: {
+  kind: string;
+  category: string;
+  description: string;
+}): string | null {
+  if (row.kind !== "expense") return null;
+
+  const concept = normalizeConcept(row.description);
+  const category = normalizeConcept(row.category);
+
+  if (SALARY_PATTERNS.some(pattern => pattern.test(concept))) {
+    return "Concepto salarial marcado como Egreso";
+  }
+  if (INCOMING_TRANSFER_PATTERNS.some(pattern => pattern.test(concept))) {
+    return "Transferencia o acreditación recibida marcada como Egreso";
+  }
+  if (REFUND_OR_YIELD_PATTERNS.some(pattern => pattern.test(concept))) {
+    return "Rendimiento o reintegro marcado como Egreso";
+  }
+  if (INCOME_ONLY_CATEGORIES.has(category)) {
+    return `Categoría «${row.category.trim()}» marcada como Egreso`;
+  }
+  return null;
+}
+
+export function suggestIncomeCategory(description: string, existingCategory = ""): string {
+  const concept = normalizeConcept(description);
+  if (SALARY_PATTERNS.some(pattern => pattern.test(concept))) return "Sueldo";
+  if (INVESTMENT_PATTERNS.some(pattern => pattern.test(concept))) return "Inversiones";
+  const trimmed = existingCategory.trim();
+  if (trimmed && !isGenericCategory(trimmed)) return trimmed;
+  return "Otros ingresos";
+}
 
 export function classifyBankConcept(
   description: string,
@@ -106,6 +168,7 @@ export function classifyImportRows(rows: CsvPreviewRow[]): CsvPreviewRow[] {
       return duplicate ? { ...row, duplicate } : row;
     }
 
+    const suspectedReason = detectMislabelledIncome(row);
     const category = classifyBankConcept(row.description, row.kind, row.category);
     const issues = category
       ? row.issues.filter(issue => issue !== "Falta la categoría.")
@@ -116,6 +179,7 @@ export function classifyImportRows(rows: CsvPreviewRow[]): CsvPreviewRow[] {
       category,
       duplicate,
       issues,
+      ...(suspectedReason ? { suspectedIncome: true, suspectedIncomeReason: suspectedReason } : {}),
     };
   });
 }

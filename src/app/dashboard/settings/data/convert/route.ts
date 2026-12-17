@@ -1,5 +1,9 @@
 import { auth } from "@clerk/nextjs/server";
-import { convertFinanceFileToTemplateCsv } from "@/features/data-portability/template-converter";
+import {
+  convertFinanceFileToTemplateCsv,
+  convertFinanceFileToWorkbook,
+} from "@/features/data-portability/template-converter";
+import { XLSX_CONTENT_TYPE } from "@/features/data-portability/workbook-builder";
 
 export async function POST(request: Request): Promise<Response> {
   await auth.protect();
@@ -22,15 +26,27 @@ export async function POST(request: Request): Promise<Response> {
     });
   }
 
-  try {
-    const converted = await convertFinanceFileToTemplateCsv(
-      file.name,
-      new Uint8Array(await file.arrayBuffer()),
-    );
+  const format = new URL(request.url).searchParams.get("format");
 
-    return new Response(converted.csv, {
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+
+    if (format === "csv") {
+      const converted = await convertFinanceFileToTemplateCsv(file.name, bytes);
+      return new Response(converted.csv, {
+        headers: {
+          "Content-Type": "text/csv; charset=utf-8",
+          "Content-Disposition": `attachment; filename="${converted.filename}"`,
+          "Cache-Control": "private, no-store",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    }
+
+    const converted = await convertFinanceFileToWorkbook(file.name, bytes);
+    return new Response(Buffer.from(converted.workbook), {
       headers: {
-        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Type": XLSX_CONTENT_TYPE,
         "Content-Disposition": `attachment; filename="${converted.filename}"`,
         "Cache-Control": "private, no-store",
         "X-Content-Type-Options": "nosniff",
@@ -38,7 +54,7 @@ export async function POST(request: Request): Promise<Response> {
     });
   } catch (error) {
     return new Response(
-      error instanceof Error ? error.message : "No pudimos convertir el archivo a plantilla CSV.",
+      error instanceof Error ? error.message : "No pudimos convertir el archivo a plantilla Excel.",
       {
         status: 400,
         headers: { "Cache-Control": "no-store" },

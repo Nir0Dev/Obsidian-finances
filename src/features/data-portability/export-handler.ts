@@ -1,6 +1,10 @@
 import { auth } from "@clerk/nextjs/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createFinanceCsv } from "@/features/data-portability/data-portability-csv";
+import {
+  buildFinanceWorkbook,
+  XLSX_CONTENT_TYPE,
+} from "@/features/data-portability/workbook-builder";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { parseAccountId } from "@/features/accounts/accounts";
 
@@ -15,6 +19,9 @@ type AccountRow = {
 type CategoryRow = {
   id: string;
   name: string;
+  kind: "income" | "expense";
+  icon: string | null;
+  icon_color: string | null;
 };
 
 type MovementRow = {
@@ -66,7 +73,7 @@ async function readOwnData(client: SupabaseClient, userId: string, accountId: st
     readAll<CategoryRow>((from, to) =>
       client
         .from("categories")
-        .select("id,name")
+        .select("id,name,kind,icon,icon_color")
         .eq("user_id", userId)
         .order("id")
         .range(from, to),
@@ -93,6 +100,7 @@ export async function GET(request: Request): Promise<Response> {
   const params = new URL(request.url).searchParams;
   const rawAccount = params.get("account");
   const onlyMovements = params.get("solo") === "movimientos";
+  const format = params.get("format") === "csv" ? "csv" : "xlsx";
   const accountId = rawAccount ? parseAccountId(rawAccount) : null;
   if (rawAccount && !accountId) return new Response("Cuenta inválida.", { status: 400, headers: { "Cache-Control": "no-store" } });
 
@@ -102,12 +110,12 @@ export async function GET(request: Request): Promise<Response> {
       userId,
       accountId,
     );
-    if (accountId && !accounts.some(account => account.id === accountId)) return new Response("Cuenta no disponible.", { status: 404, headers: { "Cache-Control": "no-store" } });
+    if (accountId && !accounts.some(account => account.id === accountId)) {
+      return new Response("Cuenta no disponible.", { status: 404, headers: { "Cache-Control": "no-store" } });
+    }
 
     const accountsById = new Map(accounts.map((account) => [account.id, account]));
-    const categoriesById = new Map(
-      categories.map((category) => [category.id, category]),
-    );
+    const categoriesById = new Map(categories.map((category) => [category.id, category]));
     const dateInBuenosAires = new Intl.DateTimeFormat("sv-SE", {
       timeZone: "America/Argentina/Buenos_Aires",
       year: "numeric",
@@ -115,11 +123,77 @@ export async function GET(request: Request): Promise<Response> {
       day: "2-digit",
     });
 
-    // Include counterpart metadata for transfers; never turn a transfer into two movements.
-    const referenced = new Set(movements.flatMap(movement => [movement.account_id, movement.transfer_account_id]));
-    const rows: string[][] = onlyMovements
+    const referencedAccounts = new Set(movements.flatMap(movement => [movement.account_id, movement.transfer_account_id]));
+    const referencedCategories = new Set(movements.map(movement => movement.category_id).filter(Boolean));
+    const filteredAccounts = onlyMovements
       ? []
-      : accounts.filter(account => !accountId || account.id === accountId || referenced.has(account.id)).map((account) => [
+      : accounts.filter(account => !accountId || account.id === accountId || referencedAccounts.has(account.id));
+    const filteredCategories = onlyMovements
+      ? []
+      : categories.filter(category => !accountId || referencedCategories.has(category.id));
+
+    for (const movement of movements) {
+      const source = accountsById.get(movement.account_id ?? "");
+      const destination = movement.transfer_account_id
+        ? accountsById.get(movement.transfer_account_id)
+        : undefined;
+      const category = movement.category_id
+        ? categoriesById.get(movement.category_id)
+        : undefined;
+
+      if (
+        (movement.account_id && !source) ||
+        (movement.transfer_account_id && !destination) ||
+        (movement.category_id && !category)
+      ) {
+        throw new Error("Referencia financiera incompleta");
+      }
+    }
+
+    const prefix = onlyMovements ? "obsidian-finances-movimientos" : "obsidian-finances-extracto";
+    const dateSuffix = new Date().toISOString().slice(0, 10);
+
+    if (format === "xlsx") {
+      const workbookBytes = buildFinanceWorkbook({
+        categories: filteredCategories.map(category => ({
+          name: category.name,
+          kind: category.kind,
+          icon: category.icon,
+          icon_color: category.icon_color,
+        })),
+        accounts: filteredAccounts.map(account => ({
+          name: account.name,
+          kind: account.kind,
+          currency_code: account.currency_code,
+          opening_balance: account.opening_balance,
+        })),
+        movements: movements.map(movement => {
+          const source = accountsById.get(movement.account_id ?? "");
+          const category = movement.category_id ? categoriesById.get(movement.category_id) : undefined;
+          return {
+            date: dateInBuenosAires.format(new Date(movement.occurred_at)),
+            kind: movement.kind,
+            category: category?.name ?? "",
+            amount: movement.amount,
+            currency: movement.currency_code,
+            account: source?.name ?? "",
+            description: movement.note ?? "",
+          };
+        }),
+      });
+
+      const filename = `${prefix}-${dateSuffix}.xlsx`;
+      return new Response(Buffer.from(workbookBytes), {
+        headers: {
+          "Content-Type": XLSX_CONTENT_TYPE,
+          "Content-Disposition": `attachment; filename="${filename}"`,
+          "Cache-Control": "private, no-store",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    }
+
+    const rows: string[][] = filteredAccounts.map((account) => [
       "cuenta",
       "",
       "",
@@ -145,14 +219,6 @@ export async function GET(request: Request): Promise<Response> {
         ? categoriesById.get(movement.category_id)
         : undefined;
 
-      if (
-        (movement.account_id && !source) ||
-        (movement.transfer_account_id && !destination) ||
-        (movement.category_id && !category)
-      ) {
-        throw new Error("Referencia financiera incompleta");
-      }
-
       rows.push([
         "movimiento",
         dateInBuenosAires.format(new Date(movement.occurred_at)),
@@ -171,10 +237,7 @@ export async function GET(request: Request): Promise<Response> {
       ]);
     }
 
-    const prefix = onlyMovements ? "obsidian-finances-movimientos" : "obsidian-finances-extracto";
-    const filename = `${prefix}-${new Date()
-      .toISOString()
-      .slice(0, 10)}.csv`;
+    const filename = `${prefix}-${dateSuffix}.csv`;
 
     return new Response(createFinanceCsv(rows), {
       headers: {

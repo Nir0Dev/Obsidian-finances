@@ -1,7 +1,75 @@
 import { parse } from "csv-parse/sync";
 import { FINANCE_CSV_COLUMNS } from "./data-portability-csv.ts";
 import { parsePositiveAmount } from "../../lib/money.ts";
-import { isIconChoice, isIconColor } from "../settings/appearance.ts";
+import { isIconChoice, isIconColor, type IconChoice } from "../settings/appearance.ts";
+
+export const ICON_ALIASES: Record<string, IconChoice> = {
+  utensils: "food",
+  "utensils-crossed": "food",
+  "fork-knife": "food",
+  restaurant: "food",
+  "graduation-cap": "education",
+  school: "education",
+  "shopping-cart": "groceries",
+  "shopping-basket": "groceries",
+  basket: "groceries",
+  "heart-pulse": "health",
+  heart: "health",
+  activity: "health",
+  hospital: "health",
+  zap: "utilities",
+  bolt: "utilities",
+  plug: "utilities",
+  lightbulb: "utilities",
+  repeat: "subscriptions",
+  "refresh-cw": "subscriptions",
+  "rotate-cw": "subscriptions",
+  car: "transport",
+  taxi: "transport",
+  train: "train-front",
+  "line-chart": "investment",
+  "chart-line": "investment",
+  "bar-chart": "investment",
+  "bar-chart-2": "investment",
+  "pie-chart": "investment",
+  shirt: "clothing",
+  tshirt: "clothing",
+  briefcase: "salary",
+  "badge-dollar-sign": "salary",
+  banknote: "cash",
+  "dollar-sign": "cash",
+  "wallet-cards": "wallet",
+  home: "housing",
+  house: "housing",
+  building: "building-2",
+  receipt: "tax",
+  "file-text": "tax",
+  clapperboard: "entertainment",
+  "tv-2": "tv",
+  luggage: "travel",
+  suitcase: "travel",
+  "map-pin": "travel",
+  compass: "travel",
+  store: "business",
+  "building-store": "business",
+  "alert-circle": "debt",
+  scale: "debt",
+  "more-horizontal": "other",
+  ellipsis: "other",
+  tag: "other",
+  folder: "other",
+  "help-circle": "other",
+  "arrow-down-left": "income",
+  "arrow-up-right": "expense",
+  "trending-down": "expense",
+};
+
+export function resolveImportIcon(raw: string): IconChoice | null {
+  const normalized = raw.trim().toLowerCase().replaceAll("_", "-");
+  if (!normalized) return null;
+  if (isIconChoice(normalized)) return normalized;
+  return ICON_ALIASES[normalized] ?? null;
+}
 
 export type SeededImportAccount = {
   name: string;
@@ -30,6 +98,8 @@ export type CsvPreviewRow = {
   description: string;
   issues: string[];
   duplicate?: boolean;
+  suspectedIncome?: boolean;
+  suspectedIncomeReason?: string;
 };
 
 function restoreProtectedText(value: string): string {
@@ -99,7 +169,7 @@ function parseSandiaCurrencies(raw: string): ("ARS" | "USD")[] {
 export function parseSandiaAccountsTable(table: string[][]): SeededImportAccount[] {
   const results: SeededImportAccount[] = [];
   for (const row of table.slice(1)) {
-    const name = String(row[0] ?? "").trim();
+    const name = restoreProtectedText(String(row[0] ?? "")).trim();
     const kind = mapSandiaAccountKind(String(row[1] ?? ""));
     const currencies = parseSandiaCurrencies(String(row[2] ?? ""));
     const opening = normalizeSignedDecimal(String(row[3] ?? "")) ?? "0.00";
@@ -122,7 +192,7 @@ export function parseSandiaCategoriesTable(table: string[][]): SeededImportCateg
   const iconIdx = header.indexOf("Ícono") !== -1 ? header.indexOf("Ícono") : header.indexOf("Icono");
   const results: SeededImportCategory[] = [];
   for (const row of table.slice(1)) {
-    const name = String(row[0] ?? "").trim();
+    const name = restoreProtectedText(String(row[0] ?? "")).trim();
     const rawKind = String(row[1] ?? "")
       .normalize("NFD")
       .replace(/\p{M}/gu, "")
@@ -140,7 +210,7 @@ export function parseSandiaCategoriesTable(table: string[][]): SeededImportCateg
     results.push({
       name,
       kind,
-      icon: isIconChoice(rawIcon) ? rawIcon : null,
+      icon: resolveImportIcon(rawIcon),
       icon_color: isIconColor(rawColor) ? rawColor : null,
     });
   }
@@ -215,7 +285,7 @@ export function previewFinanceCsv(source: string): {
       continue;
     }
 
-    const [day, type, group, amountText, unit, sourceAccount, card, payments, note] = raw;
+    const [day, type, group, amountText, unit, sourceAccount, card, payments, note] = raw.map(restoreProtectedText);
     const cleanedSandiaAmount = sandia ? String(amountText ?? "").trim().replace(/^\$\s*/, "") : amountText;
     const cells = sandia ? [
       "movimiento", day, type === "Ingreso" ? "income" : type === "Egreso" ? "expense" : type === "Transferencia" ? "transfer" : "",
@@ -338,8 +408,8 @@ export type CsvPreviewState = {
   batchId?: string;
   newAccounts?: { id: string; name: string; currency_code: string; kind: string; opening_balance?: string }[];
   newCategories?: { id: string; name: string; kind: string; icon?: string | null; icon_color?: string | null }[];
-  accounts?: { id: string; name: string; currency: string }[];
-  categories?: { id: string; name: string; kind: string }[];
+  accounts?: { id: string; name: string; currency: string; kind?: string; opening_balance?: string }[];
+  categories?: { id: string; name: string; kind: string; icon?: string | null; icon_color?: string | null }[];
   totalRows: number;
   invalidRows: number;
   skippedAccountRows: number;

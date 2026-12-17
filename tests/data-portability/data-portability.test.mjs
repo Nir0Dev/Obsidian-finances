@@ -5,8 +5,9 @@ import { createFinanceCsv, FINANCE_CSV_COLUMNS } from "../../src/features/data-p
 import { previewFinanceCsv } from "../../src/features/data-portability/finance-csv-import.ts";
 import { readFinanceFile } from "../../src/features/data-portability/finance-file.ts";
 import { resolveImportRows, movementKey, saveImportBatch, markImportDuplicates, planImport } from "../../src/features/data-portability/finance-import.ts";
-import { classifyBankConcept } from "../../src/features/data-portability/bank-concept-classifier.ts";
-import { convertFinanceFileToTemplateCsv } from "../../src/features/data-portability/template-converter.ts";
+import { classifyBankConcept, classifyImportRows } from "../../src/features/data-portability/bank-concept-classifier.ts";
+import { convertFinanceFileToTemplateCsv, convertFinanceFileToWorkbook } from "../../src/features/data-portability/template-converter.ts";
+import { buildFinanceWorkbook, buildTemplateWorkbook } from "../../src/features/data-portability/workbook-builder.ts";
 import { decimalToCents } from "../../src/lib/money.ts";
 
 const account = { id: "11111111-1111-4111-8111-111111111111", name: "Banco prueba", currency_code: "ARS" };
@@ -301,4 +302,163 @@ test("conversor universal transforma CSV, XLSX, XLS y PDF bancario BBVA a planti
   assert.equal(credits, 93122547n);
   assert.equal(debits, 94322547n);
   assert.equal(opening + credits - debits, 0n);
+});
+
+test("Round-trip XLSX por hojas conserva categorías con color/ícono, cuentas multimoneda con saldo exacto y movimientos", async () => {
+  const bytes = buildFinanceWorkbook({
+    categories: [
+      { name: "Comida", kind: "expense", icon_color: "#eda100", icon: "food" },
+      { name: "Sueldo", kind: "income", icon_color: "#1baf7a", icon: "salary" },
+    ],
+    accounts: [
+      { name: "BBVA", kind: "bank", currency_code: "ARS", opening_balance: "152902.05" },
+      { name: "ARQ", kind: "wallet", currency_code: "USD", opening_balance: "250.50" },
+      { name: "ARQ", kind: "wallet", currency_code: "ARS", opening_balance: "12000.00" },
+    ],
+    movements: [
+      {
+        date: "2026-11-10",
+        kind: "income",
+        category: "Sueldo",
+        amount: "152902.00",
+        currency: "ARS",
+        account: "BBVA",
+        description: "PAGO DE HABERES",
+      },
+      {
+        date: "2026-11-11",
+        kind: "expense",
+        category: "Comida",
+        amount: "15.25",
+        currency: "USD",
+        account: "ARQ",
+        description: "=SUM(A1) almuerzo",
+      },
+      {
+        date: "2026-11-12",
+        kind: "expense",
+        category: "Comida",
+        amount: "8500.00",
+        currency: "ARS",
+        account: "ARQ",
+        description: "+panadería",
+      },
+    ],
+  });
+
+  const parsed = await readFinanceFile("respaldo-obsidian.xlsx", bytes);
+  assert.equal(parsed.seededCategories?.length, 2);
+  assert.equal(parsed.seededCategories?.[0].icon, "food");
+  assert.equal(parsed.seededCategories?.[0].icon_color, "#eda100");
+  assert.equal(parsed.seededCategories?.[1].icon, "salary");
+  assert.equal(parsed.seededCategories?.[1].icon_color, "#1baf7a");
+
+  assert.equal(parsed.seededAccounts?.length, 3);
+  assert.equal(parsed.seededAccounts?.[0].opening_balance, "152902.05");
+  assert.equal(parsed.seededAccounts?.[1].currency_code, "USD");
+  assert.equal(parsed.seededAccounts?.[2].currency_code, "ARS");
+
+  assert.equal(parsed.rows.length, 3);
+  assert.equal(parsed.rows[0].kind, "income");
+  assert.equal(parsed.rows[1].description, "=SUM(A1) almuerzo");
+  assert.equal(parsed.rows[2].description, "+panadería");
+
+  const plan = planImport(parsed.rows, [], [], parsed.seededAccounts, parsed.seededCategories);
+  assert.equal(plan.newAccounts.length, 3);
+  assert.equal(plan.newCategories.length, 2);
+  assert.equal(plan.resolved.filter(r => r.row.issues.length > 0).length, 0);
+
+  // Confirm USD and ARS movements on "ARQ" resolved to separate account IDs.
+  const arqUsdMove = plan.resolved[1].movement;
+  const arqArsMove = plan.resolved[2].movement;
+  assert.ok(arqUsdMove.account_id);
+  assert.ok(arqArsMove.account_id);
+  assert.notEqual(arqUsdMove.account_id, arqArsMove.account_id);
+
+  // Official template workbook parses cleanly with 3 sheets.
+  const templateParsed = await readFinanceFile("obsidian-finances-plantilla.xlsx", buildTemplateWorkbook());
+  assert.equal(templateParsed.sheets?.filter(s => s.imported).length, 3);
+  assert.equal(templateParsed.rows.length, 1);
+});
+
+test("XLSX de 6 hojas estilo Sandía mapea íconos Lucide, omite hojas vacías, detecta ingresos mal marcados como Egreso y soporta solo Cuentas/Categorías", async () => {
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([
+    ["Nombre", "Tipo", "Color", "Ícono"],
+    ["Comida", "Egreso", "#eda100", "utensils"],
+    ["Educación", "Egreso", "#3987e5", "graduation-cap"],
+    ["Supermercado", "Egreso", "#6f9a1c", "shopping-cart"],
+    ["Salud", "Egreso", "#e34948", "heart-pulse"],
+    ["Servicios", "Egreso", "#c98500", "zap"],
+    ["Suscripciones", "Egreso", "#7a3fc1", "repeat"],
+    ["Transporte", "Egreso", "#0d9ec4", "car"],
+    ["Inversiones", "Ingreso", "#1baf7a", "line-chart"],
+    ["Ropa", "Egreso", "#d55181", "shirt"],
+    ["Sueldo", "Ingreso", "#008300", "briefcase"],
+  ]), "Categorías");
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([
+    ["Nombre", "Tipo", "Moneda", "Saldo inicial"],
+    ["BBVA", "Banco", "ARS", "12000.00"],
+    ["ARQ", "Billetera virtual", "USD", "100.00"],
+    ["ARQ", "Billetera virtual", "ARS", "5000.00"],
+  ]), "Cuentas");
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([
+    ["Fecha", "Tipo", "Categoría", "Monto", "Moneda", "Cuenta", "Tarjeta", "Cuotas", "Descripción"],
+    ["2026-11-05", "Egreso", "Otros gastos", "152902.00", "ARS", "BBVA", "", "", "PAGO DE HABERES"],
+    ["2026-11-06", "Egreso", "Otros gastos", "20000.00", "ARS", "BBVA", "", "", "Transferencia recibida"],
+    ["2026-11-07", "Egreso", "Comida", "4500.00", "ARS", "ARQ", "", "", "Almuerzo"],
+    ["2026-11-08", "Egreso", "Comida", "12.50", "USD", "ARQ", "", "", "Coffee"],
+  ]), "Movimientos");
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([["Tarjeta", "Cierre"]]), "Tarjetas");
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([["Bien", "Valor"]]), "Bienes");
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([["Activo", "Cantidad"]]), "Inversiones");
+
+  const bytes = new Uint8Array(XLSX.write(book, { type: "buffer", bookType: "xlsx" }));
+  const parsed = await readFinanceFile("sandia-6-hojas.xlsx", bytes);
+
+  const iconByName = new Map((parsed.seededCategories ?? []).map(c => [c.name, c.icon]));
+  assert.equal(iconByName.get("Comida"), "food");
+  assert.equal(iconByName.get("Educación"), "education");
+  assert.equal(iconByName.get("Supermercado"), "groceries");
+  assert.equal(iconByName.get("Salud"), "health");
+  assert.equal(iconByName.get("Servicios"), "utilities");
+  assert.equal(iconByName.get("Suscripciones"), "subscriptions");
+  assert.equal(iconByName.get("Transporte"), "transport");
+  assert.equal(iconByName.get("Inversiones"), "investment");
+  assert.equal(iconByName.get("Ropa"), "clothing");
+  assert.equal(iconByName.get("Sueldo"), "salary");
+
+  const omittedSheets = (parsed.sheets ?? []).filter(s => !s.imported).map(s => s.name);
+  assert.deepEqual(omittedSheets, ["Tarjetas", "Bienes", "Inversiones"]);
+
+  const classified = classifyImportRows(parsed.rows);
+  assert.equal(classified[0].suspectedIncome, true);
+  assert.equal(classified[1].suspectedIncome, true);
+  assert.equal(classified[2].suspectedIncome, undefined);
+
+  // Structure-only workbook (only Cuentas + Categorías, no Movimientos) is accepted.
+  const structureBook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(structureBook, XLSX.utils.aoa_to_sheet([
+    ["Nombre", "Tipo", "Moneda", "Saldo inicial"],
+    ["Efectivo", "Efectivo", "ARS", "5000.00"],
+  ]), "Cuentas");
+  XLSX.utils.book_append_sheet(structureBook, XLSX.utils.aoa_to_sheet([
+    ["Nombre", "Tipo", "Color", "Ícono"],
+    ["Comida", "Egreso", "#eda100", "utensils"],
+  ]), "Categorías");
+  const structureParsed = await readFinanceFile(
+    "solo-estructura.xlsx",
+    new Uint8Array(XLSX.write(structureBook, { type: "buffer", bookType: "xlsx" })),
+  );
+  assert.equal(structureParsed.rows.length, 0);
+  assert.equal(structureParsed.seededAccounts?.length, 1);
+  assert.equal(structureParsed.seededCategories?.length, 1);
+
+  // Universal converter to multi-sheet XLSX normalizes CSV into Categorías, Cuentas, Movimientos.
+  const converted = await convertFinanceFileToWorkbook("extracto.csv", encode(csv));
+  assert.equal(converted.filename, "extracto-plantilla-obsidian.xlsx");
+  const convertedParsed = await readFinanceFile(converted.filename, converted.workbook);
+  assert.equal(convertedParsed.rows.length, 1);
+  assert.equal(convertedParsed.seededAccounts?.length, 1);
+  assert.equal(convertedParsed.seededCategories?.length, 1);
 });

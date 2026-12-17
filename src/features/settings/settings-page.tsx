@@ -142,10 +142,10 @@ async function SettingsContent() {
         <Surface className="mt-5 p-5 sm:p-6">
           <section aria-labelledby="data-import-title" className="pb-5">
             <h3 id="data-import-title" className="font-medium">Importar</h3>
-            <p className="mt-2 text-sm text-[var(--muted)]">Para usar la plantilla, reemplazá el ejemplo y completá una fila por movimiento.</p>
+            <p className="mt-2 text-sm text-[var(--muted)]">Para usar la plantilla, reemplazá el ejemplo y completá las hojas de Categorías, Cuentas y Movimientos.</p>
             <div className="mt-3 flex flex-wrap gap-3">
               <CsvImportPreview />
-              <a href="/dashboard/settings/data/template" className="button-secondary">Descargar plantilla CSV</a>
+              <a href="/dashboard/settings/data/template" className="button-secondary">Descargar plantilla Excel</a>
             </div>
           </section>
           <section aria-labelledby="data-export-title" className="border-t border-[var(--line)] pt-5">

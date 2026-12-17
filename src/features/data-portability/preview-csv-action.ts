@@ -14,7 +14,13 @@ import {
   type ImportAccount,
   type ImportCategory,
 } from "@/features/data-portability/finance-import";
-import { previewFinanceCsv, type CsvPreviewRow, type CsvPreviewState } from "@/features/data-portability/finance-csv-import";
+import {
+  normalizeSignedDecimal,
+  previewFinanceCsv,
+  type CsvPreviewRow,
+  type CsvPreviewState,
+} from "@/features/data-portability/finance-csv-import";
+import { isIconChoice, isIconColor } from "@/features/settings/appearance";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 const emptyPreview = { rows: [], totalRows: 0, invalidRows: 0, skippedAccountRows: 0 };
@@ -30,25 +36,35 @@ export async function previewCsvAction(_previous: CsvPreviewState, form: FormDat
     const client = createServerSupabaseClient();
     const { accounts, categories } = await readImportContext(client, userId);
 
-    // 1) Classify bank concepts (Sueldo, Deudas, Inversiones, Transporte, etc.) and normalize into 14-column Obsidian CSV.
+    // 1) Classify bank concepts (Sueldo, Deudas, Inversiones, Transporte, mislabelled incomes) and normalize.
     const classified = classifyImportRows(preview.rows);
-    const normalizedCsv = buildObsidianTemplateCsv(classified, {
-      accounts: preview.seededAccounts ?? [],
-    });
-    const normalizedPreview = previewFinanceCsv(normalizedCsv);
-    const normalizedRows = normalizedPreview.rows.map((row, index) => ({
-      ...row,
-      sheet: classified[index]?.sheet,
-      duplicate: Boolean(classified[index]?.duplicate),
-      issues: [...new Set([...(classified[index]?.issues ?? []), ...row.issues])],
-    }));
+    let normalizedRows: CsvPreviewRow[] = [];
+    let skippedAccountRows = preview.skippedAccountRows;
+    let seededAccounts = preview.seededAccounts;
+
+    if (classified.length > 0) {
+      const normalizedCsv = buildObsidianTemplateCsv(classified, {
+        accounts: preview.seededAccounts ?? [],
+      });
+      const normalizedPreview = previewFinanceCsv(normalizedCsv);
+      skippedAccountRows = normalizedPreview.skippedAccountRows;
+      seededAccounts = normalizedPreview.seededAccounts ?? preview.seededAccounts;
+      normalizedRows = normalizedPreview.rows.map((row, index) => ({
+        ...row,
+        sheet: classified[index]?.sheet,
+        duplicate: Boolean(classified[index]?.duplicate),
+        suspectedIncome: classified[index]?.suspectedIncome,
+        suspectedIncomeReason: classified[index]?.suspectedIncomeReason,
+        issues: [...new Set([...(classified[index]?.issues ?? []), ...row.issues])],
+      }));
+    }
 
     // 2) Plan accounts/categories and resolve ownership + duplicates against Supabase.
     const plan = planImport(
       normalizedRows,
       accounts,
       categories,
-      normalizedPreview.seededAccounts ?? preview.seededAccounts,
+      seededAccounts,
       preview.seededCategories,
     );
     const resolved = plan.resolved;
@@ -58,22 +74,24 @@ export async function previewCsvAction(_previous: CsvPreviewState, form: FormDat
 
     const allAccounts = [...accounts, ...plan.newAccounts];
     const allCategories = [...categories, ...plan.newCategories];
-    const marked = await markImportDuplicates(client, userId, resolved);
+    const marked = resolved.length > 0 ? await markImportDuplicates(client, userId, resolved) : [];
     const rows = marked.map((row, index) => ({
       ...row,
       duplicate: Boolean(row.duplicate || normalizedRows[index]?.duplicate),
+      suspectedIncome: normalizedRows[index]?.suspectedIncome,
+      suspectedIncomeReason: normalizedRows[index]?.suspectedIncomeReason,
     }));
 
     return {
       status: "ready",
-      message: "Archivo convertido al formato de Obsidian y listo para importar.",
+      message: "Archivo analizado y listo para revisar e importar.",
       fileName: file.name,
       newAccounts: plan.newAccounts,
       newCategories: plan.newCategories,
       rows,
       totalRows: rows.length,
       invalidRows: rows.filter(row => row.issues.length).length,
-      skippedAccountRows: normalizedPreview.skippedAccountRows,
+      skippedAccountRows,
       sheets: preview.sheets,
       format: preview.format,
       batchId: crypto.randomUUID(),
@@ -81,8 +99,16 @@ export async function previewCsvAction(_previous: CsvPreviewState, form: FormDat
         id: account.id,
         name: account.name,
         currency: account.currency_code,
+        kind: account.kind,
+        opening_balance: account.opening_balance,
       })),
-      categories: allCategories,
+      categories: allCategories.map(category => ({
+        id: category.id,
+        name: category.name,
+        kind: category.kind,
+        icon: category.icon ?? null,
+        icon_color: category.icon_color ?? null,
+      })),
     };
   } catch (error) {
     return {
@@ -102,11 +128,15 @@ function parseOptionalJsonList(form: FormData, name: string): unknown[] {
   return list;
 }
 
+function normalizeName(value: string): string {
+  return value.trim().toLocaleLowerCase("es-AR");
+}
+
 export type ImportResult = { status: "idle" | "success" | "error"; message: string };
 export async function confirmImportAction(_previous: ImportResult, form: FormData): Promise<ImportResult> {
   const { userId } = await auth.protect();
   if (form.get("confirmed") !== "yes") {
-    return { status: "error", message: "Confirmá que revisaste las filas antes de guardar." };
+    return { status: "error", message: "Confirmá que revisaste los datos antes de guardar." };
   }
   try {
     const raw = form.get("rows");
@@ -115,9 +145,84 @@ export async function confirmImportAction(_previous: ImportResult, form: FormDat
       throw new Error("Lote inválido.");
     }
     const input: unknown = JSON.parse(raw);
-    if (!Array.isArray(input) || input.length === 0 || input.length > 1000) {
-      throw new Error("Seleccioná entre 1 y 1000 movimientos.");
+    if (!Array.isArray(input) || input.length > 1000) {
+      throw new Error("Seleccioná hasta 1000 movimientos.");
     }
+
+    const client = createServerSupabaseClient();
+    const context = await readImportContext(client, userId);
+    const automated = form.get("automatic") === "yes";
+    const newAccounts = parseOptionalJsonList(form, "new_accounts") as ImportAccount[];
+    const newCategories = parseOptionalJsonList(form, "new_categories") as ImportCategory[];
+
+    if (input.length === 0) {
+      if (newAccounts.length === 0 && newCategories.length === 0) {
+        throw new Error("No hay movimientos, cuentas ni categorías nuevas para importar.");
+      }
+
+      let createdAccounts = 0;
+      for (const account of newAccounts) {
+        const name = String(account.name ?? "").trim();
+        const kind = ["cash", "bank", "wallet", "other"].includes(String(account.kind ?? ""))
+          ? String(account.kind)
+          : "other";
+        const currency = account.currency_code === "USD" ? "USD" : account.currency_code === "ARS" ? "ARS" : null;
+        const opening = normalizeSignedDecimal(String(account.opening_balance ?? "0.00"));
+        if (!name || name.length > 120 || !currency || opening === null) {
+          throw new Error("Revisá los datos de las cuentas nuevas antes de importar.");
+        }
+        const exists = context.accounts.some(
+          existing => existing.currency_code === currency && normalizeName(existing.name) === normalizeName(name),
+        );
+        if (exists) continue;
+        const { error } = await client.from("accounts").insert({
+          user_id: userId,
+          name,
+          kind,
+          currency_code: currency,
+          opening_balance: opening,
+        });
+        if (error && error.code !== "23505") {
+          throw new Error("No se pudieron guardar las cuentas nuevas.");
+        }
+        if (!error) createdAccounts++;
+      }
+
+      let createdCategories = 0;
+      for (const category of newCategories) {
+        const name = String(category.name ?? "").trim();
+        const kind = category.kind === "income" || category.kind === "expense" ? category.kind : null;
+        if (!name || name.length > 120 || !kind) {
+          throw new Error("Revisá los datos de las categorías nuevas antes de importar.");
+        }
+        const exists = context.categories.some(
+          existing => existing.kind === kind && normalizeName(existing.name) === normalizeName(name),
+        );
+        if (exists) continue;
+        const icon = isIconChoice(category.icon) ? category.icon : null;
+        const icon_color = isIconColor(category.icon_color) ? category.icon_color : null;
+        const { error } = await client.from("categories").insert({
+          user_id: userId,
+          name,
+          kind,
+          icon,
+          icon_color,
+        });
+        if (error && error.code !== "23505") {
+          throw new Error("No se pudieron guardar las categorías nuevas.");
+        }
+        if (!error) createdCategories++;
+      }
+
+      for (const route of ["/dashboard", "/dashboard/accounts", "/dashboard/categories", "/dashboard/settings"]) {
+        revalidatePath(route);
+      }
+      return {
+        status: "success",
+        message: `Importación completada: ${createdAccounts} cuentas y ${createdCategories} categorías nuevas.`,
+      };
+    }
+
     const fields = ["date", "kind", "account", "destination", "category", "currency", "amount", "description"] as const;
     const rows: CsvPreviewRow[] = input.map((item, index) => {
       if (!item || typeof item !== "object" || fields.some(field => typeof item[field] !== "string" || item[field].length > 8192)) {
@@ -136,12 +241,6 @@ export async function confirmImportAction(_previous: ImportResult, form: FormDat
         issues: [],
       };
     });
-
-    const client = createServerSupabaseClient();
-    const context = await readImportContext(client, userId);
-    const automated = form.get("automatic") === "yes";
-    const newAccounts = parseOptionalJsonList(form, "new_accounts") as ImportAccount[];
-    const newCategories = parseOptionalJsonList(form, "new_categories") as ImportCategory[];
 
     if (!automated) {
       const resolved = resolveImportRows(
@@ -178,7 +277,7 @@ export async function confirmImportAction(_previous: ImportResult, form: FormDat
       );
     }
 
-    for (const route of ["/dashboard", "/dashboard/accounts", "/dashboard/transactions", "/dashboard/settings", "/dashboard/alerts"]) {
+    for (const route of ["/dashboard", "/dashboard/accounts", "/dashboard/categories", "/dashboard/transactions", "/dashboard/settings", "/dashboard/alerts"]) {
       revalidatePath(route);
     }
     const result = data as { count: number; already_saved?: boolean };

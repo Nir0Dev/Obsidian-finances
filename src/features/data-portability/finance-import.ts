@@ -59,8 +59,8 @@ export async function readImportContext(client: SupabaseClient, userId: string) 
     }
   }
   const [accounts, categories] = await Promise.all([
-    read<ImportAccount>("accounts", "id,name,currency_code,kind"),
-    read<ImportCategory>("categories", "id,name,kind"),
+    read<ImportAccount>("accounts", "id,name,currency_code,kind,opening_balance::text"),
+    read<ImportCategory>("categories", "id,name,kind,icon,icon_color"),
   ]);
   return { accounts, categories };
 }
