@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseAccountId } from "../../accounts/accounts.ts";
-import { decimalToCents, formatMoney, parsePositiveAmount, type BalanceMovement } from "../../../lib/money.ts";
-import { dollarTypes } from "../../exchange/exchange.ts";
+import { centsToDecimal, decimalToCents, formatMoney, parsePositiveAmount, type BalanceMovement } from "../../../lib/money.ts";
+import { convertCents, dollarTypes, type DollarType } from "../../exchange/exchange.ts";
 
 export type TransactionKind = "income" | "expense";
 export type FixedPaymentDetails = {
@@ -12,7 +12,16 @@ export type FixedPaymentDetails = {
   quote_at?: string | null;
 };
 export type Transaction = { id: string; kind: TransactionKind; amount: string; currency_code: string; account_id: string | null; category_id: string; note: string | null; occurred_at: string; created_at: string; fixed_payment_details?: FixedPaymentDetails | null };
-export type TransactionInput = { kind: TransactionKind; amount: string; account_id: string; category_id: string; note: string | null; occurred_at: string };
+export type TransactionInput = {
+  kind: TransactionKind;
+  amount: string;
+  account_id: string;
+  category_id: string;
+  note: string | null;
+  occurred_at: string;
+  currency_code?: "ARS" | "USD";
+};
+export type ConversionQuote = { type: DollarType; rate: string; updatedAt: string; stale?: boolean };
 export type TransactionState = { status: "idle" | "success" | "error"; message: string };
 
 export type MovementFeedItem = { type: "transaction"; data: Transaction };
@@ -48,15 +57,65 @@ export function parseTransactionInput(form: FormData): { value: TransactionInput
   const category_id = parseAccountId(form.get("category_id"));
   const rawDate = form.get("occurred_at");
   const note = form.get("note");
+  const rawCurrency = form.get("currency_code");
   if (kind !== "income" && kind !== "expense") return { error: "Elegí ingreso o gasto." };
   if (!amount) return { error: "Ingresá un importe positivo con hasta dos decimales." };
   if (!account_id || !category_id) return { error: "Elegí una cuenta y una categoría válidas." };
+  if (rawCurrency !== null && rawCurrency !== "" && rawCurrency !== "ARS" && rawCurrency !== "USD") {
+    return { error: "Elegí ARS o USD como moneda." };
+  }
   if (typeof rawDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(rawDate) || !Number.isFinite(Date.parse(`${rawDate}T12:00:00Z`)) || new Date(`${rawDate}T12:00:00Z`).toISOString().slice(0, 10) !== rawDate) return { error: "Elegí una fecha válida." };
   if (typeof note !== "string" || note.trim().length > 240) return { error: "La descripción puede tener hasta 240 caracteres." };
-  return { value: { kind, amount, account_id, category_id, note: note.trim() || null, occurred_at: `${rawDate}T12:00:00-03:00` } };
+  return {
+    value: {
+      kind,
+      amount,
+      account_id,
+      category_id,
+      note: note.trim() || null,
+      occurred_at: `${rawDate}T12:00:00-03:00`,
+      ...(rawCurrency === "ARS" || rawCurrency === "USD" ? { currency_code: rawCurrency } : {}),
+    },
+  };
 }
 
-async function checkedPayload(client: SupabaseClient, userId: string, input: TransactionInput): Promise<TransactionInput & { currency_code: string }> {
+export function convertMovementAmount(
+  amount: string,
+  fromCurrency: "ARS" | "USD",
+  toCurrency: "ARS" | "USD",
+  quote: ConversionQuote | null,
+): { amount: string; fixed_payment_details: FixedPaymentDetails | null } {
+  if (fromCurrency === toCurrency) return { amount, fixed_payment_details: null };
+  if (!quote) throw new TransactionDataError("quote_unavailable");
+  const converted = convertCents(decimalToCents(amount), fromCurrency, toCurrency, quote.rate);
+  if (converted <= 0n) throw new TransactionDataError("converted_too_small");
+  return {
+    amount: centsToDecimal(converted),
+    fixed_payment_details: {
+      original_amount: amount,
+      original_currency: fromCurrency,
+      rate: quote.rate,
+      dollar_type: quote.type,
+      quote_at: quote.updatedAt,
+    },
+  };
+}
+
+async function checkedPayload(
+  client: SupabaseClient,
+  userId: string,
+  input: TransactionInput,
+  resolveQuote?: () => Promise<ConversionQuote | null>,
+): Promise<{
+  kind: TransactionKind;
+  amount: string;
+  account_id: string;
+  category_id: string;
+  note: string | null;
+  occurred_at: string;
+  currency_code: string;
+  fixed_payment_details?: FixedPaymentDetails;
+}> {
   const [account, category] = await Promise.all([
     client.from("accounts").select("id,currency_code").eq("id", input.account_id).eq("user_id", userId).maybeSingle(),
     client.from("categories").select("id").eq("id", input.category_id).eq("user_id", userId).eq("kind", input.kind).maybeSingle(),
@@ -65,11 +124,38 @@ async function checkedPayload(client: SupabaseClient, userId: string, input: Tra
   if (category.error) throw new TransactionDataError(category.error.code);
   if (!account.data) throw new TransactionDataError("account_missing");
   if (!category.data) throw new TransactionDataError("category_missing");
-  return { ...input, currency_code: account.data.currency_code };
+
+  const accountCurrency = account.data.currency_code as "ARS" | "USD";
+  const inputCurrency = input.currency_code ?? accountCurrency;
+  let amount = input.amount;
+  let fixedPaymentDetails: FixedPaymentDetails | null = null;
+
+  if (inputCurrency !== accountCurrency) {
+    const quote = resolveQuote ? await resolveQuote() : null;
+    const converted = convertMovementAmount(input.amount, inputCurrency, accountCurrency, quote);
+    amount = converted.amount;
+    fixedPaymentDetails = converted.fixed_payment_details;
+  }
+
+  return {
+    kind: input.kind,
+    amount,
+    account_id: input.account_id,
+    category_id: input.category_id,
+    note: input.note,
+    occurred_at: input.occurred_at,
+    currency_code: accountCurrency,
+    ...(fixedPaymentDetails ? { fixed_payment_details: fixedPaymentDetails } : {}),
+  };
 }
 
-export async function createOwnTransaction(client: SupabaseClient, userId: string, input: TransactionInput): Promise<void> {
-  const payload = await checkedPayload(client, userId, input);
+export async function createOwnTransaction(
+  client: SupabaseClient,
+  userId: string,
+  input: TransactionInput,
+  resolveQuote?: () => Promise<ConversionQuote | null>,
+): Promise<void> {
+  const payload = await checkedPayload(client, userId, input, resolveQuote);
   const { error } = await client.from("transactions").insert(payload);
   if (error) throw new TransactionDataError(error.code);
 }
@@ -136,6 +222,8 @@ export function transactionErrorMessage(error: unknown): string {
   if (error.code === "account_missing") return "La cuenta no existe o no tenés permiso.";
   if (error.code === "currency_mismatch") return "Elegí una cuenta de la moneda original del movimiento.";
   if (error.code === "category_missing") return "La categoría no coincide con el tipo o no tenés permiso.";
+  if (error.code === "quote_unavailable") return "No pudimos obtener la cotización para convertir entre ARS y USD. Intentá nuevamente.";
+  if (error.code === "converted_too_small") return "El importe convertido es demasiado pequeño para registrarse en esta cuenta.";
   if (error.code === "23503" || error.code === "23514") return "La cuenta, categoría, moneda o importe no cumplen las restricciones.";
   if (error.code === "42501") return "Tu sesión no tiene permiso. Volvé a iniciar sesión.";
   return "No pudimos guardar el movimiento. Intentá nuevamente.";

@@ -4,6 +4,7 @@ import { useId, useRef, useState } from "react";
 import Link from "next/link";
 import type { Account } from "@/features/accounts/accounts";
 import type { Category } from "@/features/categories/categories";
+import type { Quote } from "@/features/exchange/exchange-server";
 import { closeDialogOnBackdropClick } from "@/lib/dialog";
 import { TransactionForm } from "./transaction-form";
 import { loadMovementOptions } from "./movement-options";
@@ -11,11 +12,13 @@ import { loadMovementOptions } from "./movement-options";
 export function NewMovementActions({
   accounts = [],
   categories = [],
+  quote = null,
   loadOnOpen = false,
   className = "button-primary button-create",
 }: {
   accounts?: Account[];
   categories?: Category[];
+  quote?: Quote | null;
   loadOnOpen?: boolean;
   className?: string;
 }) {
@@ -25,7 +28,7 @@ export function NewMovementActions({
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
-  const [options, setOptions] = useState<{ accounts: Account[]; categories: Category[] } | null>(null);
+  const [options, setOptions] = useState<{ accounts: Account[]; categories: Category[]; quote: Quote | null } | null>(null);
 
   async function loadOptions() {
     const currentRequest = ++request.current;
@@ -50,6 +53,7 @@ export function NewMovementActions({
 
   const availableAccounts = options?.accounts ?? accounts;
   const availableCategories = options?.categories ?? categories;
+  const activeQuote = options ? options.quote : quote;
 
   return (
     <>
@@ -91,7 +95,7 @@ export function NewMovementActions({
               Primero creá una cuenta
             </Link>
           ) : (
-            <TransactionForm accounts={availableAccounts} categories={availableCategories} />
+            <TransactionForm accounts={availableAccounts} categories={availableCategories} quote={activeQuote} />
           )
         )}
       </dialog>

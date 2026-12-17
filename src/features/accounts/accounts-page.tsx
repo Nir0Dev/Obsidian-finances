@@ -124,7 +124,7 @@ async function AccountsContent({ searchParams }: { searchParams: SearchParams })
           Saldo total de tus cuentas y de los movimientos sin método de pago, distribución y transferencias, con conversión entre ARS y USD.
         </p>
         {!loadError && accounts.length > 0 && <div className="mt-4 flex flex-wrap items-center gap-3">
-          <NewMovementActions accounts={accounts} categories={categories} />
+          <NewMovementActions accounts={accounts} categories={categories} quote={quote} />
         </div>}
       </header>
 
