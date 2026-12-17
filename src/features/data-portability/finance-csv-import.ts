@@ -147,14 +147,31 @@ export function parseSandiaCategoriesTable(table: string[][]): SeededImportCateg
   return results;
 }
 
+function detectCsvDelimiter(source: string): { content: string; delimiter: "," | ";" } {
+  const clean = source.replace(/^\uFEFF/, "");
+  const directive = clean.match(/^sep=([,;])\r?\n/i);
+  if (directive) {
+    return {
+      content: clean.slice(directive[0].length),
+      delimiter: directive[1] as "," | ";",
+    };
+  }
+  const firstLine = clean.split(/\r?\n/, 1)[0] ?? "";
+  return {
+    content: clean,
+    delimiter: /^"?(?:registro|fecha)"?;/i.test(firstLine) ? ";" : ",",
+  };
+}
+
 export function previewFinanceCsv(source: string): {
   rows: CsvPreviewRow[];
   skippedAccountRows: number;
   seededAccounts?: SeededImportAccount[];
 } {
-  const records = parse(source, {
+  const { content, delimiter } = detectCsvDelimiter(source);
+  const records = parse(content, {
     bom: true,
-    delimiter: source.replace(/^\uFEFF/, "").startsWith("registro;") ? ";" : ",",
+    delimiter,
     skip_empty_lines: true,
     relax_column_count: true,
     max_record_size: 8192,

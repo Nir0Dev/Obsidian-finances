@@ -23,11 +23,13 @@ function workbook(rows, type = "xlsx") {
 }
 
 test("CSV conserva decimales, comillas, saltos y texto protegido contra fórmulas", () => {
-  for (const note of ['=SUM(A1)', '+texto', "'texto", '-comando', 'texto,"citado"\nnueva línea']) {
+  for (const note of ['=SUM(A1)', '+texto', "'texto", '-comando', 'texto,"citado";puntoycoma\nnueva línea']) {
     const data = [...values]; data[13] = note;
     assert.equal(previewFinanceCsv(createFinanceCsv([data])).rows[0].description, note);
   }
+  assert.ok(csv.startsWith('\uFEFF"registro";"fecha";"tipo";'));
   assert.equal(previewFinanceCsv(csv).rows[0].amount, "1500.01");
+  assert.equal(previewFinanceCsv(csv.replaceAll('";"', '","')).rows[0].amount, "1500.01");
   assert.throws(() => previewFinanceCsv("incorrecto\n"));
   assert.throws(() => previewFinanceCsv(createFinanceCsv(Array(1001).fill(values))));
 });

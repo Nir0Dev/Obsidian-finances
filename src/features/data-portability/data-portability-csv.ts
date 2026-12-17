@@ -30,7 +30,7 @@ export function createFinanceCsv(rows: readonly string[][]): string {
     return (
         "\uFEFF" +
         [FINANCE_CSV_COLUMNS, ...rows]
-            .map((row) => row.map(escapeCell).join(","))
+            .map((row) => row.map(escapeCell).join(";"))
             .join("\r\n") +
         "\r\n"
     );

@@ -1,6 +1,6 @@
 # Reglas
 - Al completar un plan eliminar el md resultante de la planificacion, esperando confirmacion de test y pruebas unitarias ejecutadas antes de eliminar.
-
+- Al pedir "Sube los cambios echos" tienes comparar que cambios hay en local comparado al repositorio de github, subirlos, si hay migraciones pendientes tambien aplicarlas, y hacer el despliegue de los ultimos cambios en vercel
 # Perfil del estudiante
 - Nivel: Principiante con bases sólidas en lógica (variables, tipos, `for`, `if`), lectura inicial de funciones y lectura de errores (tipo y línea).
 - Herramientas que ya manejo: `pnpm` (`pnpm dev`, `pnpm build`), Git (`git status`, `git add .`, `git push`, clonar repos).
