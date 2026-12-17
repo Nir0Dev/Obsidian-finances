@@ -2,13 +2,13 @@ import { auth } from "@clerk/nextjs/server";
 import { Suspense } from "react";
 import { Surface } from "@/components/surface";
 import { accountErrorMessage, listOwnAccounts, formatAccountBalance, type Account, type AccountKind } from "@/features/accounts/accounts";
-import { calculateBalances, decimalToCents, formatMoney } from "@/lib/money";
+import { calculateBalances, centsToDecimal, decimalToCents, formatMoney } from "@/lib/money";
 import { listGoals } from "@/features/planning/planning";
 import { listBalanceMovements, transactionErrorMessage, TransactionDataError } from "@/features/movements/transactions/transactions";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { NewAccountAction } from "./new-account-action";
 import { PatrimonyChart } from "@/features/accounts/patrimony-chart";
-import { summarizeConvertedPatrimony, summarizePatrimony } from "@/features/accounts/patrimony";
+import { summarizeConvertedPatrimony, summarizePatrimony, unassignedMovementsNet, type UnassignedNet } from "@/features/accounts/patrimony";
 import { dollarTypes } from "@/features/exchange/exchange";
 import { getDollarType, getQuote, type Quote } from "@/features/exchange/exchange-server";
 import { AccountCard } from "./account-card";
@@ -16,6 +16,7 @@ import Link from "next/link";
 import { RetryLoad } from "@/components/retry-load";
 import { NewMovementActions } from "../movements/transactions/new-movement-actions";
 import { categoryErrorMessage, CategoryDataError, listOwnCategories, type Category } from "@/features/categories/categories";
+import { listAccountMethods, type AccountMethod } from "@/features/settings/account-methods";
 import { listAccountTemplates, type AccountTemplate } from "@/features/settings/account-templates";
 import "./patrimony.css";
 
@@ -44,7 +45,9 @@ async function AccountsContent({ searchParams }: { searchParams: SearchParams })
   let accounts: Account[] = [];
   let categories: Category[] = [];
   let templates: AccountTemplate[] = [];
+  let methods: AccountMethod[] = [];
   let balances = new Map<string, bigint>();
+  let unassignedNet: UnassignedNet = new Map();
   const reservations = new Map<string, bigint>();
   let movementCounts = new Map<string, number>();
   let quote: Quote | null = null;
@@ -52,16 +55,18 @@ async function AccountsContent({ searchParams }: { searchParams: SearchParams })
 
   try {
     const client = createServerSupabaseClient();
-    const [ownAccounts, movements, ownCategories, ownTemplates, goals, currentQuote] = await Promise.all([
+    const [ownAccounts, movements, ownCategories, ownTemplates, ownMethods, goals, currentQuote] = await Promise.all([
       listOwnAccounts(client, userId), listBalanceMovements(client, userId), listOwnCategories(client, userId),
-      listAccountTemplates(client, userId), listGoals(client, userId),
+      listAccountTemplates(client, userId), listAccountMethods(client, userId), listGoals(client, userId),
       getDollarType(client, userId).then(getQuote).catch(() => null),
     ]);
     accounts = ownAccounts;
     categories = ownCategories;
     templates = ownTemplates;
+    methods = ownMethods;
     quote = currentQuote;
     balances = calculateBalances(accounts, movements);
+    unassignedNet = unassignedMovementsNet(movements);
     for (const goal of goals) {
       if (goal.account_id) reservations.set(goal.account_id, (reservations.get(goal.account_id) ?? 0n) + decimalToCents(goal.saved));
     }
@@ -83,18 +88,24 @@ async function AccountsContent({ searchParams }: { searchParams: SearchParams })
   } catch (error) {
     loadError = error instanceof TransactionDataError ? transactionErrorMessage(error) : error instanceof CategoryDataError ? categoryErrorMessage(error) : accountErrorMessage(error);
   }
-  const hasPatrimony = !loadError && accounts.length > 0;
-  const defaultCurrency: "ARS" | "USD" = accounts.length > 0 && accounts.every(account => account.currency_code === "USD")
+  const hasUnassigned = [...unassignedNet.values()].some(net => net !== 0n);
+  const hasPatrimony = !loadError && (accounts.length > 0 || hasUnassigned);
+  const currencyCodes = [
+    ...accounts.map(account => account.currency_code),
+    ...[...unassignedNet].filter(([, net]) => net !== 0n).map(([code]) => code),
+  ];
+  const defaultCurrency: "ARS" | "USD" = currencyCodes.length > 0 && currencyCodes.every(code => code === "USD")
     ? "USD"
     : "ARS";
   const currency: "ARS" | "USD" = requestedCurrency === "USD" || requestedCurrency === "ARS"
     ? requestedCurrency
     : defaultCurrency;
-  const needsConversion = accounts.some(account => account.currency_code !== currency);
+  const needsConversion = accounts.some(account => account.currency_code !== currency)
+    || [...unassignedNet].some(([code, net]) => code !== currency && net !== 0n);
   const canConvert = !needsConversion || quote !== null;
-  const rawSummaries = hasPatrimony ? summarizePatrimony(accounts, balances) : [];
+  const rawSummaries = hasPatrimony ? summarizePatrimony(accounts, balances, unassignedNet) : [];
   const summary = hasPatrimony && canConvert
-    ? summarizeConvertedPatrimony(accounts, balances, currency, quote?.rate ?? "1")
+    ? summarizeConvertedPatrimony(accounts, balances, currency, quote?.rate ?? "1", unassignedNet)
     : {
       currency,
       total: 0n,
@@ -109,7 +120,7 @@ async function AccountsContent({ searchParams }: { searchParams: SearchParams })
           Patrimonio
         </h1>
         <p className="mt-3 max-w-2xl text-sm leading-6 text-[var(--muted)]">
-          Saldo total de tus cuentas, distribución y transferencias, con conversión entre ARS y USD.
+          Saldo total de tus cuentas y de los movimientos sin método de pago, distribución y transferencias, con conversión entre ARS y USD.
         </p>
         {!loadError && accounts.length > 0 && <div className="mt-4 flex flex-wrap items-center gap-3">
           <NewMovementActions accounts={accounts} categories={categories} />
@@ -182,7 +193,7 @@ async function AccountsContent({ searchParams }: { searchParams: SearchParams })
             </div>
             {!loadError && accounts.length > 0 && (
               <div className="flex flex-wrap items-center gap-3">
-                <NewAccountAction templates={templates} />
+                <NewAccountAction templates={templates} methods={methods} />
                 <Link href="/dashboard/transactions?tipo=traspaso" className="inline-flex min-h-11 items-center text-sm text-[var(--action)] underline hover:text-[var(--action-hover)]">Ver transferencias</Link>
               </div>
             )}
@@ -193,7 +204,7 @@ async function AccountsContent({ searchParams }: { searchParams: SearchParams })
             <Surface className="p-5 sm:p-6">
               <p className="text-sm font-medium text-[var(--ink)]">Todavía no tenés cuentas.</p>
               <p className="mt-1 text-sm text-[var(--muted)]">Agregá una cuenta para ver su saldo y registrar movimientos.</p>
-              <div className="mt-4"><NewAccountAction templates={templates} /></div>
+              <div className="mt-4"><NewAccountAction templates={templates} methods={methods} /></div>
             </Surface>
           ) : (
             <Surface>
@@ -208,6 +219,7 @@ async function AccountsContent({ searchParams }: { searchParams: SearchParams })
                     balances.get(account.id) ?? 0n,
                     account.currency_code,
                   )}
+                  currentBalanceValue={centsToDecimal(balances.get(account.id) ?? 0n)}
                   isNegative={(balances.get(account.id) ?? 0n) < 0n}
                   reservation={reservations.get(account.id) ? {
                     reserved: formatMoney(reservations.get(account.id) ?? 0n, account.currency_code),
@@ -219,6 +231,8 @@ async function AccountsContent({ searchParams }: { searchParams: SearchParams })
                   )}
                   movementCount={movementCounts.get(account.id) ?? 0}
                   initialRequestId={crypto.randomUUID()}
+                  templates={templates}
+                  methods={methods}
                 />
               ))}
             </div>

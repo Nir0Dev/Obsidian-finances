@@ -14,6 +14,7 @@ export function summarizeDashboard(
     accounts: Account[],
     balances: Map<string, bigint>,
     monthlyMovements: MonthlyMovement[],
+    unassigned: Map<string, bigint> = new Map(),
 ): CurrencySummary[] {
     const byCurrency = new Map<string, CurrencySummary>();
 
@@ -30,6 +31,13 @@ export function summarizeDashboard(
 
         summary.balance += balance;
         byCurrency.set(account.currency_code, summary);
+    }
+
+    for (const [currency, net] of unassigned) {
+        if (net === 0n) continue;
+        const summary = byCurrency.get(currency) ?? { currency, balance: 0n, income: 0n, expense: 0n };
+        summary.balance += net;
+        byCurrency.set(currency, summary);
     }
 
     for (const movement of monthlyMovements) {

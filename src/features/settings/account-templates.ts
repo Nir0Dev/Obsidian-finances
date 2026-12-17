@@ -21,6 +21,12 @@ export type AccountTemplate = {
   iconColor: string;
 };
 
+export const defaultAccountTemplates: AccountTemplate[] = accountTemplates.map(template => ({
+  ...template,
+  icon: template.kind,
+  iconColor: "#898781",
+}));
+
 export class AccountTemplateError extends Error {
   readonly code: string;
   constructor(code: string) { super("No se pudieron cargar las plantillas de cuenta"); this.code = code; }

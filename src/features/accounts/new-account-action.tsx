@@ -3,9 +3,10 @@
 import { useRef, useState } from "react";
 import { closeDialogOnBackdropClick } from "@/lib/dialog";
 import { AccountForm } from "./account-form";
+import type { AccountMethod } from "@/features/settings/account-methods";
 import type { AccountTemplate } from "@/features/settings/account-templates";
 
-export function NewAccountAction({ templates }: { templates: AccountTemplate[] }) {
+export function NewAccountAction({ templates, methods = [] }: { templates: AccountTemplate[]; methods?: AccountMethod[] }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
 
@@ -43,7 +44,7 @@ export function NewAccountAction({ templates }: { templates: AccountTemplate[] }
             ×
           </button>
         </div>
-        {open && <AccountForm templates={templates} />}
+        {open && <AccountForm templates={templates} methods={methods} />}
       </dialog>
     </>
   );

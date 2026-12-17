@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { RetryLoad } from "@/components/retry-load";
 import { Surface } from "@/components/surface";
 import { listAccountTemplates, type AccountTemplate } from "@/features/settings/account-templates";
+import { listAccountMethods, type AccountMethod } from "@/features/settings/account-methods";
 import {
   categoryErrorMessage,
   listOwnCategories,
@@ -14,6 +15,7 @@ import { NewAccountAction } from "../accounts/new-account-action";
 import { CategoryActions } from "../categories/category-actions";
 import { CategoryGroup } from "../categories/category-group";
 import { MethodActions } from "./method-actions";
+import { CustomMethods } from "./custom-methods";
 import { ExchangeSettings } from "../exchange/exchange-settings";
 import { AccountSettings } from "./account-settings";
 import { ExportForm } from "../data-portability/export-form";
@@ -33,21 +35,24 @@ async function SettingsContent() {
   const { userId } = await auth.protect();
   let categories: Category[] = [];
   let templates: AccountTemplate[] = [];
+  let methods: AccountMethod[] = [];
   let categoriesError: string | null = null;
   let templatesError = false;
   let exportAccounts: Account[] = [];
 
   try {
     const client = createServerSupabaseClient();
-    const [categoryResult, templateResult, accountResult] = await Promise.allSettled([
+    const [categoryResult, templateResult, methodResult, accountResult] = await Promise.allSettled([
       listOwnCategories(client, userId),
       listAccountTemplates(client, userId),
+      listAccountMethods(client, userId),
       listOwnAccounts(client, userId),
     ]);
     if (categoryResult.status === "fulfilled") categories = categoryResult.value;
     else categoriesError = categoryErrorMessage(categoryResult.reason);
     if (templateResult.status === "fulfilled") templates = templateResult.value;
     else templatesError = true;
+    if (methodResult.status === "fulfilled") methods = methodResult.value;
     if (accountResult.status === "fulfilled") exportAccounts = accountResult.value;
   } catch (error) {
     categoriesError = categoryErrorMessage(error);
@@ -101,11 +106,11 @@ async function SettingsContent() {
               Tipos de cuenta
             </h2>
             <p className="mt-2 text-sm text-[var(--muted)]">
-              Elegí una plantilla al crear tu cuenta y ajustá el nombre, la moneda y el saldo.
+              Ajustá el nombre, el icono y el color de las plantillas base, y creá tus propios métodos de pago.
             </p>
           </div>
           <div className="flex flex-wrap gap-3">
-            {!templatesError && <NewAccountAction templates={templates} />}
+            {!templatesError && <NewAccountAction templates={templates} methods={methods} />}
             <Link href="/dashboard/accounts" className="button-secondary">
               Ir a Patrimonio
             </Link>
@@ -123,6 +128,7 @@ async function SettingsContent() {
             </ul>
           </Surface>
         )}
+        {!templatesError && <CustomMethods methods={methods} />}
       </section>
       <section
         aria-labelledby="settings-data-title"

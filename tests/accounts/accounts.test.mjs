@@ -9,13 +9,18 @@ import {
   listOwnAccounts,
   parseAccountId,
   parseAccountInput,
+  parseAccountUpdateInput,
   updateOwnAccount,
+  updateOwnAccountWithBalance,
 } from "../../src/features/accounts/accounts.ts";
-import { summarizeConvertedPatrimony } from "../../src/features/accounts/patrimony.ts";
+import { summarizeConvertedPatrimony, summarizePatrimony, unassignedMovementsNet } from "../../src/features/accounts/patrimony.ts";
 import { createClerkSupabaseClient } from "../../src/lib/supabase/client.ts";
 
 const ID = "11111111-1111-4111-8111-111111111111";
-const INPUT = { name: "Mercado Pago", kind: "cash", currency_code: "ARS", opening_balance: "1500.25" };
+const INPUT = {
+  name: "Mercado Pago", kind: "cash", currency_code: "ARS", opening_balance: "1500.25",
+  icon: null, icon_color: null,
+};
 
 async function withMockSupabase(handler, run) {
   const originalUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -52,7 +57,22 @@ test("valida campos y conserva el importe como decimal exacto", () => {
   valid.set("opening_balance", "123456789012345678,90");
   assert.deepEqual(parseAccountInput(valid).value, {
     name: "Mercado Pago", kind: "wallet", currency_code: "ARS", opening_balance: "123456789012345678.90",
+    icon: null, icon_color: null,
   });
+  valid.set("icon", "wallet");
+  valid.set("icon_color", "#3987e5");
+  assert.deepEqual(parseAccountInput(valid).value, {
+    name: "Mercado Pago", kind: "wallet", currency_code: "ARS", opening_balance: "123456789012345678.90",
+    icon: "wallet", icon_color: "#3987e5",
+  });
+  valid.set("icon", "wallet");
+  valid.set("icon_color", "");
+  assert.ok(parseAccountInput(valid).error, "Debe rechazar un icono sin color");
+  valid.set("icon", "<script>");
+  valid.set("icon_color", "#3987e5");
+  assert.ok(parseAccountInput(valid).error, "Debe rechazar un icono inválido");
+  valid.set("icon", "");
+  valid.set("icon_color", "");
   valid.set("kind", "other");
   assert.equal(parseAccountInput(valid).value.kind, "other");
   for (const amount of ["NaN", "Infinity", "1.234,56", "0.001", "1000000000000000000", ""]) {
@@ -71,6 +91,53 @@ test("valida campos y conserva el importe como decimal exacto", () => {
   assert.equal(parseAccountId(ID), ID);
   assert.equal(parseAccountId("id-ajeno"), null);
   assert.equal(formatAccountBalance("-123456789012345678.90", "ARS"), "−ARS 123.456.789.012.345.678,90");
+});
+
+test("valida la edición con saldo actual e icono opcional", () => {
+  const form = new FormData();
+  form.set("id", ID);
+  form.set("name", " Cuenta sueldo ");
+  form.set("kind", "bank");
+  form.set("currency_code", "ARS");
+  form.set("balance", "-1500,5");
+  form.set("icon", "bank");
+  form.set("icon_color", "#3987e5");
+  assert.deepEqual(parseAccountUpdateInput(form), {
+    id: ID,
+    value: {
+      name: "Cuenta sueldo", kind: "bank", currency_code: "ARS", balance: "-1500.50",
+      icon: "bank", icon_color: "#3987e5",
+    },
+  });
+  form.set("id", "id-ajeno");
+  assert.ok(parseAccountUpdateInput(form).error);
+  form.set("id", ID);
+  form.set("balance", "1.234,56");
+  assert.ok(parseAccountUpdateInput(form).error);
+  form.set("balance", "0");
+  form.set("icon", "");
+  form.set("icon_color", "");
+  assert.equal(parseAccountUpdateInput(form).value.icon, null);
+});
+
+test("actualiza la cuenta con su saldo mediante una RPC atómica", async () => {
+  await withMockSupabase(async (request) => {
+    assert.equal(request.method, "POST");
+    assert.equal(new URL(request.url).pathname, "/rest/v1/rpc/update_account_with_balance");
+    assert.deepEqual(await request.json(), {
+      p_account_id: ID,
+      p_name: "Mercado Pago",
+      p_kind: "wallet",
+      p_currency_code: "ARS",
+      p_icon: "wallet",
+      p_icon_color: "#3987e5",
+      p_balance: "0.00",
+    });
+    return new Response(null, { status: 204 });
+  }, async (client) => updateOwnAccountWithBalance(client, ID, {
+    name: "Mercado Pago", kind: "wallet", currency_code: "ARS", balance: "0.00",
+    icon: "wallet", icon_color: "#3987e5",
+  }));
 });
 
 test("crea una cuenta con token Clerk y sin aceptar user_id del formulario", async () => {
@@ -210,4 +277,43 @@ test("resume el patrimonio total unificando cuentas y convirtiendo entre ARS y U
   assert.equal(inUsd.negativeCount, 1);
   assert.equal(inUsd.slices[0].name, "Mercado Pago (ARS)");
   assert.equal(inUsd.slices[1].name, "Ahorros USD");
+});
+
+test("suma al patrimonio los movimientos sin método de pago", () => {
+  const net = unassignedMovementsNet([
+    { kind: "income", account_id: null, currency_code: "ARS", amount: "500.00" },
+    { kind: "expense", account_id: null, currency_code: "ARS", amount: "200.00" },
+    { kind: "expense", account_id: "a1", currency_code: "ARS", amount: "100.00" },
+    { kind: "transfer", account_id: null, currency_code: "ARS", amount: "300.00" },
+    { kind: "income", account_id: null, currency_code: "USD", amount: "10.00" },
+  ]);
+  assert.equal(net.get("ARS"), 30_000n);
+  assert.equal(net.get("USD"), 1_000n);
+
+  const accounts = [
+    { id: "a1", user_id: "u", name: "Mercado Pago", kind: "wallet", currency_code: "ARS", opening_balance: "0.00", created_at: "", updated_at: "" },
+    { id: "a2", user_id: "u", name: "Ahorros USD", kind: "bank", currency_code: "USD", opening_balance: "0.00", created_at: "", updated_at: "" },
+  ];
+  const balances = new Map([["a1", 120_000_00n], ["a2", 100_00n]]);
+
+  const inArs = summarizePatrimony(accounts, balances, new Map([["ARS", 30_000n]]));
+  const ars = inArs.find(item => item.currency === "ARS");
+  assert.equal(ars.total, 120_300_00n);
+  assert.equal(ars.slices.length, 2);
+  assert.equal(ars.slices[1].id, "unassigned");
+  assert.equal(ars.slices[1].name, "Sin método de pago");
+  assert.equal(ars.slices[1].balance, 30_000n);
+  assert.equal(ars.slices[1].endBp, 10000);
+
+  const converted = summarizeConvertedPatrimony(accounts, balances, "ARS", "1200", new Map([["ARS", 30_000n]]));
+  assert.equal(converted.total, 24_030_000n);
+  assert.equal(converted.slices.at(-1).name, "Sin método de pago");
+  assert.equal(converted.slices.at(-1).balance, 30_000n);
+  assert.equal(converted.slices.at(-1).endBp, 10000);
+
+  const negative = summarizePatrimony(accounts, balances, new Map([["ARS", -30_000n]]));
+  const negativeArs = negative.find(item => item.currency === "ARS");
+  assert.equal(negativeArs.total, 119_700_00n);
+  assert.equal(negativeArs.negativeCount, 1);
+  assert.equal(negativeArs.slices.length, 1);
 });

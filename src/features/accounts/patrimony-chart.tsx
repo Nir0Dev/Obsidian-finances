@@ -237,7 +237,7 @@ export function PatrimonyChart({ summary, caption = "Saldos positivos", centerAm
 
       {summary.negativeCount > 0 && (
         <p className="mt-6 border-t border-[var(--line)] pt-4 text-sm leading-6 text-[var(--muted)]">
-          Las cuentas con saldo negativo reducen el total neto. Los porcentajes representan solo los saldos positivos.
+          Las cuentas con saldo negativo y los movimientos sin método de pago con saldo negativo reducen el total neto. Los porcentajes representan solo los saldos positivos.
         </p>
       )}
     </section>

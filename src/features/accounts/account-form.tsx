@@ -2,89 +2,113 @@
 
 import { DialogSuccess } from "@/components/dialog-success";
 
-import { useActionState, useEffect, useRef } from "react";
+import { useActionState, useMemo, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
-import type { Account, AccountActionState } from "@/features/accounts/accounts";
-import { accountTemplates, type AccountTemplate } from "@/features/settings/account-templates";
+import type { Account, AccountActionState, AccountKind } from "@/features/accounts/accounts";
+import type { AccountMethod } from "@/features/settings/account-methods";
+import { defaultAccountTemplates, type AccountTemplate } from "@/features/settings/account-templates";
+import { isIconChoice, isIconColor, type IconChoice } from "@/features/settings/appearance";
 import { createAccountAction, updateAccountAction } from "./actions";
-import { SettingsIcon } from "../settings/settings-icon";
-import { iconChipBackground } from "@/features/settings/appearance";
 import { PaymentLogo } from "./payment-logo";
 import { paymentProviders } from "./payment-providers";
+import { buildMethodOptions, initialSelection, MethodPicker } from "./method-picker";
+import { NewMethodPanel } from "./new-method-panel";
 
 const initialState: AccountActionState = { status: "idle", message: "" };
 const control = "mt-2 w-full rounded-md border border-[var(--line)] bg-[var(--canvas)] px-3 py-2.5 text-sm text-white outline-none transition focus:border-white/40";
+const FIRST_PROVIDERS = 4;
 
-export function AccountForm({ account, templates }: { account?: Account; templates?: AccountTemplate[] }) {
+export function AccountForm({
+  account,
+  templates,
+  methods,
+  currentBalance,
+}: {
+  account?: Account;
+  templates?: AccountTemplate[];
+  methods?: AccountMethod[];
+  currentBalance?: string;
+}) {
   const [state, action] = useActionState(account ? updateAccountAction : createAccountAction, initialState);
-  const formRef = useRef<HTMLFormElement>(null);
-  const nameRef = useRef<HTMLInputElement>(null);
-  const kindRef = useRef<HTMLSelectElement>(null);
+  const templateList = templates ?? defaultAccountTemplates;
+  const [methodList, setMethodList] = useState<AccountMethod[]>(methods ?? []);
+  const options = useMemo(
+    () => buildMethodOptions(templateList, methodList, account?.kind),
+    [templateList, methodList, account?.kind],
+  );
+  const [selection, setSelection] = useState(() => initialSelection(account, options));
+  const selectedOption = options.find(option => option.key === selection) ?? options[0];
+  const [name, setName] = useState(account?.name ?? "");
+  const [kind, setKind] = useState<AccountKind>(selectedOption?.kind ?? "cash");
+  const [icon, setIcon] = useState<IconChoice | null>(() =>
+    (isIconChoice(account?.icon) ? account?.icon : selectedOption?.icon) ?? null,
+  );
+  const [iconColor, setIconColor] = useState<string | null>(() =>
+    (isIconColor(account?.icon_color) ? account?.icon_color : selectedOption?.iconColor) ?? null,
+  );
+  const [creating, setCreating] = useState(false);
+  const [providersExpanded, setProvidersExpanded] = useState(false);
+  const autoName = useRef(account?.name ?? "");
 
-  function applyTemplate(name: string, kind: Account["kind"]) {
-    if (nameRef.current) nameRef.current.value = name;
-    if (kindRef.current) kindRef.current.value = kind;
-    nameRef.current?.focus();
+  function applySelection(key: string) {
+    const option = options.find(item => item.key === key);
+    if (!option) return;
+    setSelection(key);
+    setKind(option.kind);
+    setIcon(option.icon);
+    setIconColor(option.iconColor);
+    if (option.group === "provider" || !account || name.trim() === "" || name === autoName.current) {
+      setName(option.label);
+      autoName.current = option.label;
+    }
   }
 
-  useEffect(() => {
-    if (!account && state.status === "success") formRef.current?.reset();
-  }, [account, state]);
+  function handleMethodCreated(method: AccountMethod) {
+    const nextMethods = [...methodList, method];
+    setMethodList(nextMethods);
+    setSelection(`custom:${method.id}`);
+    setKind(method.kind);
+    setIcon(method.icon);
+    setIconColor(method.icon_color);
+    if (!account || name.trim() === "" || name === autoName.current) {
+      setName(method.name);
+      autoName.current = method.name;
+    }
+    setCreating(false);
+  }
+
+  const shownProviders = providersExpanded ? paymentProviders : paymentProviders.slice(0, FIRST_PROVIDERS);
+  const hiddenProviderCount = paymentProviders.length - FIRST_PROVIDERS;
 
   return (
-    <form action={action} ref={formRef} className="grid gap-4 sm:grid-cols-2"><DialogSuccess state={state} />
+    <>
+    <form action={action} className="grid gap-4 sm:grid-cols-2"><DialogSuccess state={state} />
       {account && <input type="hidden" name="id" value={account.id} />}
-      {!account && (
-        <div className="sm:col-span-2">
-          <p className="text-xs text-[var(--muted)]">Empezá con una plantilla o escribí tu propia cuenta.</p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {(templates ?? accountTemplates).map((template) => (
-              <button
-                key={template.kind}
-                type="button"
-                onClick={() => applyTemplate(template.label, template.kind)}
-                className="flex min-h-11 max-w-full items-center gap-2 rounded-md border border-[var(--line)] px-3 py-2 text-left text-xs text-[var(--ink)] hover:bg-[var(--raised)] [overflow-wrap:anywhere]"
-              >
-                <span className="inline-flex size-6 items-center justify-center rounded" style={{ color: "iconColor" in template ? template.iconColor : "#898781", backgroundColor: iconChipBackground("iconColor" in template ? template.iconColor : "#898781") }}><SettingsIcon name={"icon" in template ? template.icon : template.kind} className="size-4" /></span>
-                <span className="min-w-0">{template.label}</span>
-              </button>
-            ))}
-          </div>
-          <details className="mt-3 text-sm">
-            <summary className="cursor-pointer py-2">Bancos y billeteras de Argentina</summary>
-            <div className="grid grid-cols-2 gap-1 sm:grid-cols-3">
-              {paymentProviders.map(provider => (
-                <button
-                  key={provider.logo}
-                  type="button"
-                  className="min-h-11 rounded-md px-1 text-left text-xs hover:bg-[var(--raised)]"
-                  onClick={event => {
-                    event.currentTarget.closest("details")?.removeAttribute("open");
-                    applyTemplate(provider.name, provider.kind);
-                  }}
-                >
-                  <PaymentLogo name={provider.name} size={24} />{provider.name}
-                </button>
-              ))}
-            </div>
-          </details>
-        </div>
-      )}
+      <input type="hidden" name="kind" value={kind} />
+      <input type="hidden" name="icon" value={icon ?? ""} />
+      <input type="hidden" name="icon_color" value={iconColor ?? ""} />
+
       <label className="block sm:col-span-2">
         <span className="text-xs text-[var(--muted)]">Nombre</span>
-        <input ref={nameRef} className={control} name="name" required maxLength={120} defaultValue={account?.name ?? ""} placeholder="Ej. Mercado Pago" autoComplete="off" />
+        <input
+          className={control}
+          name="name"
+          required
+          maxLength={120}
+          value={name}
+          onChange={event => setName(event.target.value)}
+          placeholder="Ej. Mercado Pago"
+          autoComplete="off"
+        />
       </label>
-      <label className="block">
-        <span className="text-xs text-[var(--muted)]">Tipo</span>
-        <select ref={kindRef} className={control} name="kind" defaultValue={account?.kind ?? "cash"}>
-          <option value="cash">Efectivo</option>
-          <option value="bank">Banco</option>
-          <option value="wallet">Billetera virtual</option>
-          <option value="other">Otra</option>
-          {account?.kind === "credit" && <option value="credit">Crédito</option>}
-          {account?.kind === "investment" && <option value="investment">Inversión</option>}
-        </select>
-      </label>
+
+      <MethodPicker
+        options={options}
+        value={selection}
+        onChange={applySelection}
+        onCreate={() => setCreating(true)}
+      />
+
       <label className="block">
         <span className="text-xs text-[var(--muted)]">Moneda</span>
         <select className={control} name="currency_code" defaultValue={account?.currency_code ?? "ARS"}>
@@ -92,16 +116,84 @@ export function AccountForm({ account, templates }: { account?: Account; templat
           <option value="USD">USD · dólares</option>
         </select>
       </label>
-      <label className="block sm:col-span-2">
-        <span className="text-xs text-[var(--muted)]">Saldo inicial</span>
-        <input className={control} name="opening_balance" required inputMode="decimal" defaultValue={account?.opening_balance ?? "0.00"} placeholder="0,00" aria-describedby={account ? `saldo-ayuda-${account.id}` : "saldo-ayuda-nueva"} />
-        <span id={account ? `saldo-ayuda-${account.id}` : "saldo-ayuda-nueva"} className="mt-2 block text-xs text-[var(--subtle)]">Hasta dos decimales, sin separadores de miles. Puede ser negativo.</span>
-      </label>
+
+      {!account && (
+        <div className="sm:col-span-2">
+          <p className="text-xs text-[var(--muted)]">Bancos y billeteras de Argentina</p>
+          <div className="mt-2 grid grid-cols-2 gap-1 sm:grid-cols-4">
+            {shownProviders.map(provider => (
+              <button
+                key={provider.logo}
+                type="button"
+                className="flex min-h-11 items-center gap-1 rounded-md px-1 text-left text-xs text-[var(--ink)] hover:bg-[var(--raised)]"
+                onClick={() => {
+                  applySelection(`provider:${provider.logo}`);
+                  setProvidersExpanded(false);
+                }}
+              >
+                <PaymentLogo name={provider.name} size={24} className="mr-1" />
+                <span className="min-w-0 [overflow-wrap:anywhere]">{provider.name}</span>
+              </button>
+            ))}
+          </div>
+          {hiddenProviderCount > 0 && (
+            <button
+              type="button"
+              aria-expanded={providersExpanded}
+              onClick={() => setProvidersExpanded(current => !current)}
+              className="mt-2 inline-flex min-h-11 items-center text-xs text-[var(--action)] underline hover:text-[var(--action-hover)]"
+            >
+              {providersExpanded ? "Ver menos" : `Ver todos (${hiddenProviderCount})`}
+            </button>
+          )}
+        </div>
+      )}
+
+      {account ? (
+        <label className="block sm:col-span-2">
+          <span className="text-xs text-[var(--muted)]">Saldo actual</span>
+          <input
+            className={control}
+            name="balance"
+            required
+            inputMode="decimal"
+            defaultValue={currentBalance ?? account.opening_balance}
+            placeholder="0,00"
+            aria-describedby={`saldo-ayuda-${account.id}`}
+          />
+          <span id={`saldo-ayuda-${account.id}`} className="mt-2 block text-xs text-[var(--subtle)]">
+            Hasta dos decimales, sin separadores de miles. Puede ser negativo. Si lo ponés en 0, los movimientos de esta cuenta quedarán sin método de pago.
+          </span>
+        </label>
+      ) : (
+        <label className="block sm:col-span-2">
+          <span className="text-xs text-[var(--muted)]">Saldo inicial</span>
+          <input
+            className={control}
+            name="opening_balance"
+            required
+            inputMode="decimal"
+            defaultValue="0.00"
+            placeholder="0,00"
+            aria-describedby="saldo-ayuda-nueva"
+          />
+          <span id="saldo-ayuda-nueva" className="mt-2 block text-xs text-[var(--subtle)]">
+            Hasta dos decimales, sin separadores de miles. Puede ser negativo.
+          </span>
+        </label>
+      )}
+
       <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
         <SubmitButton label={account ? "Guardar cambios" : "Crear cuenta"} creating={!account} />
         <p role="status" aria-live="polite" className={`text-xs ${state.status === "error" ? "text-[var(--negative)]" : "text-[var(--positive)]"}`}>{state.message}</p>
       </div>
     </form>
+    {creating && (
+      <div className="mt-4">
+        <NewMethodPanel onCreated={handleMethodCreated} onCancel={() => setCreating(false)} />
+      </div>
+    )}
+    </>
   );
 }
 

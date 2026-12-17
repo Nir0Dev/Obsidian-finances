@@ -8,7 +8,8 @@ import {
   deleteOwnAccount,
   parseAccountId,
   parseAccountInput,
-  updateOwnAccount,
+  parseAccountUpdateInput,
+  updateOwnAccountWithBalance,
   type AccountActionState,
 } from "@/features/accounts/accounts";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
@@ -29,14 +30,12 @@ export async function createAccountAction(_previous: AccountActionState, form: F
 }
 
 export async function updateAccountAction(_previous: AccountActionState, form: FormData): Promise<AccountActionState> {
-  const { userId } = await auth.protect();
-  const id = parseAccountId(form.get("id"));
-  if (!id) return { status: "error", message: "La cuenta indicada no es válida." };
-  const parsed = parseAccountInput(form);
+  await auth.protect();
+  const parsed = parseAccountUpdateInput(form);
   if (!parsed.value) return { status: "error", message: parsed.error };
 
   try {
-    await updateOwnAccount(createServerSupabaseClient(), userId, id, parsed.value);
+    await updateOwnAccountWithBalance(createServerSupabaseClient(), parsed.id, parsed.value);
     revalidatePath("/dashboard/accounts");
     revalidatePath("/dashboard");
     return { status: "success", message: "Cuenta actualizada." };

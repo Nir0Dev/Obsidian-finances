@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { listAccountTemplates, parseAccountTemplate, saveAccountTemplate } from "../../src/features/settings/account-templates.ts";
+import { AccountMethodError, accountMethodErrorMessage, createAccountMethod, deleteAccountMethod, listAccountMethods, parseAccountMethod, updateAccountMethod } from "../../src/features/settings/account-methods.ts";
 import { iconChoices, iconColors, iconChipBackground } from "../../src/features/settings/appearance.ts";
 import { updateOwnCategory } from "../../src/features/categories/categories.ts";
 import { createClerkSupabaseClient } from "../../src/lib/supabase/client.ts";
@@ -105,4 +106,80 @@ test("el cambio de tipo usa una RPC atómica y confirmación explícita", async 
       name: "Salario", kind: "income", icon: "salary", icon_color: "#1baf7a",
     }, true), 3);
   });
+});
+
+test("valida nombre, tipo, icono y color de un método de pago personalizado", () => {
+  const form = new FormData();
+  form.set("name", " Brubank ");
+  form.set("kind", "bank");
+  form.set("icon", "landmark");
+  form.set("icon_color", "#1565a8");
+  assert.deepEqual(parseAccountMethod(form), {
+    value: { name: "Brubank", kind: "bank", icon: "landmark", icon_color: "#1565a8" },
+    id: undefined,
+  });
+  form.set("icon", "<script>");
+  assert.ok(parseAccountMethod(form).error);
+  form.set("icon", "landmark");
+  form.set("kind", "credit");
+  assert.ok(parseAccountMethod(form).error);
+  form.set("kind", "other");
+  form.set("name", "  ");
+  assert.ok(parseAccountMethod(form).error);
+  form.set("name", "Brubank");
+  form.set("id", "33333333-3333-4333-8333-333333333333");
+  assert.equal(parseAccountMethod(form, true).id, "33333333-3333-4333-8333-333333333333");
+  form.set("id", "ajeno");
+  assert.ok(parseAccountMethod(form, true).error);
+});
+
+const METHOD_ID = "33333333-3333-4333-8333-333333333333";
+const METHOD_INPUT = { name: "Brubank", kind: "bank", icon: "landmark", icon_color: "#1565a8" };
+
+test("lista, crea, edita y elimina métodos de pago propios con token Clerk", async () => {
+  const requests = [];
+  await withMock(async request => {
+    const url = new URL(request.url);
+    requests.push(request.method);
+    if (request.method === "GET") {
+      assert.equal(url.pathname, "/rest/v1/account_methods");
+      assert.equal(url.searchParams.get("user_id"), "eq.user_synthetic_a");
+      return json([{ id: METHOD_ID, ...METHOD_INPUT, created_at: "2026-12-17T00:00:00Z" }]);
+    }
+    if (request.method === "POST") {
+      assert.equal(url.pathname, "/rest/v1/account_methods");
+      const body = await request.json();
+      assert.deepEqual(body, METHOD_INPUT);
+      assert.ok(!Object.hasOwn(body, "user_id"));
+      return json({ id: METHOD_ID, ...METHOD_INPUT, created_at: "2026-12-17T00:00:00Z" }, 201);
+    }
+    if (request.method === "PATCH") {
+      assert.equal(url.searchParams.get("id"), `eq.${METHOD_ID}`);
+      assert.equal(url.searchParams.get("user_id"), "eq.user_synthetic_a");
+      assert.deepEqual(await request.json(), METHOD_INPUT);
+      return json({ id: METHOD_ID });
+    }
+    assert.equal(request.method, "DELETE");
+    assert.equal(url.searchParams.get("id"), `eq.${METHOD_ID}`);
+    assert.equal(url.searchParams.get("user_id"), "eq.user_synthetic_a");
+    return json({ id: METHOD_ID });
+  }, async client => {
+    const methods = await listAccountMethods(client, "user_synthetic_a");
+    assert.equal(methods.length, 1);
+    assert.equal(methods[0].name, "Brubank");
+    const created = await createAccountMethod(client, METHOD_INPUT);
+    assert.equal(created.id, METHOD_ID);
+    await updateAccountMethod(client, "user_synthetic_a", METHOD_ID, METHOD_INPUT);
+    await deleteAccountMethod(client, "user_synthetic_a", METHOD_ID);
+  });
+  assert.deepEqual(requests, ["GET", "POST", "PATCH", "DELETE"]);
+});
+
+test("los métodos personalizados toleran una migración pendiente y traducen errores", async () => {
+  await withMock(() => json({ code: "PGRST205", message: "Could not find the table" }, 404), async client => {
+    assert.deepEqual(await listAccountMethods(client, "user_synthetic_a"), []);
+  });
+  assert.match(accountMethodErrorMessage(new AccountMethodError("23505")), /ese nombre/);
+  assert.match(accountMethodErrorMessage(new AccountMethodError("PGRST205")), /migración/);
+  assert.match(accountMethodErrorMessage(new Error("offline")), /No pudimos conectar/);
 });

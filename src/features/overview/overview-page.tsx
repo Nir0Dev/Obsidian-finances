@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { Surface } from "@/components/surface";
 import { PaymentLogo } from "@/features/accounts/payment-logo";
+import { unassignedMovementsNet } from "@/features/accounts/patrimony";
 import { RetryLoad } from "@/components/retry-load";
 import {
   AccountDataError,
@@ -99,6 +100,8 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
     name: string;
     currency: string;
     balance: bigint;
+    icon: string | null;
+    iconColor: string | null;
   }[] = [];
   let recent: RecentEntry[] = [];
   let hasAccounts = false;
@@ -128,6 +131,7 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
       accounts,
       balances,
       monthlyMovements,
+      unassignedMovementsNet(balanceMovements),
     );
     categoryExpenses = summarizeExpensesByCategory(
       categories,
@@ -146,6 +150,8 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
         name: account.name,
         currency: account.currency_code,
         balance,
+        icon: account.icon ?? null,
+        iconColor: account.icon_color ?? null,
       };
     });
 
@@ -345,7 +351,7 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
                       className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3"
                     >
                       <p className="min-w-0 flex-[1_1_9rem] [overflow-wrap:anywhere] text-sm text-[var(--ink)]">
-                        <PaymentLogo name={account.name} size={24} />{account.name}
+                        <PaymentLogo name={account.name} size={24} icon={account.icon} iconColor={account.iconColor} />{account.name}
                       </p>
                       <p className={`ml-auto max-w-full text-right [overflow-wrap:anywhere] text-sm font-medium tabular-nums ${account.balance < 0n ? "text-[var(--negative)]" : "text-[var(--action)]"}`}>
                         {formatMoney(account.balance, account.currency)}
