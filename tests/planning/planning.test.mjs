@@ -138,3 +138,114 @@ test("planes privados, pagos únicos, aportes y reinicio", async () => {
     await db.close();
   }
 });
+
+test("endurece permisos heredados (TRUNCATE/p_activo) y acota fechas y carga en sync_fixed_expense_periods", async () => {
+  const db = new PGlite();
+  const login = async sub => db.query("select set_config('request.jwt.claims',$1,false)", [JSON.stringify({ sub })]);
+  try {
+    await db.exec(`create role anon; create role authenticated; create schema auth;
+      create function auth.jwt() returns jsonb language sql stable as $$select current_setting('request.jwt.claims')::jsonb$$;
+      grant usage on schema auth to authenticated;`);
+    for (const name of [
+      "20261206202040_baseline",
+      "20261215180647_planning",
+      "20261215194006_fixed_expense_frequency",
+      "20261215205850_goal_appearance_and_reservations",
+    ]) {
+      await db.exec(await readFile(new URL("../../supabase/migrations/" + name + ".sql", import.meta.url), "utf8"));
+    }
+
+    // Simular los permisos amplios por defecto de Supabase (incluye TRUNCATE, TRIGGER, REFERENCES y p_activo).
+    await db.exec("grant all privileges on all tables in schema public to anon, authenticated;");
+    await db.exec("grant all privileges on all sequences in schema public to anon, authenticated;");
+
+    await db.exec(await readFile(new URL("../../supabase/migrations/20261217112441_harden_privileges_and_fixed_expense_sync.sql", import.meta.url), "utf8"));
+
+    const { rows: anonPrivs } = await db.query(`
+      select table_name, privilege_type
+      from information_schema.table_privileges
+      where table_schema = 'public' and grantee in ('PUBLIC', 'anon')
+    `);
+    assert.deepEqual(anonPrivs, [], "PUBLIC y anon no deben conservar privilegios en tablas de public");
+
+    const { rows: dangerousPrivs } = await db.query(`
+      select table_name, privilege_type
+      from information_schema.table_privileges
+      where table_schema = 'public'
+        and grantee = 'authenticated'
+        and (
+          privilege_type in ('TRUNCATE', 'TRIGGER', 'REFERENCES')
+          or table_name = 'p_activo'
+        )
+    `);
+    assert.deepEqual(dangerousPrivs, [], "authenticated no debe tener TRUNCATE/TRIGGER/REFERENCES ni acceso a p_activo");
+
+    const { rows: extraDml } = await db.query(`
+      select table_name, privilege_type
+      from information_schema.table_privileges
+      where table_schema = 'public'
+        and grantee = 'authenticated'
+        and (
+          (table_name in ('account_template_preferences','user_preferences') and privilege_type = 'DELETE')
+          or (table_name in ('category_default_seeds','finance_import_batches','finance_bundle_batches','fixed_expense_periods')
+              and privilege_type in ('UPDATE', 'DELETE'))
+        )
+    `);
+    assert.deepEqual(extraDml, [], "authenticated solo debe conservar los privilegios DML mínimos por tabla");
+
+    await db.exec("set role authenticated");
+    await login("A");
+
+    await assert.rejects(db.exec("truncate table public.accounts"), /permission denied/);
+    await assert.rejects(db.exec("select * from public.p_activo"), /permission denied/);
+
+    // Rango 2000-01-01..2099-12-01 aplicado en PostgreSQL.
+    await assert.rejects(
+      db.exec("insert into fixed_expenses(name,amount,currency_code,due_day,start_month) values ('Antiguo',100,'ARS',1,'1999-12-01')"),
+      /fixed_expenses_start_month_range/,
+    );
+    await assert.rejects(
+      db.exec("insert into fixed_expenses(name,amount,currency_code,due_day,start_month) values ('Futuro',100,'ARS',1,'2100-01-01')"),
+      /fixed_expenses_start_month_range/,
+    );
+
+    // Un gasto semanal desde 2000-01-01 genera más de 1000 semanas hasta hoy: cada llamada se acota a 400 y avanza incrementalmente.
+    const { rows: [{ id: weeklyId }] } = await db.query(
+      "insert into fixed_expenses(name,amount,currency_code,due_day,start_month,frequency,due_weekday) values ('Semanal 2000',100,'ARS',1,'2000-01-01','weekly',1) returning id",
+    );
+    await db.query("select sync_fixed_expense_periods($1)", [weeklyId]);
+    const { rows: [{ n: firstBatch, first_m: firstM, last_m: firstBatchLast }] } = await db.query(
+      "select count(*)::int as n, min(month)::text as first_m, max(month)::text as last_m from fixed_expense_periods where expense_id = $1",
+      [weeklyId],
+    );
+    assert.equal(firstBatch, 400);
+    assert.equal(firstM, "2000-01-03");
+
+    await db.query("select sync_fixed_expense_periods($1)", [weeklyId]);
+    const { rows: [{ n: secondBatch, last_m: secondBatchLast }] } = await db.query(
+      "select count(*)::int as n, max(month)::text as last_m from fixed_expense_periods where expense_id = $1",
+      [weeklyId],
+    );
+    assert.equal(secondBatch, 800);
+    assert.ok(secondBatchLast > firstBatchLast, "la segunda llamada debe avanzar desde el último período sincronizado");
+
+    // Gasto mensual reciente sincroniza completo en una sola llamada y es idempotente.
+    const { rows: [{ id: monthlyId }] } = await db.query(
+      "insert into fixed_expenses(name,amount,currency_code,due_day,start_month,frequency) values ('Mensual 2026',50,'USD',10,'2026-01-01','monthly') returning id",
+    );
+    await db.query("select sync_fixed_expense_periods($1)", [monthlyId]);
+    const { rows: [{ n: m1 }] } = await db.query(
+      "select count(*)::int as n from fixed_expense_periods where expense_id = $1",
+      [monthlyId],
+    );
+    assert.ok(m1 >= 12);
+    await db.query("select sync_fixed_expense_periods($1)", [monthlyId]);
+    const { rows: [{ n: m2 }] } = await db.query(
+      "select count(*)::int as n from fixed_expense_periods where expense_id = $1",
+      [monthlyId],
+    );
+    assert.equal(m2, m1);
+  } finally {
+    await db.close();
+  }
+});
