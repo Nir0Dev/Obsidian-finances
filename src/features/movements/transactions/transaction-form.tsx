@@ -15,6 +15,7 @@ import { decimalToCents, formatMoney, parsePositiveAmount } from "@/lib/money";
 import { clearValidControl, FormFeedback, markInvalidControl, positiveAmountHelp, positiveAmountPattern } from "@/components/form-feedback";
 import { CategoryForm } from "../../categories/category-form";
 import { createTransactionAction, deleteTransactionAction, updateTransactionAction } from "./actions";
+import { CategoryPicker } from "./category-picker";
 
 const initial: TransactionState = { status: "idle", message: "" };
 const control = "mt-2 w-full rounded-md border border-[var(--line)] bg-[var(--canvas)] px-3 py-2.5 text-sm text-white outline-none focus:border-white/40";
@@ -38,6 +39,7 @@ export function TransactionForm({
   const [state, action] = useActionState(transaction ? updateTransactionAction : createTransactionAction, initial);
   const [kind, setKind] = useState<TransactionKind>(transaction?.kind ?? "expense");
   const [accountId, setAccountId] = useState(transaction?.account_id ?? accounts[0]?.id ?? "");
+  const [categoryId, setCategoryId] = useState(transaction?.category_id ?? "");
   const [currencyOverride, setCurrencyOverride] = useState<AccountCurrency | null>(null);
   const [rawAmount, setRawAmount] = useState(transaction?.amount ?? "");
   const [creatingCategory, setCreatingCategory] = useState(false);
@@ -65,6 +67,10 @@ export function TransactionForm({
     : null;
 
   const available = categories.filter(category => category.kind === kind);
+  const selectedCategory =
+    available.find(category => category.id === categoryId)
+    ?? (transaction?.kind === kind ? available.find(category => category.id === transaction.category_id) : undefined)
+    ?? available[0];
   const canSave = accounts.length > 0 && available.length > 0 && (!needsConversion || Boolean(quote));
 
   return (
@@ -180,20 +186,12 @@ export function TransactionForm({
           </select>
         </label>
 
-        <label className="block">
-          <span className="text-xs text-[var(--muted)]">Categoría</span>
-          <select
-            key={kind}
-            className={control}
-            name="category_id"
-            defaultValue={transaction?.kind === kind ? transaction.category_id : available[0]?.id}
-            required
-          >
-            {available.map(category => (
-              <option key={category.id} value={category.id}>{category.name}</option>
-            ))}
-          </select>
-        </label>
+        <CategoryPicker
+          key={kind}
+          categories={available}
+          value={selectedCategory?.id ?? ""}
+          onChange={setCategoryId}
+        />
 
         <label className="block">
           <span className="text-xs text-[var(--muted)]">Fecha</span>
