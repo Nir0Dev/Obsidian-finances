@@ -23,15 +23,22 @@ export function AccountForm({
   templates,
   methods,
   currentBalance,
+  onMethodCreated,
 }: {
   account?: Account;
   templates?: AccountTemplate[];
   methods?: AccountMethod[];
   currentBalance?: string;
+  onMethodCreated?: (method: AccountMethod) => void;
 }) {
   const [state, action] = useActionState(account ? updateAccountAction : createAccountAction, initialState);
   const templateList = templates ?? defaultAccountTemplates;
-  const [methodList, setMethodList] = useState<AccountMethod[]>(methods ?? []);
+  const [localMethods, setLocalMethods] = useState<AccountMethod[]>([]);
+  const methodList = useMemo(() => {
+    const base = methods ?? [];
+    const ids = new Set(base.map(m => m.id));
+    return [...base, ...localMethods.filter(m => !ids.has(m.id))];
+  }, [methods, localMethods]);
   const options = useMemo(
     () => buildMethodOptions(templateList, methodList, account?.kind),
     [templateList, methodList, account?.kind],
@@ -64,8 +71,8 @@ export function AccountForm({
   }
 
   function handleMethodCreated(method: AccountMethod) {
-    const nextMethods = [...methodList, method];
-    setMethodList(nextMethods);
+    setLocalMethods(current => [...current, method]);
+    onMethodCreated?.(method);
     setSelection(`custom:${method.id}`);
     setKind(method.kind);
     setIcon(method.icon);

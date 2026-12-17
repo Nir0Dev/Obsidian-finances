@@ -15,7 +15,6 @@ import { NewAccountAction } from "../accounts/new-account-action";
 import { CategoryActions } from "../categories/category-actions";
 import { CategoryGroup } from "../categories/category-group";
 import { MethodActions } from "./method-actions";
-import { CustomMethods } from "./custom-methods";
 import { ExchangeSettings } from "../exchange/exchange-settings";
 import { AccountSettings } from "./account-settings";
 import { ExportForm } from "../data-portability/export-form";
@@ -106,7 +105,7 @@ async function SettingsContent() {
               Tipos de cuenta
             </h2>
             <p className="mt-2 text-sm text-[var(--muted)]">
-              Ajustá el nombre, el icono y el color de las plantillas base, y creá tus propios métodos de pago.
+              Ajustá el nombre, el icono y el color de las plantillas base. Podés crear y administrar tus métodos personalizados desde Crear cuenta.
             </p>
           </div>
           <div className="flex flex-wrap gap-3">
@@ -128,7 +127,6 @@ async function SettingsContent() {
             </ul>
           </Surface>
         )}
-        {!templatesError && <CustomMethods methods={methods} />}
       </section>
       <section
         aria-labelledby="settings-data-title"

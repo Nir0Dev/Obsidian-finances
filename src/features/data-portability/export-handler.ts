@@ -90,7 +90,9 @@ async function readOwnData(client: SupabaseClient, userId: string, accountId: st
 
 export async function GET(request: Request): Promise<Response> {
   const { userId } = await auth.protect();
-  const rawAccount = new URL(request.url).searchParams.get("account");
+  const params = new URL(request.url).searchParams;
+  const rawAccount = params.get("account");
+  const onlyMovements = params.get("solo") === "movimientos";
   const accountId = rawAccount ? parseAccountId(rawAccount) : null;
   if (rawAccount && !accountId) return new Response("Cuenta inválida.", { status: 400, headers: { "Cache-Control": "no-store" } });
 
@@ -115,7 +117,9 @@ export async function GET(request: Request): Promise<Response> {
 
     // Include counterpart metadata for transfers; never turn a transfer into two movements.
     const referenced = new Set(movements.flatMap(movement => [movement.account_id, movement.transfer_account_id]));
-    const rows: string[][] = accounts.filter(account => !accountId || account.id === accountId || referenced.has(account.id)).map((account) => [
+    const rows: string[][] = onlyMovements
+      ? []
+      : accounts.filter(account => !accountId || account.id === accountId || referenced.has(account.id)).map((account) => [
       "cuenta",
       "",
       "",
@@ -167,7 +171,8 @@ export async function GET(request: Request): Promise<Response> {
       ]);
     }
 
-    const filename = `obsidian-finances-extracto-${new Date()
+    const prefix = onlyMovements ? "obsidian-finances-movimientos" : "obsidian-finances-extracto";
+    const filename = `${prefix}-${new Date()
       .toISOString()
       .slice(0, 10)}.csv`;
 

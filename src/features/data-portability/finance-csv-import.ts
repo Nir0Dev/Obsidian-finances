@@ -1,6 +1,21 @@
 import { parse } from "csv-parse/sync";
 import { FINANCE_CSV_COLUMNS } from "./data-portability-csv.ts";
 import { parsePositiveAmount } from "../../lib/money.ts";
+import { isIconChoice, isIconColor } from "../settings/appearance.ts";
+
+export type SeededImportAccount = {
+  name: string;
+  kind: "cash" | "bank" | "wallet" | "other";
+  currency_code: "ARS" | "USD";
+  opening_balance: string;
+};
+
+export type SeededImportCategory = {
+  name: string;
+  kind: "income" | "expense";
+  icon: string | null;
+  icon_color: string | null;
+};
 
 export type CsvPreviewRow = {
   line: number;
@@ -41,9 +56,101 @@ function validDate(value: string): boolean {
   );
 }
 
+const SIGNED_AMOUNT = /^-?(?:0|[1-9]\d{0,17})(?:[.,]\d{1,2})?$/;
+
+export function normalizeSignedDecimal(raw: string): string | null {
+  const cleaned = raw.trim().replace(/^\$\s*/, "");
+  if (!cleaned) return "0.00";
+  if (!SIGNED_AMOUNT.test(cleaned)) return null;
+  const negative = cleaned.startsWith("-");
+  const unsigned = negative ? cleaned.slice(1) : cleaned;
+  const [integer, fraction = ""] = unsigned.replace(",", ".").split(".");
+  const normalized = `${integer}.${fraction.padEnd(2, "0")}`;
+  if (normalized === "0.00") return "0.00";
+  return negative ? `-${normalized}` : normalized;
+}
+
+function mapSandiaAccountKind(raw: string): SeededImportAccount["kind"] {
+  const normalized = raw
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .trim();
+  if (["banco", "bank", "cuenta bancaria", "caja de ahorro", "cuenta corriente"].includes(normalized)) {
+    return "bank";
+  }
+  if (["billetera", "billetera virtual", "wallet", "digital", "fintech"].includes(normalized)) {
+    return "wallet";
+  }
+  if (["efectivo", "cash"].includes(normalized)) {
+    return "cash";
+  }
+  return "other";
+}
+
+function parseSandiaCurrencies(raw: string): ("ARS" | "USD")[] {
+  const upper = raw.toUpperCase();
+  const found: ("ARS" | "USD")[] = [];
+  if (/\bARS\b/.test(upper)) found.push("ARS");
+  if (/\bUSD\b/.test(upper)) found.push("USD");
+  return found;
+}
+
+export function parseSandiaAccountsTable(table: string[][]): SeededImportAccount[] {
+  const results: SeededImportAccount[] = [];
+  for (const row of table.slice(1)) {
+    const name = String(row[0] ?? "").trim();
+    const kind = mapSandiaAccountKind(String(row[1] ?? ""));
+    const currencies = parseSandiaCurrencies(String(row[2] ?? ""));
+    const opening = normalizeSignedDecimal(String(row[3] ?? "")) ?? "0.00";
+    if (!name || name.length > 120 || currencies.length === 0) continue;
+    for (const currency_code of currencies) {
+      results.push({
+        name: currencies.length > 1 ? `${name} (${currency_code})` : name,
+        kind,
+        currency_code,
+        opening_balance: currencies.length > 1 ? "0.00" : opening,
+      });
+    }
+  }
+  return results;
+}
+
+export function parseSandiaCategoriesTable(table: string[][]): SeededImportCategory[] {
+  const header = (table[0] ?? []).map((cell) => String(cell ?? "").trim());
+  const colorIdx = header.indexOf("Color");
+  const iconIdx = header.indexOf("Ícono") !== -1 ? header.indexOf("Ícono") : header.indexOf("Icono");
+  const results: SeededImportCategory[] = [];
+  for (const row of table.slice(1)) {
+    const name = String(row[0] ?? "").trim();
+    const rawKind = String(row[1] ?? "")
+      .normalize("NFD")
+      .replace(/\p{M}/gu, "")
+      .toLowerCase()
+      .trim();
+    const kind =
+      rawKind === "ingreso" || rawKind === "income"
+        ? "income"
+        : rawKind === "egreso" || rawKind === "gasto" || rawKind === "expense"
+          ? "expense"
+          : null;
+    if (!name || name.length > 120 || !kind) continue;
+    const rawColor = colorIdx >= 0 ? String(row[colorIdx] ?? "").trim().toLowerCase() : "";
+    const rawIcon = iconIdx >= 0 ? String(row[iconIdx] ?? "").trim().toLowerCase() : "";
+    results.push({
+      name,
+      kind,
+      icon: isIconChoice(rawIcon) ? rawIcon : null,
+      icon_color: isIconColor(rawColor) ? rawColor : null,
+    });
+  }
+  return results;
+}
+
 export function previewFinanceCsv(source: string): {
   rows: CsvPreviewRow[];
   skippedAccountRows: number;
+  seededAccounts?: SeededImportAccount[];
 } {
   const records = parse(source, {
     bom: true,
@@ -69,18 +176,33 @@ export function previewFinanceCsv(source: string): {
   }
 
   const rows: CsvPreviewRow[] = [];
+  const seededAccounts: SeededImportAccount[] = [];
   let skippedAccountRows = 0;
 
   for (const [index, raw] of records.slice(1).entries()) {
     if (!sandia && raw[0] === "cuenta") {
       skippedAccountRows++;
+      const restored = raw.map(restoreProtectedText);
+      const acctName = (restored[4] ?? "").trim();
+      const acctKind = mapSandiaAccountKind(restored[5] ?? "");
+      const acctCurrency = restored[10]?.trim().toUpperCase();
+      const acctBalance = normalizeSignedDecimal(restored[12] ?? "") ?? "0.00";
+      if (acctName && acctName.length <= 120 && (acctCurrency === "ARS" || acctCurrency === "USD")) {
+        seededAccounts.push({
+          name: acctName,
+          kind: acctKind,
+          currency_code: acctCurrency,
+          opening_balance: acctBalance,
+        });
+      }
       continue;
     }
 
     const [day, type, group, amountText, unit, sourceAccount, card, payments, note] = raw;
+    const cleanedSandiaAmount = sandia ? String(amountText ?? "").trim().replace(/^\$\s*/, "") : amountText;
     const cells = sandia ? [
-      "movimiento", day, type === "Ingreso" ? "income" : type === "Egreso" ? "expense" : "",
-      "", sourceAccount, "", "", "", "", group, unit, amountText, "",
+      "movimiento", day, type === "Ingreso" ? "income" : type === "Egreso" ? "expense" : type === "Transferencia" ? "transfer" : "",
+      "", sourceAccount, "", "", "", "", group, unit, cleanedSandiaAmount, "",
       [note, card && `Tarjeta: ${card}`, payments && `Cuotas: ${payments}`].filter(Boolean).join(" · "),
     ] : raw.map(restoreProtectedText);
     const [
@@ -113,7 +235,6 @@ export function previewFinanceCsv(source: string): {
     if (!["income", "expense", "transfer"].includes(kind ?? "")) {
       issues.push("Tipo inválido.");
     }
-    if (!account?.trim()) issues.push("Falta la cuenta de origen.");
     if (currency !== "ARS" && currency !== "USD") {
       issues.push("La moneda debe ser ARS o USD.");
     }
@@ -123,7 +244,6 @@ export function previewFinanceCsv(source: string): {
     }
 
     if (kind === "transfer") {
-      if (!destination?.trim()) issues.push("Falta la cuenta de destino.");
       if (category?.trim()) issues.push("Una transferencia no lleva categoría.");
     } else if (kind === "income" || kind === "expense") {
       if (!category?.trim()) issues.push("Falta la categoría.");
@@ -144,21 +264,32 @@ export function previewFinanceCsv(source: string): {
     });
   }
 
-  return { rows, skippedAccountRows };
+  return {
+    rows,
+    skippedAccountRows,
+    ...(seededAccounts.length ? { seededAccounts } : {}),
+  };
 }
 
 export type CsvPreviewState = {
-    status: "idle" | "ready" | "error" | "success";
-    message: string;
-    rows: CsvPreviewRow[];
-    format?: string;
-    sheets?: { name: string; rows: number; imported: boolean }[];
-    batchId?: string;
-    newAccounts?: { id: string; name: string; currency_code: string; kind: string }[];
-    newCategories?: { id: string; name: string; kind: string }[];
-    accounts?: { id: string; name: string; currency: string }[];
-    categories?: { id: string; name: string; kind: string }[];
-    totalRows: number;
-    invalidRows: number;
-    skippedAccountRows: number;
-  };
+  status: "idle" | "ready" | "error" | "success";
+  message: string;
+  rows: CsvPreviewRow[];
+  fileName?: string;
+  detectedOwner?: string;
+  format?: string;
+  sheets?: { name: string; rows: number; imported: boolean; kind?: "movements" | "accounts" | "categories" }[];
+  batchId?: string;
+  newAccounts?: { id: string; name: string; currency_code: string; kind: string; opening_balance?: string }[];
+  newCategories?: { id: string; name: string; kind: string; icon?: string | null; icon_color?: string | null }[];
+  accounts?: { id: string; name: string; currency: string }[];
+  categories?: { id: string; name: string; kind: string }[];
+  totalRows: number;
+  invalidRows: number;
+  skippedAccountRows: number;
+  importedCount?: number;
+  skippedDuplicates?: number;
+  translatedTransfers?: number;
+  mergedPairs?: number;
+  pendingAlertsCount?: number;
+};

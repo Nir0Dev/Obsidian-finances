@@ -4,7 +4,8 @@ import XLSX from "xlsx";
 import { createFinanceCsv, FINANCE_CSV_COLUMNS } from "../../src/features/data-portability/data-portability-csv.ts";
 import { previewFinanceCsv } from "../../src/features/data-portability/finance-csv-import.ts";
 import { readFinanceFile } from "../../src/features/data-portability/finance-file.ts";
-import { resolveImportRows, movementKey, saveImportBatch, markImportDuplicates } from "../../src/features/data-portability/finance-import.ts";
+import { resolveImportRows, movementKey, saveImportBatch, markImportDuplicates, planImport } from "../../src/features/data-portability/finance-import.ts";
+import { convertFinanceFileToTemplateCsv } from "../../src/features/data-portability/template-converter.ts";
 
 const account = { id: "11111111-1111-4111-8111-111111111111", name: "Banco prueba", currency_code: "ARS" };
 const target = { id: "22222222-2222-4222-8222-222222222222", name: "Efectivo", currency_code: "ARS" };
@@ -114,4 +115,127 @@ test("persistencia usa una sola RPC y no incluye propietario del archivo", async
   assert.equal(calls.length,1); assert.equal(calls[0].name,"import_finance_movements");
   assert.ok(!("user_id" in calls[0].args.p_rows[0]));
   await assert.rejects(saveImportBatch({rpc:async()=>({error:{code:"PGRST202"}})},account.id,movements,false),/migración/);
+});
+
+test("XLSX de Sandía lee hojas Cuentas y Categorías, montos numéricos seguros, multimoneda ARQ y filas sin cuenta", async () => {
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([
+    ["Nombre", "Tipo", "Moneda", "Saldo inicial"],
+    ["BNA", "Banco", "ARS", 125000.5],
+    ["ARQ", "Billetera virtual", "USD", 340.25],
+    ["Mercado Pago", "Billetera", "ARS", "0"],
+  ]), "Cuentas");
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([
+    ["Nombre", "Tipo", "Color", "Ícono"],
+    ["Supermercado", "Egreso", "#1baf7a", "groceries"],
+    ["Sueldo", "Ingreso", "#invalid", "invalido"],
+  ]), "Categorías");
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([
+    ["Fecha", "Tipo", "Categoría", "Monto", "Moneda", "Cuenta", "Tarjeta", "Cuotas", "Descripción"],
+    ["2026-12-10", "Egreso", "Supermercado", 15400.75, "ARS", "ARQ", "", "", "Compra con ARQ en pesos"],
+    ["2026-12-11", "Egreso", "Supermercado", 8900, "ARS", "", "", "", "Op. 12345 sin cuenta"],
+  ]), "Movimientos");
+
+  const bytes = new Uint8Array(XLSX.write(book, { type: "buffer", bookType: "xlsx" }));
+  const parsed = await readFinanceFile("sandia.xlsx", bytes);
+  assert.equal(parsed.rows.length, 2);
+  assert.equal(parsed.rows[0].amount, "15400.75");
+  assert.equal(parsed.rows[1].amount, "8900.00");
+  assert.equal(parsed.rows[1].account, "");
+  assert.deepEqual(parsed.rows[1].issues, []);
+  assert.equal(parsed.seededAccounts?.length, 3);
+  assert.equal(parsed.seededCategories?.length, 2);
+
+  const plan = planImport(parsed.rows, [], [], parsed.seededAccounts, parsed.seededCategories);
+  // BNA se pre-carga aunque no tenga movimientos, con su tipo bank y saldo inicial normalizado
+  const bna = plan.newAccounts.find(a => a.name === "BNA");
+  assert.ok(bna);
+  assert.equal(bna.kind, "bank");
+  assert.equal(bna.opening_balance, "125000.50");
+
+  // ARQ USD viene de Cuentas y ARQ (ARS) se crea automáticamente para la fila en ARS heredando tipo wallet
+  const arqUsd = plan.newAccounts.find(a => a.name === "ARQ" && a.currency_code === "USD");
+  const arqArs = plan.newAccounts.find(a => a.name === "ARQ (ARS)" && a.currency_code === "ARS");
+  assert.ok(arqUsd && arqArs);
+  assert.equal(arqArs.kind, "wallet");
+
+  // Categorías conservan ícono/color válidos y descartan inválidos
+  const superCat = plan.newCategories.find(c => c.name === "Supermercado");
+  const sueldoCat = plan.newCategories.find(c => c.name === "Sueldo");
+  assert.equal(superCat?.icon, "groceries");
+  assert.equal(superCat?.icon_color, "#1baf7a");
+  assert.equal(sueldoCat?.icon, null);
+  assert.equal(sueldoCat?.icon_color, null);
+
+  // Ambas filas quedan válidas: fila 1 apunta a ARQ (ARS) y fila 2 queda con account_id = null (Alertas)
+  assert.deepEqual(plan.resolved[0].row.issues, []);
+  assert.equal(plan.resolved[0].movement.account_id, arqArs.id);
+  assert.deepEqual(plan.resolved[1].row.issues, []);
+  assert.equal(plan.resolved[1].movement.account_id, null);
+
+  // Montos numéricos con más de 2 decimales (pérdida de precisión) se rechazan en Sandía
+  const badBook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(badBook, XLSX.utils.aoa_to_sheet([
+    ["Fecha", "Tipo", "Categoría", "Monto", "Moneda", "Cuenta", "Tarjeta", "Cuotas", "Descripción"],
+    ["2026-12-10", "Egreso", "Supermercado", 1500.123, "ARS", "BNA", "", "", "Impreciso"],
+  ]), "Movimientos");
+  await assert.rejects(
+    readFinanceFile("bad.xlsx", new Uint8Array(XLSX.write(badBook, { type: "buffer", bookType: "xlsx" }))),
+    /formato texto/,
+  );
+});
+
+test("conversor universal transforma CSV, XLSX y XLS a plantilla Obsidian con round-trip limpio", async () => {
+  const sandiaCsv = [
+    "Fecha,Tipo,Categoría,Monto,Moneda,Cuenta,Tarjeta,Cuotas,Descripción",
+    "2026-10-19,Egreso,Otros,12000,ARS,BBVA,,,Transferencia enviada NICOLAS LEANDRO ONTIVERO",
+    "2026-10-19,Ingreso,Otros,12000,ARS,,,,Transferencia recibida NICOLAS LEANDRO ONTIVERO",
+    "2026-10-20,Egreso,Alimentos,5000,ARS,BBVA,,,Transferencia enviada ONTIVERO CARLOS VICENTE",
+    "2026-10-21,Egreso,Alimentos,8900.50,ARS,,,,Op. 999888 sin cuenta",
+  ].join("\n");
+
+  const fromCsv = await convertFinanceFileToTemplateCsv("movimientos-sandia.csv", encode(sandiaCsv), "");
+  assert.equal(fromCsv.filename, "movimientos-sandia-plantilla-obsidian.csv");
+  assert.equal(fromCsv.owner, "Nicolas Leandro Ontivero");
+  assert.equal(fromCsv.mergedCount, 1);
+  assert.equal(fromCsv.movementCount, 3);
+  assert.ok(fromCsv.csv.startsWith("\uFEFF"));
+
+  // Round-trip: el CSV convertido se vuelve a importar sin errores
+  const reimportedCsv = await readFinanceFile(fromCsv.filename, encode(fromCsv.csv));
+  assert.equal(reimportedCsv.rows.length, 3);
+  assert.ok(reimportedCsv.rows.every(row => row.issues.length === 0));
+  assert.equal(reimportedCsv.rows[0].kind, "transfer");
+  assert.equal(reimportedCsv.rows[0].account, "BBVA");
+  assert.equal(reimportedCsv.rows[0].destination, "");
+  assert.equal(reimportedCsv.rows[1].kind, "expense");
+  assert.equal(reimportedCsv.rows[2].account, "");
+
+  // También funciona para XLSX y XLS multi-hoja preservando filas registro=cuenta
+  for (const type of ["xlsx", "xls"]) {
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([
+      ["Nombre", "Tipo", "Moneda", "Saldo inicial"],
+      ["BNA", "Banco", "ARS", 10000.5],
+      ["Mercado Pago", "Billetera virtual", "ARS", 0],
+    ]), "Cuentas");
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([
+      ["Fecha", "Tipo", "Categoría", "Monto", "Moneda", "Cuenta", "Tarjeta", "Cuotas", "Descripción"],
+      ["2026-12-10", "Egreso", "Otros", 4000, "ARS", "BNA", "", "", "TRANSFERENCIA INMEDIATA COE"],
+    ]), "Movimientos");
+    const bytes = new Uint8Array(XLSX.write(book, { type: "buffer", bookType: type }));
+    const converted = await convertFinanceFileToTemplateCsv(`sandia.${type}`, bytes, "Nicolás Ontivero");
+    assert.equal(converted.filename, "sandia-plantilla-obsidian.csv");
+    assert.equal(converted.accountCount, 2);
+    assert.equal(converted.translatedCount, 1);
+
+    const roundTrip = await readFinanceFile(converted.filename, encode(converted.csv));
+    assert.equal(roundTrip.skippedAccountRows, 2);
+    assert.equal(roundTrip.seededAccounts?.length, 2);
+    assert.equal(roundTrip.seededAccounts?.[0].name, "BNA");
+    assert.equal(roundTrip.seededAccounts?.[0].opening_balance, "10000.50");
+    assert.equal(roundTrip.rows.length, 1);
+    assert.equal(roundTrip.rows[0].kind, "transfer");
+    assert.deepEqual(roundTrip.rows[0].issues, []);
+  }
 });

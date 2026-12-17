@@ -17,6 +17,7 @@ before(async()=>{
   db=new PGlite();
   await db.exec("create role anon nologin; create role authenticated nologin; create schema auth; create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb $$; grant usage on schema auth to authenticated, anon; grant execute on function auth.jwt() to authenticated, anon;");
   await db.exec(await readFile(new URL("../../supabase/migrations/20261206202040_baseline.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../../supabase/migrations/20261217190955_import_pending_accounts_and_metadata.sql", import.meta.url), "utf8"));
   await login("import-user-a");
   await db.query("insert into public.accounts(id,name,kind,currency_code) values ($1,'Banco prueba','bank','ARS'),($2,'Efectivo','cash','ARS')",[A,B]);
   await db.query("insert into public.categories(id,name,kind) values ($1,'Alimentos','expense')",[C]);
@@ -102,4 +103,66 @@ test("borrado exige confirmación, conserva saldos iniciales y aísla usuarios",
   assert.equal((await db.query("select count(*)::int n from public.accounts")).rows[0].n,2);
   await db.exec("reset role; set role anon");
   await assert.rejects(db.query("select public.reset_own_finance_data('reset','EMPEZAR DE CERO')"));
+});
+
+test("SQL: soporta movimientos y transferencias con cuenta pendiente (NULL) y metadatos reales en bundle", async () => {
+  await login("pending-bundle-user");
+  const accBna = { id: "66666666-6666-4666-8666-666666666666", name: "BNA", kind: "bank", currency_code: "ARS", opening_balance: "125000.50" };
+  const accArq = { id: "77777777-7777-4777-8777-777777777777", name: "ARQ", kind: "wallet", currency_code: "USD", opening_balance: "340.25" };
+  const catFood = { id: "88888888-8888-4888-8888-888888888888", name: "Supermercado", kind: "expense", icon: "groceries", icon_color: "#1baf7a" };
+
+  const rows = [
+    // Gasto con cuenta vacía -> account_id = null (para resolver en Alertas)
+    { date: "2026-12-10", kind: "expense", account: "", destination: "", category: catFood.id, currency: "ARS", amount: "8900.00", description: "Op. sin cuenta" },
+    // Transferencia propia desde cuenta nueva BNA con destino pendiente (null)
+    { date: "2026-12-11", kind: "transfer", account: accBna.id, destination: "", category: "", currency: "ARS", amount: "10000.00", description: "TRANSF. NICOLAS LEANDRO ONTIVE" },
+    // Transferencia propia hacia cuenta nueva BNA con origen pendiente (null)
+    { date: "2026-12-12", kind: "transfer", account: "", destination: accBna.id, category: "", currency: "ARS", amount: "5000.00", description: "TRANSFERENCIA INMEDIATA COE" },
+  ];
+
+  const res = await db.query(
+    "select public.import_finance_bundle($1,$2,$3,$4,$5) as result",
+    [batch(101), JSON.stringify(rows), JSON.stringify([accBna, accArq]), JSON.stringify([catFood]), true],
+  );
+  assert.equal(res.rows[0].result.count, 3);
+
+  // Verifica que BNA y ARQ guardaron tipo y saldo inicial reales
+  const savedAccounts = (await db.query("select name, kind, currency_code, opening_balance::text as opening_balance from public.accounts order by name")).rows;
+  assert.deepEqual(savedAccounts, [
+    { name: "ARQ", kind: "wallet", currency_code: "USD", opening_balance: "340.25" },
+    { name: "BNA", kind: "bank", currency_code: "ARS", opening_balance: "125000.50" },
+  ]);
+
+  // Verifica que la categoría guardó ícono y color válidos
+  const savedCat = (await db.query("select name, icon, icon_color from public.categories")).rows[0];
+  assert.deepEqual(savedCat, { name: "Supermercado", icon: "groceries", icon_color: "#1baf7a" });
+
+  // Verifica las 3 filas en transactions (con NULL en los extremos pendientes)
+  const savedTx = (await db.query("select kind, account_id, transfer_account_id, category_id from public.transactions order by occurred_at")).rows;
+  assert.equal(savedTx.length, 3);
+  assert.equal(savedTx[0].kind, "expense");
+  assert.equal(savedTx[0].account_id, null);
+  assert.equal(savedTx[0].category_id, catFood.id);
+  assert.equal(savedTx[1].kind, "transfer");
+  assert.equal(savedTx[1].account_id, accBna.id);
+  assert.equal(savedTx[1].transfer_account_id, null);
+  assert.equal(savedTx[2].kind, "transfer");
+  assert.equal(savedTx[2].account_id, null);
+  assert.equal(savedTx[2].transfer_account_id, accBna.id);
+
+  // Duplicado con cuenta NULL también se detecta correctamente
+  const dup = await db.query(
+    "select public.import_finance_bundle($1,$2,$3,$4,$5) as result",
+    [batch(102), JSON.stringify([rows[0]]), "[]", "[]", true],
+  );
+  assert.equal(dup.rows[0].result.count, 0);
+
+  // Rechaza transferencia con mismo origen y destino cuando ambos están presentes
+  await assert.rejects(
+    db.query(
+      "select public.import_finance_bundle($1,$2,$3,$4,$5)",
+      [batch(103), JSON.stringify([{ date: "2026-12-13", kind: "transfer", account: accBna.id, destination: accBna.id, category: "", currency: "ARS", amount: "100.00", description: "Inválida" }]), "[]", "[]", false],
+    ),
+    /Invalid transfer/,
+  );
 });

@@ -1,19 +1,51 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseAccountId } from "../accounts/accounts.ts";
 import { parsePositiveAmount } from "../../lib/money.ts";
-import type { CsvPreviewRow } from "./finance-csv-import.ts";
+import type {
+  CsvPreviewRow,
+  SeededImportAccount,
+  SeededImportCategory,
+} from "./finance-csv-import.ts";
 
-export type ImportAccount = { id: string; name: string; currency_code: string };
-export type ImportCategory = { id: string; name: string; kind: string };
+export type ImportAccount = {
+  id: string;
+  name: string;
+  currency_code: string;
+  kind?: string;
+  opening_balance?: string;
+};
+
+export type ImportCategory = {
+  id: string;
+  name: string;
+  kind: string;
+  icon?: string | null;
+  icon_color?: string | null;
+};
+
 export type ImportMovement = {
-  kind: string; account_id: string; transfer_account_id: string | null;
-  category_id: string | null; currency_code: string; amount: string;
-  occurred_at: string; note: string | null;
+  kind: string;
+  account_id: string | null;
+  transfer_account_id: string | null;
+  category_id: string | null;
+  currency_code: string;
+  amount: string;
+  occurred_at: string;
+  note: string | null;
 };
 
 export function movementKey(row: ImportMovement) {
   const date = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Argentina/Buenos_Aires" }).format(new Date(row.occurred_at));
-  return JSON.stringify([row.kind, row.account_id, row.transfer_account_id, row.category_id, row.currency_code, parsePositiveAmount(row.amount), date, row.note?.trim() || null]);
+  return JSON.stringify([
+    row.kind,
+    row.account_id ?? null,
+    row.transfer_account_id ?? null,
+    row.category_id ?? null,
+    row.currency_code,
+    parsePositiveAmount(row.amount),
+    date,
+    row.note?.trim() || null,
+  ]);
 }
 
 export async function readImportContext(client: SupabaseClient, userId: string) {
@@ -27,7 +59,7 @@ export async function readImportContext(client: SupabaseClient, userId: string) 
     }
   }
   const [accounts, categories] = await Promise.all([
-    read<ImportAccount>("accounts", "id,name,currency_code"),
+    read<ImportAccount>("accounts", "id,name,currency_code,kind"),
     read<ImportCategory>("categories", "id,name,kind"),
   ]);
   return { accounts, categories };
@@ -59,11 +91,36 @@ export async function markImportDuplicates(client: SupabaseClient, userId: strin
   });
 }
 
+function normalizeName(value: string): string {
+  return value.trim().toLocaleLowerCase("es-AR");
+}
+
+function stripCurrencySuffix(name: string, currency: string): string {
+  const trimmed = name.trim();
+  const suffixPattern = new RegExp(`(?:\\s*\\(${currency}\\)|\\s+${currency})$`, "i");
+  return trimmed.replace(suffixPattern, "").trim();
+}
+
 function matchOwn<T extends { id: string; name: string }>(value: string, options: T[]): T | undefined {
   const exact = options.find(item => item.id === value);
   if (exact) return exact;
-  const matches = options.filter(item => item.name.trim().toLocaleLowerCase("es-AR") === value.trim().toLocaleLowerCase("es-AR"));
+  const matches = options.filter(item => normalizeName(item.name) === normalizeName(value));
   return matches.length === 1 ? matches[0] : undefined;
+}
+
+function matchOwnAccount(value: string, currency: string, currencyAccounts: ImportAccount[]): ImportAccount | undefined {
+  const direct = matchOwn(value, currencyAccounts);
+  if (direct) return direct;
+  const base = normalizeName(stripCurrencySuffix(value, currency));
+  if (!base) return undefined;
+  const variantMatches = currencyAccounts.filter(item => {
+    const itemNorm = normalizeName(item.name);
+    return itemNorm === base ||
+      itemNorm === `${base} (${currency.toLowerCase()})` ||
+      itemNorm === `${base} ${currency.toLowerCase()}` ||
+      normalizeName(stripCurrencySuffix(item.name, currency)) === base;
+  });
+  return variantMatches.length === 1 ? variantMatches[0] : undefined;
 }
 
 // Both preview and confirmation use this validation; IDs from a file are never ownership proof.
@@ -76,21 +133,51 @@ export function resolveImportRows(rows: CsvPreviewRow[], accounts: ImportAccount
     if (!["income", "expense", "transfer"].includes(row.kind)) issues.push("Elegí ingreso, gasto o transferencia.");
     if (!["ARS", "USD"].includes(row.currency)) issues.push("Moneda inválida.");
     if (row.description.length > 240) issues.push("Descripción de hasta 240 caracteres.");
+
     const currencyAccounts = accounts.filter(account => account.currency_code === row.currency);
-    const account = matchOwn(row.account, currencyAccounts);
-    const target = row.kind === "transfer" ? matchOwn(row.destination, currencyAccounts) : undefined;
+    const hasAccount = row.account.trim().length > 0;
+    const hasDestination = row.destination.trim().length > 0;
+    const account = hasAccount ? matchOwnAccount(row.account, row.currency, currencyAccounts) : undefined;
+    const target = row.kind === "transfer" && hasDestination
+      ? matchOwnAccount(row.destination, row.currency, currencyAccounts)
+      : undefined;
     const category = row.kind !== "transfer" ? matchOwn(row.category, categories.filter(item => item.kind === row.kind)) : undefined;
-    if (!account || account.currency_code !== row.currency) issues.push("Elegí una cuenta propia de la moneda indicada; resolvé nombres ambiguos.");
-    if (row.kind === "transfer" && (!target || target.id === account?.id || target.currency_code !== row.currency)) issues.push("Elegí otro destino propio de la misma moneda.");
-    if (row.kind !== "transfer" && !category) issues.push("Elegí una categoría propia compatible; resolvé nombres ambiguos.");
-    if (row.kind === "transfer" && row.category.trim()) issues.push("Una transferencia no lleva categoría.");
-    if (row.kind !== "transfer" && row.destination.trim()) issues.push("Solo una transferencia lleva destino.");
+
+    if (hasAccount && (!account || account.currency_code !== row.currency)) {
+      issues.push("Elegí una cuenta propia de la moneda indicada; resolvé nombres ambiguos.");
+    }
+    if (row.kind === "transfer") {
+      if (hasDestination && (!target || target.currency_code !== row.currency)) {
+        issues.push("Elegí otro destino propio de la misma moneda.");
+      } else if (account && target && target.id === account.id) {
+        issues.push("Elegí otro destino propio de la misma moneda.");
+      }
+      if (row.category.trim()) issues.push("Una transferencia no lleva categoría.");
+    } else {
+      if (!category) issues.push("Elegí una categoría propia compatible; resolvé nombres ambiguos.");
+      if (hasDestination) issues.push("Solo una transferencia lleva destino.");
+    }
+
     const movement: ImportMovement = {
-      kind: row.kind, account_id: account?.id ?? "", transfer_account_id: target?.id ?? null,
-      category_id: category?.id ?? null, currency_code: row.currency, amount: amount ?? "",
-      occurred_at: `${row.date}T12:00:00-03:00`, note: row.description.trim() || null,
+      kind: row.kind,
+      account_id: account?.id ?? null,
+      transfer_account_id: target?.id ?? null,
+      category_id: category?.id ?? null,
+      currency_code: row.currency,
+      amount: amount ?? "",
+      occurred_at: `${row.date}T12:00:00-03:00`,
+      note: row.description.trim() || null,
     };
-    return { row: { ...row, account: account?.id ?? row.account, destination: target?.id ?? row.destination, category: category?.id ?? row.category, issues }, movement };
+    return {
+      row: {
+        ...row,
+        account: account?.id ?? (hasAccount ? row.account : ""),
+        destination: target?.id ?? (hasDestination ? row.destination : ""),
+        category: category?.id ?? row.category,
+        issues,
+      },
+      movement,
+    };
   });
 }
 
@@ -110,31 +197,129 @@ export async function saveImportBatch(client: SupabaseClient, batchId: string, r
   return data as { count: number; already_saved: boolean };
 }
 
+export type PlannedNewAccount = {
+  id: string;
+  name: string;
+  currency_code: string;
+  kind: string;
+  opening_balance: string;
+};
+
+export type PlannedNewCategory = {
+  id: string;
+  name: string;
+  kind: string;
+  icon: string | null;
+  icon_color: string | null;
+};
+
 // Build a proposal without writing. File names never establish ownership.
-export function planImport(rows: CsvPreviewRow[], accounts: ImportAccount[], categories: ImportCategory[]) {
-  const allAccounts = [...accounts];
-  const allCategories = [...categories];
-  const newAccounts: (ImportAccount & { kind: string })[] = [];
-  const newCategories: ImportCategory[] = [];
+export function planImport(
+  rows: CsvPreviewRow[],
+  accounts: ImportAccount[],
+  categories: ImportCategory[],
+  seededAccounts: SeededImportAccount[] = [],
+  seededCategories: SeededImportCategory[] = [],
+) {
+  const allAccounts: ImportAccount[] = [...accounts];
+  const allCategories: ImportCategory[] = [...categories];
+  const newAccounts: PlannedNewAccount[] = [];
+  const newCategories: PlannedNewCategory[] = [];
+  const seededAccountIds = new Set<string>();
+  const seededCategoryIds = new Set<string>();
   const uuid = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i;
+
+  for (const seeded of seededAccounts) {
+    const trimmed = seeded.name.trim();
+    if (!trimmed || trimmed.length > 120) continue;
+    const currencyAccounts = allAccounts.filter(a => a.currency_code === seeded.currency_code);
+    if (matchOwnAccount(trimmed, seeded.currency_code, currencyAccounts)) continue;
+    const account: PlannedNewAccount = {
+      id: crypto.randomUUID(),
+      name: trimmed,
+      currency_code: seeded.currency_code,
+      kind: seeded.kind,
+      opening_balance: seeded.opening_balance || "0.00",
+    };
+    newAccounts.push(account);
+    allAccounts.push(account);
+    seededAccountIds.add(account.id);
+  }
+
+  for (const seeded of seededCategories) {
+    const trimmed = seeded.name.trim();
+    if (!trimmed || trimmed.length > 120) continue;
+    if (allCategories.some(c => c.kind === seeded.kind && normalizeName(c.name) === normalizeName(trimmed))) continue;
+    const category: PlannedNewCategory = {
+      id: crypto.randomUUID(),
+      name: trimmed,
+      kind: seeded.kind,
+      icon: seeded.icon ?? null,
+      icon_color: seeded.icon_color ?? null,
+    };
+    newCategories.push(category);
+    allCategories.push(category);
+    seededCategoryIds.add(category.id);
+  }
+
   for (const row of rows) {
     if (row.issues.length) continue;
-    for (const name of [row.account, ...(row.kind === "transfer" ? [row.destination] : [])]) {
-      const matches = allAccounts.filter(a => a.currency_code === row.currency && a.name.trim().toLowerCase() === name.trim().toLowerCase());
-      if (!name.trim() || name.length > 120 || uuid.test(name) || allAccounts.some(a => a.id === name) || matches.length) continue;
-      const account = { id: crypto.randomUUID(), name: name.trim(), currency_code: row.currency, kind: "other" };
-      newAccounts.push(account); allAccounts.push(account);
+    if (row.currency !== "ARS" && row.currency !== "USD") continue;
+    for (const rawName of [row.account, ...(row.kind === "transfer" ? [row.destination] : [])]) {
+      const name = rawName.trim();
+      if (!name || name.length > 120 || uuid.test(name) || allAccounts.some(a => a.id === name)) continue;
+      const currencyAccounts = allAccounts.filter(a => a.currency_code === row.currency);
+      if (matchOwnAccount(name, row.currency, currencyAccounts)) continue;
+
+      // Multi-currency account (e.g. ARQ defined in USD, movement in ARS): create a currency-scoped variant.
+      const base = stripCurrencySuffix(name, row.currency);
+      const otherCurrency = allAccounts.find(
+        a => a.currency_code !== row.currency &&
+          normalizeName(stripCurrencySuffix(a.name, a.currency_code)) === normalizeName(base),
+      );
+      const variantName = otherCurrency && normalizeName(name) === normalizeName(base)
+        ? `${base} (${row.currency})`
+        : name;
+      const account: PlannedNewAccount = {
+        id: crypto.randomUUID(),
+        name: variantName,
+        currency_code: row.currency,
+        kind: otherCurrency?.kind && ["cash", "bank", "wallet", "other"].includes(otherCurrency.kind)
+          ? otherCurrency.kind
+          : "other",
+        opening_balance: "0.00",
+      };
+      newAccounts.push(account);
+      allAccounts.push(account);
     }
-    if (row.kind !== "transfer" && row.category.trim() && row.category.length <= 120 && !uuid.test(row.category)
-      && !allCategories.some(c => c.id === row.category || c.kind === row.kind && c.name.trim().toLowerCase() === row.category.trim().toLowerCase())) {
-      const category = { id: crypto.randomUUID(), name: row.category.trim(), kind: row.kind };
-      newCategories.push(category); allCategories.push(category);
+
+    if (
+      row.kind !== "transfer" &&
+      row.category.trim() &&
+      row.category.length <= 120 &&
+      !uuid.test(row.category) &&
+      !allCategories.some(c => c.id === row.category || (c.kind === row.kind && normalizeName(c.name) === normalizeName(row.category)))
+    ) {
+      const category: PlannedNewCategory = {
+        id: crypto.randomUUID(),
+        name: row.category.trim(),
+        kind: row.kind,
+        icon: null,
+        icon_color: null,
+      };
+      newCategories.push(category);
+      allCategories.push(category);
     }
   }
+
   const resolved = resolveImportRows(rows, allAccounts, allCategories);
   resolved.forEach(({ row }, index) => { row.issues = [...new Set([...rows[index].issues, ...row.issues])]; });
   const valid = resolved.filter(item => !item.row.issues.length);
-  const accountIds = new Set(valid.flatMap(item => [item.movement.account_id, item.movement.transfer_account_id]));
-  const categoryIds = new Set(valid.map(item => item.movement.category_id));
-  return { resolved, newAccounts: newAccounts.filter(a => accountIds.has(a.id)), newCategories: newCategories.filter(c => categoryIds.has(c.id)) };
+  const accountIds = new Set(valid.flatMap(item => [item.movement.account_id, item.movement.transfer_account_id]).filter(Boolean));
+  const categoryIds = new Set(valid.map(item => item.movement.category_id).filter(Boolean));
+  return {
+    resolved,
+    newAccounts: newAccounts.filter(a => seededAccountIds.has(a.id) || accountIds.has(a.id)),
+    newCategories: newCategories.filter(c => seededCategoryIds.has(c.id) || categoryIds.has(c.id)),
+  };
 }
