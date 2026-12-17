@@ -29,7 +29,7 @@ export async function ExchangeSettings({ user }: { user: string }) {
       <h2 id="exchange-title" className="text-lg">Tipo de cambio</h2>
       {selection ? <>
         <p className="mt-2 text-sm text-[var(--muted)]">Valor de venta para gastos fijos y pagos en otra moneda.</p>
-        <ExchangeForm key={selection} action={saveExchange} selection={selection}
+        <ExchangeForm action={saveExchange} selection={selection}
           options={Object.entries(dollarTypes) as [DollarType, string][]} />
         <p className="mt-4 text-sm text-[var(--muted)]">
           {quote ? <>

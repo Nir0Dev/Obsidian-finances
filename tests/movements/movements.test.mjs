@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { groupMovementFeedByDay, mergeMovementFeed } from "../../src/features/movements/transactions/transactions.ts";
+import { fixedPaymentReference, groupMovementFeedByDay, mergeMovementFeed } from "../../src/features/movements/transactions/transactions.ts";
 
 function transaction(id, occurred_at, created_at = occurred_at) {
   return {
@@ -67,6 +67,30 @@ test("desempata por creación e identificador y limita el historial a 100", () =
   assert.equal(result.length, 100);
   assert.equal(result[0].type, "transfer");
   assert.equal(result[0].data.id, "x-recent");
+});
+
+test("muestra la referencia original de un pago de gasto fijo convertido", () => {
+  assert.equal(
+    fixedPaymentReference({ original_amount: 10, original_currency: "USD", rate: 1645, dollar_type: "oficial" }, "ARS"),
+    "Referencia original: USD 10,00 · Dólar Oficial (ARS 1.645 por USD)",
+  );
+  assert.equal(
+    fixedPaymentReference({ original_amount: "1250.5", original_currency: "USD", rate: "1500.25", dollar_type: "blue" }, "ARS"),
+    "Referencia original: USD 1.250,50 · Dólar Blue (ARS 1.500,25 por USD)",
+  );
+  assert.equal(
+    fixedPaymentReference({ original_amount: 10, original_currency: "USD" }, "ARS"),
+    "Referencia original: USD 10,00",
+  );
+});
+
+test("omite la referencia original cuando no hay conversión o faltan datos", () => {
+  assert.equal(fixedPaymentReference({ original_amount: 8000, original_currency: "ARS", rate: null, dollar_type: null }, "ARS"), null);
+  assert.equal(fixedPaymentReference(null, "ARS"), null);
+  assert.equal(fixedPaymentReference(undefined, "ARS"), null);
+  assert.equal(fixedPaymentReference({ original_currency: "USD", rate: 1645 }, "ARS"), null);
+  assert.equal(fixedPaymentReference({ original_amount: 0, original_currency: "USD", rate: 1645 }, "ARS"), null);
+  assert.equal(fixedPaymentReference({ original_amount: "no-numero", original_currency: "USD", rate: 1645 }, "ARS"), null);
 });
 
 test("conserva el estado vacío sin inventar movimientos", () => {

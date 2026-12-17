@@ -10,7 +10,7 @@ export function ExchangeForm({ action, selection, options }: {
   const [message, submit, pending] = useActionState(action, "");
   return <form action={submit} className="mt-4 flex flex-wrap items-end gap-3">
     <label className="text-sm">Cotización de referencia
-      <select name="dollar_type" defaultValue={selection}
+      <select key={selection} name="dollar_type" defaultValue={selection}
         className="mt-1 block min-h-12 rounded-md border border-[var(--line)] bg-[var(--canvas)] px-3">
         {options.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select>

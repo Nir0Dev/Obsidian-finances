@@ -5,7 +5,7 @@ import type { Account } from "@/features/accounts/accounts";
 import type { Category } from "@/features/categories/categories";
 import { decimalToCents, formatMoney } from "@/lib/money";
 import { closeDialogOnBackdropClick } from "@/lib/dialog";
-import type { MovementFeedItem } from "@/features/movements/transactions/transactions";
+import { fixedPaymentReference, type MovementFeedItem } from "@/features/movements/transactions/transactions";
 import { DeleteTransaction, TransactionForm } from "./transaction-form";
 import { AssignTransfer } from "./assign-transfer";
 import { PaymentLogo } from "@/features/accounts/payment-logo";
@@ -45,6 +45,9 @@ export function MovementCard({
     item.data.currency_code,
   );
   const modalTitleId = `movement-modal-${item.data.id}`;
+  const reference = transaction
+    ? fixedPaymentReference(transaction.fixed_payment_details, transaction.currency_code)
+    : null;
 
   function openPanel(next: Exclude<Panel, null>) {
     menu.current?.removeAttribute("open");
@@ -70,6 +73,11 @@ export function MovementCard({
           {item.data.note && (
             <p className="mt-1 [overflow-wrap:anywhere] text-xs text-[var(--subtle)]">
               {item.data.note}
+            </p>
+          )}
+          {reference && (
+            <p className="mt-1 [overflow-wrap:anywhere] text-xs text-[var(--subtle)]">
+              {reference}
             </p>
           )}
         </div>
@@ -177,11 +185,14 @@ export function MovementCard({
         )}
 
         {transaction && panel === "edit" && (
-          <TransactionForm
-            transaction={transaction}
-            accounts={accounts}
-            categories={categories}
-          />
+          <>
+            {reference && <p className="mb-4 text-sm text-[var(--muted)] [overflow-wrap:anywhere]">{reference}</p>}
+            <TransactionForm
+              transaction={transaction}
+              accounts={accounts}
+              categories={categories}
+            />
+          </>
         )}
 
         {transaction && panel === "delete" && (

@@ -1,10 +1,18 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseAccountId } from "../../accounts/accounts.ts";
-import { parsePositiveAmount, type BalanceMovement } from "../../../lib/money.ts";
+import { decimalToCents, formatMoney, parsePositiveAmount, type BalanceMovement } from "../../../lib/money.ts";
+import { dollarTypes } from "../../exchange/exchange.ts";
 import type { Transfer } from "../transfers/transfers.ts";
 
 export type TransactionKind = "income" | "expense";
-export type Transaction = { id: string; kind: TransactionKind; amount: string; currency_code: string; account_id: string | null; category_id: string; note: string | null; occurred_at: string; created_at: string };
+export type FixedPaymentDetails = {
+  original_amount?: string | number | null;
+  original_currency?: string | null;
+  rate?: string | number | null;
+  dollar_type?: string | null;
+  quote_at?: string | null;
+};
+export type Transaction = { id: string; kind: TransactionKind; amount: string; currency_code: string; account_id: string | null; category_id: string; note: string | null; occurred_at: string; created_at: string; fixed_payment_details?: FixedPaymentDetails | null };
 export type TransactionInput = { kind: TransactionKind; amount: string; account_id: string; category_id: string; note: string | null; occurred_at: string };
 export type TransactionState = { status: "idle" | "success" | "error"; message: string };
 
@@ -89,7 +97,7 @@ export async function deleteOwnTransaction(client: SupabaseClient, userId: strin
 }
 
 export async function listOwnTransactions(client: SupabaseClient, userId: string, period?: { from: string; to: string }, unassigned = false): Promise<Transaction[]> {
-  let query = client.from("transactions").select("id,kind,amount::text,currency_code,account_id,category_id,note,occurred_at,created_at").eq("user_id", userId).in("kind", ["income", "expense"]);
+  let query = client.from("transactions").select("id,kind,amount::text,currency_code,account_id,category_id,note,occurred_at,created_at,fixed_payment_details").eq("user_id", userId).in("kind", ["income", "expense"]);
   if (unassigned) query = query.or("account_id.is.null,and(kind.eq.transfer,transfer_account_id.is.null)");
   if (period) query = query.gte("occurred_at", period.from).lt("occurred_at", period.to);
   const { data, error } = await query.order("occurred_at", { ascending: false }).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(100);
@@ -107,6 +115,27 @@ export async function listBalanceMovements(client: SupabaseClient, userId: strin
     if (!data || data.length < 500) break;
   }
   return rows;
+}
+
+export function fixedPaymentReference(
+  details: FixedPaymentDetails | null | undefined,
+  movementCurrency: string,
+): string | null {
+  if (!details || !details.original_currency || details.original_currency === movementCurrency) return null;
+  const rawAmount = details.original_amount;
+  if (rawAmount === null || rawAmount === undefined) return null;
+  const amount = typeof rawAmount === "number" ? rawAmount.toFixed(2) : String(rawAmount).trim();
+  let cents: bigint;
+  try { cents = decimalToCents(amount); } catch { return null; }
+  if (cents <= 0n) return null;
+  const reference = `Referencia original: ${formatMoney(cents, details.original_currency)}`;
+  const rate = details.rate === null || details.rate === undefined ? Number.NaN : Number(details.rate);
+  if (!Number.isFinite(rate) || rate <= 0) return reference;
+  const dollarType = typeof details.dollar_type === "string" && Object.hasOwn(dollarTypes, details.dollar_type)
+    ? dollarTypes[details.dollar_type as keyof typeof dollarTypes]
+    : null;
+  const rateLabel = `ARS ${rate.toLocaleString("es-AR", { maximumFractionDigits: 4 })} por USD`;
+  return `${reference} · ${dollarType ? `Dólar ${dollarType} ` : ""}(${rateLabel})`;
 }
 
 export function transactionErrorMessage(error: unknown): string {
