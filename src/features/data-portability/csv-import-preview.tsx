@@ -5,8 +5,6 @@ import { useRouter } from "next/navigation";
 import { DialogSuccess } from "@/components/dialog-success";
 
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
-import { useUser } from "@clerk/nextjs";
-import { inferCounterpartyAccount, suggestsOwnTransfer } from "@/features/data-portability/import-owner";
 import { buildObsidianTemplateCsv, obsidianTemplateFilename } from "@/features/data-portability/template-csv-builder";
 import { closeDialogOnBackdropClick } from "@/lib/dialog";
 import type { CsvPreviewRow, CsvPreviewState } from "@/features/data-portability/finance-csv-import";
@@ -55,12 +53,10 @@ function downloadTemplateCsv(
 function Review({
   preview,
   initialRows,
-  initialOwner,
   initialNewAccounts,
 }: {
   preview: CsvPreviewState;
   initialRows: CsvPreviewRow[];
-  initialOwner: string;
   initialNewAccounts: ProposedAccount[];
 }) {
   const [rows, setRows] = useState(() =>
@@ -74,21 +70,18 @@ function Review({
       router.refresh();
     }
   }, [result.status, router]);
+
   function edit(index: number, field: keyof CsvPreviewRow, value: string) {
     setRows(current =>
       current.map((row, position) => {
         if (position !== index) return row;
         const next = { ...row, [field]: value, issues: [] };
-        const hasRequired =
-          Boolean(next.date && next.kind && next.currency && next.amount) &&
-          (next.kind === "transfer" ? true : Boolean(next.category));
+        const hasRequired = Boolean(next.date && next.kind && next.currency && next.amount && next.category);
         return { ...next, selected: next.selected || (!next.duplicate && hasRequired) };
       }),
     );
   }
-  const { user } = useUser();
-  const [ownerOverride, setOwner] = useState<string | null>(initialOwner || null);
-  const owner = ownerOverride ?? user?.fullName ?? "";
+
   const [newAccounts] = useState<ProposedAccount[]>(initialNewAccounts);
   const [accounts, setAccounts] = useState(() => {
     const base = preview.accounts ?? [];
@@ -110,13 +103,13 @@ function Review({
         return {
           ...row,
           account: matches(row.account) ? account.id : row.account,
-          destination: matches(row.destination) ? account.id : row.destination,
         };
       }));
       return "Cuenta disponible para asignar a los movimientos.";
     } catch { return "Revisá Patrimonio antes de volver a crear la cuenta."; }
   }, "");
-  const names = [...new Set(rows.flatMap(row => [row.account, row.destination]).filter(name => name && !accounts.some(a => a.id === name)))];
+
+  const names = [...new Set(rows.map(row => row.account).filter(name => name && !accounts.some(a => a.id === name)))];
   const selected = rows.filter(row => row.selected);
   if (result.status === "success") return <><DialogSuccess state={result} /><p role="status" className="mt-6 text-[var(--positive)]">{result.message}</p></>;
 
@@ -132,51 +125,28 @@ function Review({
         <p role="status">{accountMessage}</p>
       </form>
     </details>
-    <label className="mt-3 block text-sm">Nombre completo del titular en los extractos<input className={control} value={owner} onChange={e => setOwner(e.target.value)} /></label>
     <form action={confirm} className="mt-6 space-y-5">
-      <p className="text-sm text-[var(--muted)]">{rows.length} filas; {preview.skippedAccountRows} filas de cuenta omitidas. Podés dejar una cuenta vacía para completarla luego desde Alertas.</p>
+      <p className="text-sm text-[var(--muted)]">{rows.length} filas con error para revisar. Podés dejar una cuenta vacía para completarla luego desde Alertas.</p>
       <fieldset disabled={pending} className="max-h-[48vh] space-y-4 overflow-y-auto pr-1 disabled:opacity-60">
         <legend className="sr-only">Movimientos a revisar</legend>
         {rows.map((row, index) => (
           <fieldset key={index} className="rounded-lg border border-[var(--line)] p-3 sm:p-4">
             <legend className="px-1 text-sm">{row.sheet && `${row.sheet} · `}Fila {row.line}</legend>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={row.selected} onChange={event => setRows(current => current.map((item, position) => position === index ? { ...item, selected: event.target.checked } : item))} /> Incluir este movimiento</label>
-            {row.kind !== "transfer" && suggestsOwnTransfer(row.description, owner, accounts, row.account) && (
-              <button
-                type="button"
-                className="button-secondary mt-2"
-                onClick={() => setRows(current => current.map((item, pos) => {
-                  if (pos !== index) return item;
-                  const counterparty = inferCounterpartyAccount(item.description, item.account, item.currency, accounts) ?? "";
-                  return {
-                    ...item,
-                    kind: "transfer",
-                    account: item.kind === "income" ? counterparty : item.account,
-                    destination: item.kind === "income" ? item.account : counterparty,
-                    category: "",
-                    selected: true,
-                    issues: [],
-                  };
-                }))}
-              >
-                Coincide el titular · convertir en transferencia propia
-              </button>
-            )}
-            {row.duplicate && <p className="mt-2 text-sm text-[var(--negative)]">Posible duplicado. Está excluido inicialmente; si lo incluís, confirmá expresamente que querés duplicarlo.</p>}
+            {row.duplicate && <p className="mt-2 text-sm text-[var(--negative)]">Posible duplicado.</p>}
             {row.issues.length > 0 && <p className="mt-2 text-sm text-[var(--negative)]">{row.issues.join(" ")}</p>}
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
               <label className="text-sm">Fecha<input type="date" className={control} value={row.date} onChange={event => edit(index, "date", event.target.value)} /></label>
-              <label className="text-sm">Tipo<select className={control} value={row.kind} onChange={event => { edit(index, "kind", event.target.value); edit(index, "category", ""); edit(index, "destination", ""); }}><option value="">Elegir tipo</option><option value="income">Ingreso</option><option value="expense">Gasto</option><option value="transfer">Transferencia</option></select></label>
+              <label className="text-sm">Tipo<select className={control} value={row.kind} onChange={event => { edit(index, "kind", event.target.value); edit(index, "category", ""); }}><option value="">Elegir tipo</option><option value="income">Ingreso</option><option value="expense">Gasto</option></select></label>
               <label className="text-sm">Moneda<select className={control} value={row.currency} onChange={event => edit(index, "currency", event.target.value)}><option value="">Elegir moneda</option><option value="ARS">ARS</option><option value="USD">USD</option></select></label>
               <label className="text-sm">Importe<input inputMode="decimal" className={control} value={row.amount} onChange={event => edit(index, "amount", event.target.value)} placeholder="1500,00" /></label>
-              <label className="text-sm">Cuenta de origen<select className={control} value={row.account} onChange={event => edit(index, "account", event.target.value)}><option value="">Sin cuenta (pendiente en Alertas)</option>{!accounts.some(account => account.id === row.account) && row.account && <option value={row.account}>Sin resolver: {row.account}</option>}{accounts.filter(account => account.currency === row.currency).map(account => <option key={account.id} value={account.id}>{account.name} · {account.currency}</option>)}</select></label>
-              {row.kind === "transfer" ? <label className="text-sm">Cuenta destino<select className={control} value={row.destination} onChange={event => edit(index, "destination", event.target.value)}><option value="">Sin cuenta (pendiente en Alertas)</option>{!accounts.some(account => account.id === row.destination) && row.destination && <option value={row.destination}>Sin resolver: {row.destination}</option>}{accounts.filter(account => account.currency === row.currency && account.id !== row.account).map(account => <option key={account.id} value={account.id}>{account.name} · {account.currency}</option>)}</select></label> : <label className="text-sm">Categoría<select className={control} value={row.category} onChange={event => edit(index, "category", event.target.value)}><option value="">Elegir categoría compatible</option>{preview.categories?.filter(category => category.kind === row.kind).map(category => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>}
+              <label className="text-sm">Cuenta<select className={control} value={row.account} onChange={event => edit(index, "account", event.target.value)}><option value="">Sin cuenta (pendiente en Alertas)</option>{!accounts.some(account => account.id === row.account) && row.account && <option value={row.account}>Sin resolver: {row.account}</option>}{accounts.filter(account => account.currency === row.currency).map(account => <option key={account.id} value={account.id}>{account.name} · {account.currency}</option>)}</select></label>
+              <label className="text-sm">Categoría<select className={control} value={row.category} onChange={event => edit(index, "category", event.target.value)}><option value="">Elegir categoría compatible</option>{preview.categories?.filter(category => category.kind === row.kind).map(category => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
               <label className="text-sm sm:col-span-2">Descripción<input className={control} maxLength={240} value={row.description} onChange={event => edit(index, "description", event.target.value)} /></label>
             </div>
           </fieldset>
         ))}
       </fieldset>
-      <button type="button" disabled={pending || rows.length >= 1000} className="button-secondary" onClick={() => setRows(current => [...current, { line: current.length + 1, date: "", kind: "", account: "", destination: "", category: "", currency: "", amount: "", description: "", issues: [], selected: true }])}>Agregar fila para revisar</button>
       <input type="hidden" name="batch_id" value={preview.batchId} />
       <input type="hidden" name="new_accounts" value={JSON.stringify(newAccounts)} />
       <input type="hidden" name="new_categories" value={JSON.stringify(preview.newCategories ?? [])} />
@@ -219,16 +189,13 @@ function ConfirmImport({ preview, close }: { preview: CsvPreviewState; close: ()
   const invalidRows = preview.rows.filter(row => row.issues.length > 0);
   const duplicateRows = validRows.filter(row => row.duplicate);
   const toImport = skipDuplicates ? validRows.filter(row => !row.duplicate) : validRows;
-  const pendingAlertsCount = toImport.filter(
-    row => !row.account.trim() || (row.kind === "transfer" && !row.destination.trim()),
-  ).length;
+  const pendingAlertsCount = toImport.filter(row => !row.account.trim()).length;
 
   if (manual) {
     return (
       <Review
         preview={preview}
         initialRows={invalidRows}
-        initialOwner={preview.detectedOwner ?? ""}
         initialNewAccounts={newAccounts}
       />
     );
@@ -244,14 +211,7 @@ function ConfirmImport({ preview, close }: { preview: CsvPreviewState; close: ()
             <Link href="/dashboard/alerts" className="text-[var(--action)] underline" onClick={close}>Alertas</Link>.
           </p>
         )}
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className="button-primary" onClick={close}>Cerrar</button>
-          {invalidRows.length > 0 && (
-            <button type="button" className="button-secondary" onClick={() => setManual(true)}>
-              Resolver {invalidRows.length} {invalidRows.length === 1 ? "fila con error" : "filas con error"}
-            </button>
-          )}
-        </div>
+        <button type="button" className="button-primary" onClick={close}>Cerrar</button>
       </section>
     );
   }
@@ -276,13 +236,6 @@ function ConfirmImport({ preview, close }: { preview: CsvPreviewState; close: ()
 
       <dl className="divide-y divide-[var(--line)] rounded-lg border border-[var(--line)] p-3 text-sm">
         <div className="flex justify-between gap-3 py-2"><dt>Movimientos para importar</dt><dd>{toImport.length}</dd></div>
-        <div className="flex justify-between gap-3 py-2">
-          <dt>Transferencias propias traducidas</dt>
-          <dd>
-            {preview.translatedTransfers ?? 0}
-            {(preview.mergedPairs ?? 0) > 0 ? ` (${preview.mergedPairs} patas espejo fusionadas)` : ""}
-          </dd>
-        </div>
         <div className="flex justify-between gap-3 py-2"><dt>Cuentas nuevas</dt><dd>{newAccounts.length}</dd></div>
         <div className="flex justify-between gap-3 py-2"><dt>Categorías nuevas</dt><dd>{preview.newCategories?.length ?? 0}</dd></div>
         {duplicateRows.length > 0 && (
@@ -385,8 +338,8 @@ function ImportPicker({ reset }: { reset: () => void }) {
   const input = useRef<HTMLInputElement>(null);
   const [state, action, pending] = useActionState(previewCsvAction, initialState);
   return <>
-    <button type="button" className="button-secondary" onClick={() => input.current?.click()}>Importar CSV / Excel</button>
-    <input hidden ref={input} type="file" accept=".csv,.xlsx,.xls" onChange={event => {
+    <button type="button" className="button-secondary" onClick={() => input.current?.click()}>Importar PDF / CSV / Excel</button>
+    <input hidden ref={input} type="file" accept=".pdf,.csv,.xlsx,.xls" onChange={event => {
       const file = event.currentTarget.files?.[0];
       if (!file) return;
       const form = new FormData();

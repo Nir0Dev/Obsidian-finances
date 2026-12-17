@@ -9,7 +9,8 @@ export async function UnassignedMovementsAlert() {
   try {
     const { count, error } = await createServerSupabaseClient().from("transactions")
       .select("id", { count: "exact", head: true }).eq("user_id", userId)
-      .or("account_id.is.null,and(kind.eq.transfer,transfer_account_id.is.null)");
+      .in("kind", ["income", "expense"])
+      .is("account_id", null);
     failed = !!error;
     pending = count ?? 0;
   } catch {

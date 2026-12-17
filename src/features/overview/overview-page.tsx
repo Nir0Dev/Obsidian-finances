@@ -33,11 +33,6 @@ import {
   listOwnTransactions,
   transactionErrorMessage,
 } from "@/features/movements/transactions/transactions";
-import {
-  listOwnTransfers,
-  TransferDataError,
-  transferErrorMessage,
-} from "@/features/movements/transfers/transfers";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { dashboardMonth, dashboardMonths } from "@/features/overview/dashboard-month";
 import { DashboardMonthSelect } from "./dashboard-month-select";
@@ -55,7 +50,7 @@ type RecentEntry = {
   title: string;
   detail: string;
   amount: string;
-  kind: "income" | "expense" | "transfer";
+  kind: "income" | "expense";
 };
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
@@ -117,10 +112,9 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
     ]);
     months = dashboardMonths(balanceMovements, [currentMonth.value, month.value]);
 
-    const [monthlyMovements, transactions, transfers] = await Promise.all([
+    const [monthlyMovements, transactions] = await Promise.all([
       listOwnMonthlyMovements(client, userId, month.from, month.to),
       listOwnTransactions(client, userId, month),
-      listOwnTransfers(client, userId, month),
     ]);
 
     hasAccounts = accounts.length > 0 || balanceMovements.length > 0;
@@ -162,40 +156,23 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
       categories.map((category) => [category.id, category.name]),
     );
 
-    recent = [
-      ...transactions.map((transaction) => ({
-        id: transaction.id,
-        occurredAt: transaction.occurred_at,
-        createdAt: transaction.created_at,
-        currency: transaction.currency_code,
-        title:
-          categoryNames.get(transaction.category_id) ??
-          (transaction.kind === "income" ? "Ingreso" : "Gasto"),
-        detail: `${accountNames.get(transaction.account_id ?? "") ?? "Sin método"}${transaction.note ? ` · ${transaction.note}` : ""
-          }`,
-        amount: `${transaction.kind === "income" ? "+" : "−"
-          }${formatMoney(
-            decimalToCents(transaction.amount),
-            transaction.currency_code,
-          )}`,
-        kind: transaction.kind,
-      })),
-      ...transfers.map((transfer) => ({
-        id: transfer.id,
-        occurredAt: transfer.occurred_at,
-        createdAt: transfer.created_at,
-        currency: transfer.currency_code,
-        title: "Transferencia",
-        detail: `${accountNames.get(transfer.account_id ?? "") ?? "Sin método"
-          } → ${accountNames.get(transfer.transfer_account_id ?? "") ?? "Sin método"
-          }${transfer.note ? ` · ${transfer.note}` : ""}`,
-        amount: formatMoney(
-          decimalToCents(transfer.amount),
-          transfer.currency_code,
-        ),
-        kind: "transfer" as const,
-      })),
-    ]
+    recent = transactions.map((transaction) => ({
+      id: transaction.id,
+      occurredAt: transaction.occurred_at,
+      createdAt: transaction.created_at,
+      currency: transaction.currency_code,
+      title:
+        categoryNames.get(transaction.category_id) ??
+        (transaction.kind === "income" ? "Ingreso" : "Gasto"),
+      detail: `${accountNames.get(transaction.account_id ?? "") ?? "Sin método"}${transaction.note ? ` · ${transaction.note}` : ""
+        }`,
+      amount: `${transaction.kind === "income" ? "+" : "−"
+        }${formatMoney(
+          decimalToCents(transaction.amount),
+          transaction.currency_code,
+        )}`,
+      kind: transaction.kind,
+    }))
       .filter(entry => entry.currency === currency)
       .sort(
         (a, b) =>
@@ -209,9 +186,7 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
         ? accountErrorMessage(error)
         : error instanceof CategoryDataError
           ? categoryErrorMessage(error)
-          : error instanceof TransferDataError
-            ? transferErrorMessage(error)
-            : transactionErrorMessage(error);
+          : transactionErrorMessage(error);
   }
 
   summaries = [summaries.find(summary => summary.currency === currency) ?? { currency, balance: 0n, income: 0n, expense: 0n }];

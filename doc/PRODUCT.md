@@ -21,12 +21,12 @@ El recorrido habitual empieza con una cuenta y su saldo inicial. Al registrar mo
 | Sección | Tareas principales |
 | --- | --- |
 | Inicio | Elegir mes y moneda, consultar saldo actual, evolución diaria del resultado, totales, ingresos y egresos por categoría, movimientos recientes y cuentas. |
-| Patrimonio | Administrar cuentas, consultar el saldo neto y la distribución de saldos positivos por moneda. Ver el importe reservado y el disponible de cada cuenta vinculada. |
-| Movimientos | Registrar y corregir ingresos, gastos y transferencias. Reasignar movimientos que quedaron sin método de pago. |
+| Patrimonio | Administrar cuentas, mover saldos entre cuentas propias (generando egreso en origen e ingreso en destino), consultar el saldo neto y la distribución de saldos positivos por moneda. Ver el importe reservado y el disponible de cada cuenta vinculada. |
+| Movimientos | Registrar y corregir ingresos y gastos. Reasignar movimientos que quedaron sin método de pago. |
 | Gastos fijos | Programar pagos semanales, mensuales o anuales. Revisar el total previsto, la distribución por categoría, los vencimientos y los períodos pendientes. Registrar cada pago como gasto. |
 | Objetivos | Crear metas con moneda, monto, ahorro inicial, icono, color y fecha opcional. Sumar aportes, consultar el progreso y ordenar por fecha, avance o nombre. |
 | Alertas | Identificar gastos fijos pendientes que vencen hoy o ya vencieron, movimientos sin cuenta y cuentas con saldo negativo. |
-| Ajustes | Administrar categorías y métodos de pago, elegir la cotización del dólar, importar CSV o Excel con vista previa y exportar extractos CSV. |
+| Ajustes | Administrar categorías y métodos de pago, elegir la cotización del dólar, importar extractos PDF, CSV o Excel (convertidos al formato de plantilla de Obsidian) y exportar extractos CSV. |
 
 ### Inicio y planificación
 
@@ -55,7 +55,7 @@ El resumen muestra lo ahorrado, lo que falta y el progreso por moneda, junto con
 ## Capabilities and Constraints
 
 - ARS y USD se presentan por separado salvo conversión explícita. Los cálculos usan centavos y los importes se muestran con formato argentino. Los días y períodos siguen la hora de Buenos Aires.
-- El saldo actual parte del saldo inicial y aplica todos los movimientos de la cuenta. El resultado mensual suma ingresos y resta egresos del período. Las transferencias entre cuentas propias, distintas y de igual moneda modifican ambos saldos y quedan fuera del resultado.
+- El saldo actual parte del saldo inicial y aplica todos los movimientos de la cuenta. El resultado mensual suma ingresos y resta egresos del período. Los traspasos de saldo se registran desde Patrimonio y generan de forma atómica un egreso en la cuenta de origen y un ingreso en la cuenta de destino (conservando el patrimonio neto en traspasos de igual moneda y admitiendo conversión explícita entre ARS y USD).
 - Al eliminar una cuenta se conserva el historial de movimientos. Las referencias pendientes pueden reasignarse desde Movimientos.
 - La portada y el acceso son públicos. Clerk autentica las rutas privadas y las operaciones financieras. Supabase aplica políticas de acceso por fila según el usuario autenticado.
 - El alcance actual cubre finanzas personales. Los presupuestos, la gestión de tarjetas de crédito y el seguimiento de inversiones quedan fuera de esta versión.

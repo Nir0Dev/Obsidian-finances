@@ -15,6 +15,7 @@ import { AccountCard } from "./account-card";
 import Link from "next/link";
 import { RetryLoad } from "@/components/retry-load";
 import { NewMovementActions } from "../movements/transactions/new-movement-actions";
+import { TransferAction } from "../movements/transfers/transfer-action";
 import { categoryErrorMessage, CategoryDataError, listOwnCategories, type Category } from "@/features/categories/categories";
 import { listAccountMethods, type AccountMethod } from "@/features/settings/account-methods";
 import { listAccountTemplates, type AccountTemplate } from "@/features/settings/account-templates";
@@ -194,7 +195,9 @@ async function AccountsContent({ searchParams }: { searchParams: SearchParams })
             {!loadError && accounts.length > 0 && (
               <div className="flex flex-wrap items-center gap-3">
                 <NewAccountAction templates={templates} methods={methods} />
-                <Link href="/dashboard/transactions?tipo=traspaso" className="inline-flex min-h-11 items-center text-sm text-[var(--action)] underline hover:text-[var(--action-hover)]">Ver transferencias</Link>
+                {accounts.length >= 2 && (
+                  <TransferAction accounts={accounts} initialRequestId={crypto.randomUUID()} quote={quote} />
+                )}
               </div>
             )}
           </div>
@@ -233,6 +236,7 @@ async function AccountsContent({ searchParams }: { searchParams: SearchParams })
                   initialRequestId={crypto.randomUUID()}
                   templates={templates}
                   methods={methods}
+                  quote={quote}
                 />
               ))}
             </div>

@@ -13,9 +13,15 @@ export async function createTransferAction(_previous: TransferState, form: FormD
     const result = await createOwnTransfer(createServerSupabaseClient(), userId, parsed.value);
     revalidatePath("/dashboard/accounts");
     revalidatePath("/dashboard/transactions");
+    revalidatePath("/dashboard/alerts");
     revalidatePath("/dashboard");
     revalidatePath("/dashboard", "layout");
-    return { status: "success", message: result === "already_saved" ? "Transferencia ya registrada. No se duplicó." : "Transferencia registrada." };
+    return {
+      status: "success",
+      message: result === "already_saved"
+        ? "Movimiento de saldo ya registrado. No se duplicó."
+        : "Saldo movido: se registró el egreso en origen y el ingreso en destino.",
+    };
   } catch (error) {
     return { status: "error", message: transferErrorMessage(error) };
   }

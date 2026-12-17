@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import type { Account } from "@/features/accounts/accounts";
 import type { AccountMethod } from "@/features/settings/account-methods";
 import type { AccountTemplate } from "@/features/settings/account-templates";
+import type { Quote } from "@/features/exchange/exchange-server";
 import { closeDialogOnBackdropClick } from "@/lib/dialog";
 import { TransferForm } from "../movements/transfers/transfer-form";
 import { AccountForm } from "./account-form";
@@ -26,6 +27,7 @@ export function AccountCard({
   initialRequestId,
   templates,
   methods,
+  quote,
 }: {
   account: Account;
   accounts: Account[];
@@ -39,6 +41,7 @@ export function AccountCard({
   initialRequestId: string;
   templates: AccountTemplate[];
   methods: AccountMethod[];
+  quote?: Quote | null;
 }) {
   const [panel, setPanel] = useState<Panel>(null);
   const [requestId, setRequestId] = useState(initialRequestId);
@@ -58,7 +61,7 @@ export function AccountCard({
   }
 
   const title =
-    panel === "transfer" ? "Transferir entre cuentas" :
+    panel === "transfer" ? "Mover saldo entre cuentas" :
     panel === "edit" ? "Editar cuenta" :
     panel === "clear" ? "Vaciar movimientos" :
     "Eliminar cuenta";
@@ -101,7 +104,7 @@ export function AccountCard({
                 Editar
               </button>
               <button type="button" onClick={() => openPanel("transfer")} className="block w-full rounded px-3 py-2 text-left text-sm text-white hover:bg-white/[0.05]">
-                Transferir entre cuentas
+                Mover saldo entre cuentas
               </button>
               <button type="button" onClick={() => openPanel("clear")} className="block w-full rounded px-3 py-2 text-left text-sm text-white hover:bg-white/[0.05]">
                 Vaciar movimientos
@@ -150,6 +153,7 @@ export function AccountCard({
             accounts={accounts}
             initialRequestId={requestId}
             fixedSourceId={account.id}
+            quote={quote}
           />
         )}
 

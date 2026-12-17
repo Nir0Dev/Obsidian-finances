@@ -56,15 +56,9 @@ export function buildObsidianTemplateCsv(
   }
 
   for (const row of rows) {
+    if (row.kind !== "income" && row.kind !== "expense") continue;
     const sourceName = (accountNamesById?.get(row.account) ?? row.account).trim();
-    const destinationName =
-      row.kind === "transfer"
-        ? (accountNamesById?.get(row.destination) ?? row.destination).trim()
-        : "";
-    const categoryName =
-      row.kind === "transfer"
-        ? ""
-        : (categoryNamesById?.get(row.category) ?? row.category).trim();
+    const categoryName = (categoryNamesById?.get(row.category) ?? row.category).trim();
     const amount = parsePositiveAmount(row.amount) ?? row.amount.trim();
 
     csvRows.push([
@@ -75,7 +69,7 @@ export function buildObsidianTemplateCsv(
       sourceName,
       "",
       "",
-      destinationName,
+      "",
       "",
       categoryName,
       row.currency.trim(),

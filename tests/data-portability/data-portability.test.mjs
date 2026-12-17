@@ -5,7 +5,9 @@ import { createFinanceCsv, FINANCE_CSV_COLUMNS } from "../../src/features/data-p
 import { previewFinanceCsv } from "../../src/features/data-portability/finance-csv-import.ts";
 import { readFinanceFile } from "../../src/features/data-portability/finance-file.ts";
 import { resolveImportRows, movementKey, saveImportBatch, markImportDuplicates, planImport } from "../../src/features/data-portability/finance-import.ts";
+import { classifyBankConcept } from "../../src/features/data-portability/bank-concept-classifier.ts";
 import { convertFinanceFileToTemplateCsv } from "../../src/features/data-portability/template-converter.ts";
+import { decimalToCents } from "../../src/lib/money.ts";
 
 const account = { id: "11111111-1111-4111-8111-111111111111", name: "Banco prueba", currency_code: "ARS" };
 const target = { id: "22222222-2222-4222-8222-222222222222", name: "Efectivo", currency_code: "ARS" };
@@ -87,10 +89,11 @@ test("Excel rechaza dinero numérico, fórmulas y columnas desconocidas", async 
   await assert.rejects(readFinanceFile("a.xlsx",workbook([[...FINANCE_CSV_COLUMNS],formula])),/fórmulas/);
 });
 
-test("rechaza PDF, extensiones no admitidas y archivos demasiado grandes", async () => {
-  for (const name of ["archivo.PDF", "archivo.txt"]) {
-    await assert.rejects(readFinanceFile(name, encode(csv)), /CSV, XLSX o XLS/);
+test("rechaza extensiones no admitidas, PDF inválido y archivos demasiado grandes", async () => {
+  for (const name of ["archivo.docx", "archivo.txt"]) {
+    await assert.rejects(readFinanceFile(name, encode(csv)), /PDF, CSV, XLSX o XLS/);
   }
+  await assert.rejects(readFinanceFile("falso.pdf", encode("no es pdf")), /PDF inválido/);
   await assert.rejects(readFinanceFile("a.csv",new Uint8Array(2000001)),/2 MB/);
 });
 
@@ -185,57 +188,115 @@ test("XLSX de Sandía lee hojas Cuentas y Categorías, montos numéricos seguros
   );
 });
 
-test("conversor universal transforma CSV, XLSX y XLS a plantilla Obsidian con round-trip limpio", async () => {
+test("conversor universal transforma CSV, XLSX, XLS y PDF bancario BBVA a plantilla Obsidian sin transfer", async () => {
+  // 1) Clasificación automática de conceptos bancarios
+  assert.equal(classifyBankConcept("PAGO DE HABERES", "income", ""), "Sueldo");
+  assert.equal(classifyBankConcept("ADELANTO PARA TRANSF", "income", "Otros ingresos"), "Sueldo");
+  assert.equal(classifyBankConcept("PAGO DE TARJETA VISA", "expense", ""), "Deudas");
+  assert.equal(classifyBankConcept("RENDIMIENTO DIARIO", "income", ""), "Inversiones");
+  assert.equal(classifyBankConcept("RECARGA DE TRANSPORTE SUBE", "expense", ""), "Transporte");
+  assert.equal(classifyBankConcept("TRANSFERENCIA INMEDIATA COE", "expense", ""), "Otros gastos");
+  assert.equal(classifyBankConcept("Supermercado", "expense", "Alimentos"), "Alimentos");
+
+  // 2) Retrocompatibilidad: CSV antiguo con tipo=transfer se desdobla en expense + income
+  const legacyCsv = createFinanceCsv([
+    ["movimiento", "2026-10-19", "transfer", "", "BBVA", "", "", "Mercado Pago", "", "", "ARS", "12000.00", "", "Traspaso viejo"],
+  ]);
+  const unfolded = previewFinanceCsv(legacyCsv);
+  assert.equal(unfolded.rows.length, 2);
+  assert.equal(unfolded.rows[0].kind, "expense");
+  assert.equal(unfolded.rows[0].account, "BBVA");
+  assert.equal(unfolded.rows[0].category, "Traspaso entre cuentas");
+  assert.equal(unfolded.rows[1].kind, "income");
+  assert.equal(unfolded.rows[1].account, "Mercado Pago");
+  assert.equal(unfolded.rows[1].category, "Traspaso entre cuentas");
+
+  // 3) Sandía CSV -> plantilla Obsidian (sin transfer, reclasificando PAGO DE HABERES y ADELANTO PARA TRANSF a Sueldo)
   const sandiaCsv = [
     "Fecha,Tipo,Categoría,Monto,Moneda,Cuenta,Tarjeta,Cuotas,Descripción",
-    "2026-10-19,Egreso,Otros,12000,ARS,BBVA,,,Transferencia enviada NICOLAS LEANDRO ONTIVERO",
-    "2026-10-19,Ingreso,Otros,12000,ARS,,,,Transferencia recibida NICOLAS LEANDRO ONTIVERO",
-    "2026-10-20,Egreso,Alimentos,5000,ARS,BBVA,,,Transferencia enviada ONTIVERO CARLOS VICENTE",
-    "2026-10-21,Egreso,Alimentos,8900.50,ARS,,,,Op. 999888 sin cuenta",
+    "2026-10-28,Ingreso,Otros ingresos,152902.00,ARS,BBVA,,,PAGO DE HABERES",
+    "2026-11-02,Ingreso,Otros ingresos,10000.00,ARS,BBVA,,,ADELANTO PARA TRANSF",
+    "2026-11-05,Egreso,,12000.00,ARS,BBVA,,,TRANSFERENCIA INMEDIATA COE",
+    "2026-11-06,Egreso,Alimentos,8900.50,ARS,,,,Op. 999888 sin cuenta",
   ].join("\n");
 
-  const fromCsv = await convertFinanceFileToTemplateCsv("movimientos-sandia.csv", encode(sandiaCsv), "");
+  const fromCsv = await convertFinanceFileToTemplateCsv("movimientos-sandia.csv", encode(sandiaCsv));
   assert.equal(fromCsv.filename, "movimientos-sandia-plantilla-obsidian.csv");
-  assert.equal(fromCsv.owner, "Nicolas Leandro Ontivero");
-  assert.equal(fromCsv.mergedCount, 1);
-  assert.equal(fromCsv.movementCount, 3);
+  assert.equal(fromCsv.movementCount, 4);
   assert.ok(fromCsv.csv.startsWith("\uFEFF"));
 
-  // Round-trip: el CSV convertido se vuelve a importar sin errores
   const reimportedCsv = await readFinanceFile(fromCsv.filename, encode(fromCsv.csv));
-  assert.equal(reimportedCsv.rows.length, 3);
-  assert.ok(reimportedCsv.rows.every(row => row.issues.length === 0));
-  assert.equal(reimportedCsv.rows[0].kind, "transfer");
-  assert.equal(reimportedCsv.rows[0].account, "BBVA");
-  assert.equal(reimportedCsv.rows[0].destination, "");
-  assert.equal(reimportedCsv.rows[1].kind, "expense");
-  assert.equal(reimportedCsv.rows[2].account, "");
+  assert.equal(reimportedCsv.rows.length, 4);
+  assert.ok(reimportedCsv.rows.every(row => row.issues.length === 0 && row.kind !== "transfer"));
+  assert.equal(reimportedCsv.rows[0].category, "Sueldo");
+  assert.equal(reimportedCsv.rows[1].category, "Sueldo");
+  assert.equal(reimportedCsv.rows[2].kind, "expense");
+  assert.equal(reimportedCsv.rows[2].category, "Otros gastos");
+  assert.equal(reimportedCsv.rows[3].account, "");
 
-  // También funciona para XLSX y XLS multi-hoja preservando filas registro=cuenta
+  // 4) XLSX y XLS multi-hoja preservando registro=cuenta
   for (const type of ["xlsx", "xls"]) {
     const book = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([
       ["Nombre", "Tipo", "Moneda", "Saldo inicial"],
       ["BNA", "Banco", "ARS", 10000.5],
-      ["Mercado Pago", "Billetera virtual", "ARS", 0],
     ]), "Cuentas");
     XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([
       ["Fecha", "Tipo", "Categoría", "Monto", "Moneda", "Cuenta", "Tarjeta", "Cuotas", "Descripción"],
-      ["2026-12-10", "Egreso", "Otros", 4000, "ARS", "BNA", "", "", "TRANSFERENCIA INMEDIATA COE"],
+      ["2026-12-10", "Egreso", "", 4000, "ARS", "BNA", "", "", "TRANSFERENCIA INMEDIATA COE"],
     ]), "Movimientos");
     const bytes = new Uint8Array(XLSX.write(book, { type: "buffer", bookType: type }));
-    const converted = await convertFinanceFileToTemplateCsv(`sandia.${type}`, bytes, "Nicolás Ontivero");
-    assert.equal(converted.filename, "sandia-plantilla-obsidian.csv");
-    assert.equal(converted.accountCount, 2);
-    assert.equal(converted.translatedCount, 1);
+    const converted = await convertFinanceFileToTemplateCsv(`sandia.${type}`, bytes);
+    assert.equal(converted.accountCount, 1);
 
     const roundTrip = await readFinanceFile(converted.filename, encode(converted.csv));
-    assert.equal(roundTrip.skippedAccountRows, 2);
-    assert.equal(roundTrip.seededAccounts?.length, 2);
-    assert.equal(roundTrip.seededAccounts?.[0].name, "BNA");
+    assert.equal(roundTrip.skippedAccountRows, 1);
     assert.equal(roundTrip.seededAccounts?.[0].opening_balance, "10000.50");
-    assert.equal(roundTrip.rows.length, 1);
-    assert.equal(roundTrip.rows[0].kind, "transfer");
+    assert.equal(roundTrip.rows[0].kind, "expense");
+    assert.equal(roundTrip.rows[0].category, "Otros gastos");
     assert.deepEqual(roundTrip.rows[0].issues, []);
   }
+
+  // 5) PDF bancario BBVA: extrae SALDO ANTERIOR, 3 PAGO DE HABERES + 2 ADELANTO PARA TRANSF como Sueldo,
+  // ignora cuadro repetido de página 2 y cuadra exactamente al centavo (12.000,00 + 931.225,47 - 943.225,47 = 0,00).
+  const pdfLines = [
+    "BBVA RESUMEN DE CUENTA EN PESOS al: 19/11/2026",
+    "SALDO ANTERIOR 12.000,00",
+    "28/10 PAGO DE HABERES 152.902,00 164.902,00",
+    "02/11 ADELANTO PARA TRANSF 10.000,00 174.902,00",
+    "05/11 PAGO DE HABERES 293.080,00 467.982,00",
+    "10/11 ADELANTO PARA TRANSF 30.000,00 497.982,00",
+    "12/11 PAGO DE HABERES 50.000,00 547.982,00",
+    "14/11 TRANSFERENCIA RECIBIDA 395.243,47 943.225,47",
+    "15/11 TRANSFERENCIA INMEDIATA COE -500.000,00 443.225,47",
+    "18/11 TRANSFERENCIA ENVIADA -443.225,47 0,00",
+    "SALDO AL 19 DE NOVIEMBRE 0,00",
+    "TOTAL MOVIMIENTOS -12.000,00",
+    "Transferencias RECIBIDAS",
+    "14/11 TRANSFERENCIA RECIBIDA 395.243,47",
+  ];
+  const pdfStream = `BT\n${pdfLines.map((line, idx) => `1 0 0 1 40 ${760 - idx * 14} Tm (${line}) Tj`).join("\n")}\nET`;
+  const syntheticPdf = encode(`%PDF-1.4\n1 0 obj\n<< /Length ${pdfStream.length} >>\nstream\n${pdfStream}\nendstream\nendobj\n%%EOF`);
+
+  const fromPdf = await convertFinanceFileToTemplateCsv("resumen-bbva.pdf", syntheticPdf);
+  assert.equal(fromPdf.filename, "resumen-bbva-plantilla-obsidian.csv");
+  assert.equal(fromPdf.accountCount, 1);
+  assert.equal(fromPdf.movementCount, 8);
+
+  const pdfRoundTrip = await readFinanceFile(fromPdf.filename, encode(fromPdf.csv));
+  assert.equal(pdfRoundTrip.seededAccounts?.[0].name, "BBVA");
+  assert.equal(pdfRoundTrip.seededAccounts?.[0].opening_balance, "12000.00");
+  assert.equal(pdfRoundTrip.rows.length, 8);
+  assert.ok(pdfRoundTrip.rows.every(row => row.issues.length === 0 && row.kind !== "transfer"));
+
+  const salaryRows = pdfRoundTrip.rows.filter(row => row.category === "Sueldo");
+  assert.equal(salaryRows.length, 5);
+  assert.ok(salaryRows.every(row => row.kind === "income"));
+
+  const opening = decimalToCents(pdfRoundTrip.seededAccounts[0].opening_balance);
+  const credits = pdfRoundTrip.rows.filter(r => r.kind === "income").reduce((acc, r) => acc + decimalToCents(r.amount), 0n);
+  const debits = pdfRoundTrip.rows.filter(r => r.kind === "expense").reduce((acc, r) => acc + decimalToCents(r.amount), 0n);
+  assert.equal(credits, 93122547n);
+  assert.equal(debits, 94322547n);
+  assert.equal(opening + credits - debits, 0n);
 });

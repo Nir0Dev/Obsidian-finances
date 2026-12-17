@@ -39,7 +39,7 @@ async function CurrentAlerts() {
       listFixedExpenses(client, userId, today).catch(() => null),
     ]);
     due = fixed?.filter(item => item.pending.some(period => period.due_date <= today)) ?? null;
-    pending = movements.filter(m => !m.account_id || (m.kind === "transfer" && !m.transfer_account_id)).length;
+    pending = movements.filter(m => (m.kind === "income" || m.kind === "expense") && !m.account_id).length;
     const balances = calculateBalances(accounts, movements);
     negative = accounts.flatMap(({ id, name, currency_code }) => {
       const balance = balances.get(id);

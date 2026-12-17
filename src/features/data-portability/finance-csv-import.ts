@@ -244,8 +244,47 @@ export function previewFinanceCsv(source: string): {
     }
 
     if (kind === "transfer") {
-      if (category?.trim()) issues.push("Una transferencia no lleva categoría.");
-    } else if (kind === "income" || kind === "expense") {
+      // Retrocompatibilidad: desdobla filas antiguas de tipo transfer en egreso + ingreso.
+      const baseIssues = issues.filter(Boolean);
+      if (category?.trim()) baseIssues.push("Una transferencia no lleva categoría.");
+      const srcName = (account ?? "").trim();
+      const dstName = (destination ?? "").trim();
+      const noteText = (description ?? "").trim();
+      const makeNote = (prefix: string) =>
+        `${prefix}${noteText ? ` · ${noteText}` : ""}`.slice(0, 240);
+
+      if (srcName || !dstName) {
+        rows.push({
+          line: index + 2,
+          date: date ?? "",
+          kind: "expense",
+          account: srcName,
+          destination: "",
+          category: "Traspaso entre cuentas",
+          currency: currency ?? "",
+          amount: amount ?? rawAmount ?? "",
+          description: makeNote(`Traspaso hacia ${dstName || "otra cuenta"}`),
+          issues: [...baseIssues],
+        });
+      }
+      if (dstName) {
+        rows.push({
+          line: index + 2,
+          date: date ?? "",
+          kind: "income",
+          account: dstName,
+          destination: "",
+          category: "Traspaso entre cuentas",
+          currency: currency ?? "",
+          amount: amount ?? rawAmount ?? "",
+          description: makeNote(`Traspaso desde ${srcName || "otra cuenta"}`),
+          issues: [...baseIssues],
+        });
+      }
+      continue;
+    }
+
+    if (kind === "income" || kind === "expense") {
       if (!category?.trim()) issues.push("Falta la categoría.");
       if (destination?.trim()) issues.push("Solo una transferencia lleva destino.");
     }

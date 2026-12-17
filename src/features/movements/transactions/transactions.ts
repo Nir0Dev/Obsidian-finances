@@ -2,7 +2,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseAccountId } from "../../accounts/accounts.ts";
 import { decimalToCents, formatMoney, parsePositiveAmount, type BalanceMovement } from "../../../lib/money.ts";
 import { dollarTypes } from "../../exchange/exchange.ts";
-import type { Transfer } from "../transfers/transfers.ts";
 
 export type TransactionKind = "income" | "expense";
 export type FixedPaymentDetails = {
@@ -16,24 +15,16 @@ export type Transaction = { id: string; kind: TransactionKind; amount: string; c
 export type TransactionInput = { kind: TransactionKind; amount: string; account_id: string; category_id: string; note: string | null; occurred_at: string };
 export type TransactionState = { status: "idle" | "success" | "error"; message: string };
 
-export type MovementFeedItem =
-  | { type: "transaction"; data: Transaction }
-  | { type: "transfer"; data: Transfer };
+export type MovementFeedItem = { type: "transaction"; data: Transaction };
 
 export function mergeMovementFeed(
   transactions: Transaction[],
-  transfers: Transfer[],
 ): MovementFeedItem[] {
-  return [
-    ...transactions.map((data) => ({
+  return transactions
+    .map((data) => ({
       type: "transaction" as const,
       data,
-    })),
-    ...transfers.map((data) => ({
-      type: "transfer" as const,
-      data,
-    })),
-  ]
+    }))
     .sort(
       (a, b) =>
         Date.parse(b.data.occurred_at) -
@@ -98,7 +89,7 @@ export async function deleteOwnTransaction(client: SupabaseClient, userId: strin
 
 export async function listOwnTransactions(client: SupabaseClient, userId: string, period?: { from: string; to: string }, unassigned = false): Promise<Transaction[]> {
   let query = client.from("transactions").select("id,kind,amount::text,currency_code,account_id,category_id,note,occurred_at,created_at,fixed_payment_details").eq("user_id", userId).in("kind", ["income", "expense"]);
-  if (unassigned) query = query.or("account_id.is.null,and(kind.eq.transfer,transfer_account_id.is.null)");
+  if (unassigned) query = query.is("account_id", null);
   if (period) query = query.gte("occurred_at", period.from).lt("occurred_at", period.to);
   const { data, error } = await query.order("occurred_at", { ascending: false }).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(100);
   if (error) throw new TransactionDataError(error.code);

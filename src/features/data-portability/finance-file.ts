@@ -33,7 +33,7 @@ export async function readFinanceFile(name: string, bytes: Uint8Array): Promise<
   if (bytes.byteLength === 0 || bytes.byteLength > 2000000) throw new Error("Elegí un archivo de hasta 2 MB.");
   const format = name.toLowerCase().split(".").at(-1);
   if (format === "csv") return { ...previewFinanceCsv(new TextDecoder("utf-8", { fatal: true }).decode(bytes)), format };
-  if (!["xlsx", "xls"].includes(format ?? "")) throw new Error("Usá CSV, XLSX o XLS.");
+  if (!["xlsx", "xls", "pdf"].includes(format ?? "")) throw new Error("Usá PDF, CSV, XLSX o XLS.");
   const result = await new Promise<{ sheets: ParsedSheet[] }>((resolve, reject) => {
     const worker = Reflect.apply(fork, undefined, [path.join(process.cwd(), "src/features/data-portability/finance-file-parser.mjs"), [], {
       serialization: "advanced", execArgv: ["--max-old-space-size=192"],

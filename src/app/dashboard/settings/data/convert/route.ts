@@ -1,4 +1,4 @@
-import { auth, currentUser } from "@clerk/nextjs/server";
+import { auth } from "@clerk/nextjs/server";
 import { convertFinanceFileToTemplateCsv } from "@/features/data-portability/template-converter";
 
 export async function POST(request: Request): Promise<Response> {
@@ -8,7 +8,7 @@ export async function POST(request: Request): Promise<Response> {
   try {
     form = await request.formData();
   } catch {
-    return new Response("Enviá un archivo CSV, XLSX o XLS válido.", {
+    return new Response("Enviá un archivo PDF, CSV, XLSX o XLS válido.", {
       status: 400,
       headers: { "Cache-Control": "no-store" },
     });
@@ -16,19 +16,16 @@ export async function POST(request: Request): Promise<Response> {
 
   const file = form.get("file");
   if (!(file instanceof File) || file.size === 0 || file.size > 2_000_000) {
-    return new Response("Elegí un archivo CSV, XLSX o XLS de hasta 2 MB.", {
+    return new Response("Elegí un archivo PDF, CSV, XLSX o XLS de hasta 2 MB.", {
       status: 400,
       headers: { "Cache-Control": "no-store" },
     });
   }
 
   try {
-    const user = await currentUser().catch(() => null);
-    const clerkOwner = user?.fullName ?? [user?.firstName, user?.lastName].filter(Boolean).join(" ");
     const converted = await convertFinanceFileToTemplateCsv(
       file.name,
       new Uint8Array(await file.arrayBuffer()),
-      clerkOwner,
     );
 
     return new Response(converted.csv, {

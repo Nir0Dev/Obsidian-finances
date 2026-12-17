@@ -1,11 +1,10 @@
 "use server";
 
 import { parseAccountInput } from "@/features/accounts/accounts";
-import { auth, currentUser } from "@clerk/nextjs/server";
+import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 import { readFinanceFile } from "@/features/data-portability/finance-file";
-import { inferOwnerFromRows } from "@/features/data-portability/import-owner";
-import { translateOwnTransfers } from "@/features/data-portability/transfer-translator";
+import { classifyImportRows } from "@/features/data-portability/bank-concept-classifier";
 import { buildObsidianTemplateCsv } from "@/features/data-portability/template-csv-builder";
 import {
   planImport,
@@ -20,157 +19,28 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 const emptyPreview = { rows: [], totalRows: 0, invalidRows: 0, skippedAccountRows: 0 };
 
-export async function autoImportFileAction(_previous: CsvPreviewState, form: FormData): Promise<CsvPreviewState> {
-  const { userId } = await auth.protect();
-  const file = form.get("file");
-  if (!(file instanceof File) || file.size === 0 || file.size > 2_000_000) {
-    return { status: "error", message: "Elegí un CSV, XLSX o XLS de hasta 2 MB.", ...emptyPreview };
-  }
-  try {
-    const [preview, clerkUser] = await Promise.all([
-      readFinanceFile(file.name, new Uint8Array(await file.arrayBuffer())),
-      currentUser().catch(() => null),
-    ]);
-    const clerkOwner = clerkUser?.fullName ?? [clerkUser?.firstName, clerkUser?.lastName].filter(Boolean).join(" ");
-    const detectedOwner = inferOwnerFromRows(preview.rows) || clerkOwner;
-    const client = createServerSupabaseClient();
-    const { accounts, categories } = await readImportContext(client, userId);
-    const plan = planImport(
-      preview.rows,
-      accounts,
-      categories,
-      preview.seededAccounts,
-      preview.seededCategories,
-    );
-    const resolved = plan.resolved;
-    resolved.forEach(({ row }, index) => {
-      row.issues = [...new Set([...preview.rows[index].issues, ...row.issues])];
-    });
-
-    const allAccounts = [...accounts, ...plan.newAccounts];
-    const translated = translateOwnTransfers(
-      resolved.map(item => item.row),
-      detectedOwner,
-      allAccounts,
-    );
-
-    const invalidRows = translated.rows.filter(row => row.issues.length > 0);
-    const opDuplicates = translated.rows.filter(row => row.issues.length === 0 && row.duplicate);
-    const readyRows = translated.rows.filter(row => row.issues.length === 0 && !row.duplicate);
-
-    let importedCount = 0;
-    let skippedByRpc = 0;
-
-    if (readyRows.length > 0) {
-      const batchId = crypto.randomUUID();
-      const { data, error } = await client.rpc("import_finance_bundle", {
-        p_batch_id: batchId,
-        p_rows: readyRows,
-        p_accounts: plan.newAccounts,
-        p_categories: plan.newCategories,
-        p_skip_duplicates: true,
-      });
-      if (error) {
-        throw new Error(
-          error.code === "PGRST202"
-            ? "Falta aplicar la migración de importación de cuentas y categorías."
-            : "No se pudo importar automáticamente. Revisá el archivo y volvé a intentar.",
-        );
-      }
-      importedCount = (data as { count: number }).count;
-      skippedByRpc = Math.max(0, readyRows.length - importedCount);
-      for (const route of ["/dashboard", "/dashboard/accounts", "/dashboard/transactions", "/dashboard/settings", "/dashboard/alerts"]) {
-        revalidatePath(route);
-      }
-    }
-
-    const skippedDuplicates = opDuplicates.length + skippedByRpc;
-    const pendingAlertsCount = readyRows.filter(
-      row => !row.account.trim() || (row.kind === "transfer" && !row.destination.trim()),
-    ).length;
-
-    const message = importedCount > 0
-      ? `${importedCount} ${importedCount === 1 ? "movimiento importado" : "movimientos importados"} automáticamente.`
-      : skippedDuplicates > 0
-        ? `No había movimientos nuevos (${skippedDuplicates} ${skippedDuplicates === 1 ? "duplicado omitido" : "duplicados omitidos"} automáticamente).`
-        : "No se encontraron movimientos válidos para importar.";
-
-    return {
-      status: "success",
-      message,
-      fileName: file.name,
-      detectedOwner,
-      newAccounts: plan.newAccounts,
-      newCategories: plan.newCategories,
-      rows: translated.rows,
-      totalRows: translated.rows.length,
-      invalidRows: invalidRows.length,
-      skippedAccountRows: preview.skippedAccountRows,
-      importedCount,
-      skippedDuplicates,
-      translatedTransfers: translated.translatedCount,
-      mergedPairs: translated.mergedCount,
-      pendingAlertsCount,
-      sheets: preview.sheets,
-      format: preview.format,
-      batchId: crypto.randomUUID(),
-      accounts: allAccounts.map(account => ({
-        id: account.id,
-        name: account.name,
-        currency: account.currency_code,
-      })),
-      categories: [...categories, ...plan.newCategories],
-    };
-  } catch (error) {
-    return {
-      status: "error",
-      message: error instanceof Error ? error.message : "No pudimos importar el archivo.",
-      ...emptyPreview,
-    };
-  }
-}
-
 export async function previewCsvAction(_previous: CsvPreviewState, form: FormData): Promise<CsvPreviewState> {
   const { userId } = await auth.protect();
   const file = form.get("file");
   if (!(file instanceof File) || file.size === 0 || file.size > 2_000_000) {
-    return { status: "error", message: "Elegí un CSV, XLSX o XLS de hasta 2 MB.", ...emptyPreview };
+    return { status: "error", message: "Elegí un PDF, CSV, XLSX o XLS de hasta 2 MB.", ...emptyPreview };
   }
   try {
-    const [preview, clerkUser] = await Promise.all([
-      readFinanceFile(file.name, new Uint8Array(await file.arrayBuffer())),
-      currentUser().catch(() => null),
-    ]);
-    const clerkOwner = clerkUser?.fullName ?? [clerkUser?.firstName, clerkUser?.lastName].filter(Boolean).join(" ");
-    const detectedOwner = inferOwnerFromRows(preview.rows) || clerkOwner;
+    const preview = await readFinanceFile(file.name, new Uint8Array(await file.arrayBuffer()));
     const client = createServerSupabaseClient();
     const { accounts, categories } = await readImportContext(client, userId);
 
-    // 1) Translate own transfers & mirror legs and convert columns into the exact 14-column Obsidian template format.
-    const seenRefs = new Set<string>();
-    const accountRefs: { id: string; name: string; currency_code: string }[] = [];
-    for (const item of [
-      ...accounts.map(a => ({ name: a.name, currency_code: a.currency_code })),
-      ...(preview.seededAccounts ?? []).map(a => ({ name: a.name, currency_code: a.currency_code })),
-      ...preview.rows
-        .filter(r => r.account.trim() && (r.currency === "ARS" || r.currency === "USD"))
-        .map(r => ({ name: r.account.trim(), currency_code: r.currency })),
-    ]) {
-      const key = `${item.name.toLowerCase()}::${item.currency_code}`;
-      if (seenRefs.has(key)) continue;
-      seenRefs.add(key);
-      accountRefs.push({ id: item.name, name: item.name, currency_code: item.currency_code });
-    }
-    const translated = translateOwnTransfers(preview.rows, detectedOwner, accountRefs);
-    const normalizedCsv = buildObsidianTemplateCsv(translated.rows, {
+    // 1) Classify bank concepts (Sueldo, Deudas, Inversiones, Transporte, etc.) and normalize into 14-column Obsidian CSV.
+    const classified = classifyImportRows(preview.rows);
+    const normalizedCsv = buildObsidianTemplateCsv(classified, {
       accounts: preview.seededAccounts ?? [],
     });
     const normalizedPreview = previewFinanceCsv(normalizedCsv);
     const normalizedRows = normalizedPreview.rows.map((row, index) => ({
       ...row,
-      sheet: translated.rows[index]?.sheet,
-      duplicate: Boolean(translated.rows[index]?.duplicate),
-      issues: [...new Set([...(translated.rows[index]?.issues ?? []), ...row.issues])],
+      sheet: classified[index]?.sheet,
+      duplicate: Boolean(classified[index]?.duplicate),
+      issues: [...new Set([...(classified[index]?.issues ?? []), ...row.issues])],
     }));
 
     // 2) Plan accounts/categories and resolve ownership + duplicates against Supabase.
@@ -198,15 +68,12 @@ export async function previewCsvAction(_previous: CsvPreviewState, form: FormDat
       status: "ready",
       message: "Archivo convertido al formato de Obsidian y listo para importar.",
       fileName: file.name,
-      detectedOwner,
       newAccounts: plan.newAccounts,
       newCategories: plan.newCategories,
       rows,
       totalRows: rows.length,
       invalidRows: rows.filter(row => row.issues.length).length,
       skippedAccountRows: normalizedPreview.skippedAccountRows,
-      translatedTransfers: translated.translatedCount,
-      mergedPairs: translated.mergedCount,
       sheets: preview.sheets,
       format: preview.format,
       batchId: crypto.randomUUID(),
