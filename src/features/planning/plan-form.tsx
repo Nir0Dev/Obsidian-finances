@@ -153,7 +153,7 @@ export function PlanForm({ plan, item, action, accounts, categories, month, paym
             : "La conversión estará disponible cuando haya una cotización."}
         </p>}
         {action === "create" && <label>Mes de inicio<input name="start_month" type="month" min="2000-01" max="2099-12" required defaultValue={today?.slice(0, 7)} className={field} /></label>}
-        {action === "edit" && <p className="text-[var(--muted)]">La frecuencia, el vencimiento, el importe y la moneda se actualizan desde el próximo mes.</p>}
+        {action === "edit" && <p className="text-[var(--muted)]">El importe y la moneda se actualizan en los períodos pendientes; la frecuencia y el vencimiento aplican desde el próximo mes.</p>}
       </>}
       {action === "pay" && payment && <>
         <input type="hidden" name="month" value={month} />
@@ -178,13 +178,20 @@ export function PlanForm({ plan, item, action, accounts, categories, month, paym
   return <div className="min-w-0 text-sm">
       <button type="button" className={menuItem ? "block min-h-11 w-full rounded-lg px-3 py-2 text-left hover:bg-[var(--raised)]" + (action === "delete" ? " text-[var(--negative)]" : "") : button}
         onClick={() => {
-          if (!fixed) {
-            flushSync(() => {
+          flushSync(() => {
+            if (fixed) {
+              setCurrency(fixedItem?.currency_code ?? "ARS");
+              setEstimateAmount(fixedItem?.amount ?? "");
+              setAccountId(fixedItem?.account_id ?? "");
+              setCategoryId(fixedItem?.category_id ?? "");
+              setFrequency(fixedItem?.frequency ?? "monthly");
+              setDueMonth(fixedItem?.due_month ?? 1);
+            } else {
               setAccountId(goal?.account_id ?? "");
               setCurrency(goal?.currency_code ?? "ARS");
               setGoalFormOpen(true);
-            });
-          }
+            }
+          });
           dialog.current?.showModal();
         }}>{!fixed && (action === "create" || action === "contribute") ? "+ " : ""}{label}</button>
       <dialog ref={dialog} aria-label={label} onClick={closeDialogOnBackdropClick} onClose={event => {

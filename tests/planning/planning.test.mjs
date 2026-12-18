@@ -245,6 +245,44 @@ test("endurece permisos heredados (TRUNCATE/p_activo) y acota fechas y carga en 
       [monthlyId],
     );
     assert.equal(m2, m1);
+
+    // Migración: editar moneda/importe actualiza períodos impagos y preserva períodos ya pagados.
+    await db.exec("reset role");
+    await db.exec(await readFile(new URL("../../supabase/migrations/20261218010000_update_pending_fixed_expense_periods.sql", import.meta.url), "utf8"));
+    await db.exec("set role authenticated");
+
+    const { rows: [{ id: acctId }] } = await db.query(
+      "insert into accounts(name,kind,currency_code,opening_balance) values ('Banco ARS','bank','ARS',500000) returning id",
+    );
+    const { rows: [{ id: catId }] } = await db.query(
+      "insert into categories(name,kind) values ('Alquiler','expense') returning id",
+    );
+    const { rows: [{ id: rentId }] } = await db.query(
+      `insert into fixed_expenses(name,amount,currency_code,due_day,start_month,account_id,category_id,frequency)
+       values ('Alquiler',100000,'USD',10,'2026-11-01',$1,$2,'monthly') returning id`,
+      [acctId, catId],
+    );
+    await db.query("select sync_fixed_expense_periods($1)", [rentId]);
+    // Pagar noviembre en USD (con conversión) y dejar diciembre pendiente.
+    await db.query(
+      "select pay_fixed_expense($1,'2026-11-01','2026-11-10',150000000,$2,'ARS',1500,'oficial',now())",
+      [rentId, acctId],
+    );
+
+    // Cambiar el gasto fijo de USD a ARS.
+    await db.query(
+      "select edit_fixed_expense_schedule($1,'Alquiler',100000,'ARS',10::smallint,$2,$3,'monthly',null,null)",
+      [rentId, acctId, catId],
+    );
+    const { rows: periodsAfter } = await db.query(
+      "select month::text, amount::text, currency_code from fixed_expense_periods where expense_id = $1 order by month",
+      [rentId],
+    );
+    const nov = periodsAfter.find(p => p.month === "2026-11-01");
+    const dec = periodsAfter.find(p => p.month === "2026-12-01");
+    assert.equal(nov?.currency_code, "USD", "el período ya pagado conserva su moneda original");
+    assert.equal(dec?.currency_code, "ARS", "el período pendiente refleja el cambio de USD a ARS");
+    assert.equal(dec?.amount, "100000.00");
   } finally {
     await db.close();
   }
