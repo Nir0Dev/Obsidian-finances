@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
+import { paymentProvider, paymentProviders } from "../../src/features/accounts/payment-providers.ts";
 import {
   AccountDataError,
   accountErrorMessage,
@@ -316,4 +319,49 @@ test("suma al patrimonio los movimientos sin método de pago", () => {
   assert.equal(negativeArs.total, 119_700_00n);
   assert.equal(negativeArs.negativeCount, 1);
   assert.equal(negativeArs.slices.length, 1);
+});
+
+test("resuelve logos y alias de billeteras y bancos digitales de Argentina", () => {
+  for (const provider of paymentProviders) {
+    const svgPath = path.join(process.cwd(), "public", "payment-logos", `${provider.logo}.svg`);
+    assert.ok(existsSync(svgPath), `Falta el SVG para ${provider.name}: ${svgPath}`);
+    assert.equal(paymentProvider(provider.name)?.logo, provider.logo, `No resolvió por nombre: ${provider.name}`);
+  }
+
+  const cases = [
+    ["Lemon Cash", "lemon"],
+    ["Cuenta Fiwind ARS", "fiwind"],
+    ["Belo App", "belo"],
+    ["DolarApp USD", "arq"],
+    ["ARQ", "arq"],
+    ["Buen Bit", "buenbit"],
+    ["Ripio Card", "ripio"],
+    ["Bitso", "bitso"],
+    ["Astro Pay", "astropay"],
+    ["Decrypto", "decrypto"],
+    ["Binance Pay", "binance"],
+    ["Brubank USD", "brubank"],
+    ["Bru", "brubank"],
+    ["Cocos Capital", "cocos"],
+    ["Cocos Pay", "cocos"],
+    ["InvertirOnline", "iol"],
+    ["IOL", "iol"],
+    ["Balanz Capital", "balanz"],
+    ["Rebanking", "reba"],
+    ["Buepp", "buepp"],
+    ["Bueep", "buepp"],
+    ["BNA+", "bna-mas"],
+    ["BNA Mas", "bna-mas"],
+    ["BNA Plus", "bna-mas"],
+    ["Banco Nación", "banco-nacion"],
+    ["BNA", "banco-nacion"],
+    ["YOY ICBC", "yoy"],
+  ];
+
+  for (const [input, expectedLogo] of cases) {
+    assert.equal(paymentProvider(input)?.logo, expectedLogo, `Alias falló para "${input}"`);
+  }
+
+  assert.equal(paymentProvider("Satoshi Tango"), undefined);
+  assert.equal(paymentProvider("LB Finanzas"), undefined);
 });
