@@ -124,37 +124,40 @@ export function AccountForm({
         </select>
       </label>
 
-      {!account && (
-        <div className="sm:col-span-2">
-          <p className="text-xs text-[var(--muted)]">Bancos y billeteras de Argentina</p>
-          <div className="mt-2 grid grid-cols-2 gap-1 sm:grid-cols-4">
-            {shownProviders.map(provider => (
+      <div className="sm:col-span-2">
+        <p className="text-xs text-[var(--muted)]">Bancos y billeteras de Argentina</p>
+        <div className="mt-2 grid grid-cols-2 gap-1 sm:grid-cols-4">
+          {shownProviders.map(provider => {
+            const providerKey = `provider:${provider.logo}`;
+            const isSelected = selection === providerKey;
+            return (
               <button
                 key={provider.logo}
                 type="button"
-                className="flex min-h-11 items-center gap-1 rounded-md px-1 text-left text-xs text-[var(--ink)] hover:bg-[var(--raised)]"
+                aria-pressed={isSelected}
+                className={`flex min-h-11 items-center gap-1 rounded-md px-1 text-left text-xs hover:bg-[var(--raised)] ${isSelected ? "bg-[var(--accent-soft)] text-[var(--action)]" : "text-[var(--ink)]"}`}
                 onClick={() => {
-                  applySelection(`provider:${provider.logo}`);
+                  applySelection(providerKey);
                   setProvidersExpanded(false);
                 }}
               >
                 <PaymentLogo name={provider.name} size={24} className="mr-1" />
                 <span className="min-w-0 [overflow-wrap:anywhere]">{provider.name}</span>
               </button>
-            ))}
-          </div>
-          {hiddenProviderCount > 0 && (
-            <button
-              type="button"
-              aria-expanded={providersExpanded}
-              onClick={() => setProvidersExpanded(current => !current)}
-              className="mt-2 inline-flex min-h-11 items-center text-xs text-[var(--action)] underline hover:text-[var(--action-hover)]"
-            >
-              {providersExpanded ? "Ver menos" : `Ver todos (${hiddenProviderCount})`}
-            </button>
-          )}
+            );
+          })}
         </div>
-      )}
+        {hiddenProviderCount > 0 && (
+          <button
+            type="button"
+            aria-expanded={providersExpanded}
+            onClick={() => setProvidersExpanded(current => !current)}
+            className="mt-2 inline-flex min-h-11 items-center text-xs text-[var(--action)] underline hover:text-[var(--action-hover)]"
+          >
+            {providersExpanded ? "Ver menos" : `Ver todos (${hiddenProviderCount})`}
+          </button>
+        )}
+      </div>
 
       {account ? (
         <label className="block sm:col-span-2">

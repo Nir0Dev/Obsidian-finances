@@ -120,6 +120,7 @@ export function MethodPicker({
   const panelId = useId();
   const selected = options.find(option => option.key === value) ?? options[0];
   const visible = options.filter(option => option.group !== "provider");
+  const providers = options.filter(option => option.group === "provider");
 
   return (
     <div>
@@ -159,6 +160,26 @@ export function MethodPicker({
               <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{option.label}</span>
             </button>
           ))}
+          {providers.length > 0 && (
+            <div className="mt-1 border-t border-[var(--line)] pt-1">
+              <p className="px-2 pb-1 pt-2 text-xs text-[var(--subtle)]">Bancos y billeteras</p>
+              {providers.map(option => (
+                <button
+                  key={option.key}
+                  type="button"
+                  aria-pressed={option.key === value}
+                  onClick={() => {
+                    onChange(option.key);
+                    setOpen(false);
+                  }}
+                  className={`flex min-h-11 w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-[var(--raised)] ${option.key === value ? "bg-[var(--accent-soft)] text-[var(--action)]" : "text-[var(--ink)]"}`}
+                >
+                  <MethodIcon option={option} size={26} />
+                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{option.label}</span>
+                </button>
+              ))}
+            </div>
+          )}
           <div className="mt-1 border-t border-[var(--line)] pt-1">
             <button
               type="button"
