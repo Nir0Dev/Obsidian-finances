@@ -54,7 +54,8 @@
 .account-menu-footer button { color: var(--negative); }
 .account-menu-footer button:disabled { opacity: .6; cursor: wait; }
 .account-menu-error { padding: 8px 12px; color: var(--negative); font-size: 12px; }
-.account-settings { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 20px; padding: 20px; }
+.account-settings { display: flex; flex-direction: column; gap: 16px; padding: 20px; }
+@media (min-width: 640px) { .account-settings { padding: 24px; } }
 .account-settings-info { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .account-settings-info p { overflow-wrap: anywhere; }
 @media (min-width: 1024px) {

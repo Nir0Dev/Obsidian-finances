@@ -69,10 +69,12 @@ async function SettingsContent() {
         </p>
       </header>
 
-      <AccountSettings />
-      <ExchangeSettings user={userId} />
+      <div className="mt-6 grid gap-6 xl:grid-cols-[5fr_6fr]">
+        <AccountSettings />
+        <ExchangeSettings user={userId} />
+      </div>
 
-      <section aria-labelledby="settings-categories-title" className="pt-6">
+      <section aria-labelledby="settings-categories-title" className="mt-8 border-t border-[var(--line)] pt-6">
         <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
           <div>
             <h2 id="settings-categories-title" className="text-lg font-medium text-[var(--ink)]">
@@ -91,7 +93,7 @@ async function SettingsContent() {
             <RetryLoad />
           </Surface>
         ) : (
-          <div className="grid gap-7 lg:grid-cols-2">
+          <div className="grid gap-6 lg:grid-cols-2">
             <CategoryGroup title="Egresos" kind="expense" categories={categories} />
             <CategoryGroup title="Ingresos" kind="income" categories={categories} />
           </div>
@@ -158,7 +160,6 @@ async function SettingsContent() {
                 {exportAccounts.map(account => <option key={account.id} value={account.id}>{account.name} · {account.currency_code}</option>)}
               </select>
             </ExportForm>
-
           </section>
         </Surface>
         <DataReset />

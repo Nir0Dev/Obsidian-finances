@@ -24,9 +24,9 @@ async function saveExchange(_: string, form: FormData) {
 export async function ExchangeSettings({ user }: { user: string }) {
   const selection = await getDollarType(createServerSupabaseClient(), user).catch(() => null);
   const quote = selection ? await getQuote(selection) : null;
-  return <section aria-labelledby="exchange-title" className="mt-6">
-    <Surface className="p-5 sm:p-6">
-      <h2 id="exchange-title" className="text-lg">Tipo de cambio</h2>
+  return <section aria-labelledby="exchange-title" className="min-w-0">
+    <Surface className="h-full p-5 sm:p-6">
+      <h2 id="exchange-title" className="border-b border-[var(--line)] pb-4 text-lg font-medium text-[var(--ink)]">Tipo de cambio</h2>
       {selection ? <>
         <p className="mt-2 text-sm text-[var(--muted)]">Valor de venta para gastos fijos y pagos en otra moneda.</p>
         <ExchangeForm action={saveExchange} selection={selection}
