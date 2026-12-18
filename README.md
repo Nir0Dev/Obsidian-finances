@@ -1,51 +1,49 @@
-# Obsidian Finances 1.0
+# Obsidian Finances
 
-Aplicación de finanzas personales desarrollada como proyecto de portfolio full-stack. Organizá tus cuentas, registrá movimientos y planificá vencimientos y metas de ahorro en ARS y USD.
+Organizá tus cuentas, registrá ingresos y gastos y planificá tus próximos pagos y metas de ahorro. Obsidian Finances reúne tus finanzas personales en un panel con saldos y resúmenes separados por moneda.
 
-[Abrir Obsidian Finances](https://obsidian-finances.com)
+**[Abrir Obsidian Finances →](https://obsidian-finances.com/)**
 
-## Funcionalidades
+La aplicación ya está publicada en **Vercel**. Para usarla, abrí el sitio e iniciá sesión. No hace falta clonar el repositorio, instalar dependencias ni hacer un despliegue propio.
 
-| Sección | Qué podés hacer |
+## Qué podés hacer
+
+| Sección | Qué encontrás |
 | --- | --- |
-| Inicio | Consultar saldo y actividad, filtrar el resumen por mes y moneda, y abrir el próximo gasto fijo o los objetivos pendientes desde sus tarjetas. |
-| Patrimonio | Administrar cuentas propias y consultar el saldo actual, el importe reservado y el disponible. |
-| Movimientos | Registrar ingresos, gastos y transferencias entre cuentas de la misma moneda, con categorías propias. |
-| Gastos fijos | Programar gastos semanales, mensuales o anuales, consultar vencimientos y registrar pagos como egresos. |
-| Objetivos | Crear metas independientes o vinculadas a una cuenta, sumar aportes y ver el porcentaje de avance y el ahorro mensual sugerido. |
-| Ajustes | Personalizar métodos y categorías, exportar el extracto CSV e importar movimientos de CSV o Excel con una vista previa. |
+| Inicio | Saldos y actividad con filtros por mes y moneda, más accesos al próximo gasto fijo y a los objetivos pendientes. |
+| Patrimonio | Cuentas con saldo actual, importe reservado para objetivos y dinero disponible. |
+| Movimientos | Ingresos, gastos y transferencias entre cuentas de la misma moneda, con categorías propias. |
+| Gastos fijos | Vencimientos semanales, mensuales o anuales y registro de pagos como egresos. |
+| Objetivos | Metas independientes o vinculadas a una cuenta, aportes, avance y ahorro mensual sugerido. |
+| Ajustes | Métodos de pago, categorías e importación de CSV o Excel con vista previa; también podés exportar tus datos. |
 
-Las reservas de objetivos se descuentan del disponible que muestra Patrimonio. Los aportes se registran por separado de los movimientos bancarios.
+Los aportes a objetivos se registran aparte de los movimientos bancarios. Cuando una meta reserva dinero de una cuenta, esa reserva se refleja en el disponible sin cambiar el saldo de la cuenta.
 
-## Tecnología
+## Cómo está construida
 
-- Next.js con App Router, React, TypeScript y Tailwind CSS.
-- Clerk para autenticación y sesiones.
-- Supabase PostgreSQL con políticas de seguridad por fila para aislar los datos de cada usuario. Los importes se calculan en centavos y los totales se presentan por moneda.
-- Vercel para el entorno de producción.
+- **Interfaz:** Next.js (App Router), React, TypeScript y Tailwind CSS.
+- **Sesiones y datos:** Clerk para autenticación y Supabase/PostgreSQL para persistencia. Las políticas de seguridad por fila limitan el acceso a los datos de cada usuario.
+- **Importes:** se calculan en centavos y los totales se muestran por moneda.
 
-## Desarrollo local
+## Desarrollo local (opcional)
 
-1. Instalá Node.js 24 y pnpm.
-2. Copiá `.env.example` como `.env.local` y completá las variables de Clerk y Supabase de tu entorno de desarrollo. El cliente usa la clave pública de Supabase y el token de sesión de Clerk.
-3. Si usás una base descartable, aplicá los archivos de [migraciones](supabase/migrations) en orden. La migración base consolida el esquema inicial para bases nuevas. En una base ya existente, revisá primero su historial y aplicá las migraciones incrementales pendientes.
-4. Instalá las dependencias y arrancá la aplicación.
+Esta sección es para quienes quieran modificar o probar el código: no es necesaria para usar la aplicación publicada.
+
+1. Instalá Node.js 24 y pnpm 12.
+2. Copiá [`.env.example`](.env.example) a `.env.local` y usá credenciales de Clerk y Supabase de un entorno de desarrollo, no de producción.
+3. Para una base nueva y descartable, aplicá las [migraciones](supabase/migrations) en orden. Para una base existente, revisá su historial y aplicá solo las incrementales pendientes.
 
 ```bash
 pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Abrí [localhost:3000](http://localhost:3000). Iniciá sesión para acceder al panel.
+Abrí [localhost:3000](http://localhost:3000). Para comprobaciones locales podés ejecutar `pnpm lint`, `pnpm typecheck`, `pnpm test` y `pnpm build`.
 
-## Estructura
-
-- `src/app/` contiene las rutas y los layouts.
-- `src/features/` reúne el código por funcionalidad.
-- `src/components/` y `src/lib/` contienen componentes y utilidades compartidas.
-- `supabase/migrations/` contiene el esquema y sus cambios.
-- `tests/` agrupa las pruebas por funcionalidad.
-
-## Despliegue
-
-El proyecto usa despliegues manuales en Vercel desde la rama `main`. La configuración de Clerk y Supabase se administra en las variables de entorno del proyecto.
+| Ruta | Contenido |
+| --- | --- |
+| `src/app/` | Rutas y layouts |
+| `src/features/` | Módulos de la aplicación |
+| `src/components/` y `src/lib/` | Componentes y utilidades compartidas |
+| `supabase/migrations/` | Esquema y migraciones |
+| `tests/` | Pruebas por funcionalidad |
