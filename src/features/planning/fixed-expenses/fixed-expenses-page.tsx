@@ -1,5 +1,6 @@
 import { auth } from "@clerk/nextjs/server";
 import Link from "next/link";
+import { CurrencySwitch } from "@/components/currency-switch";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { Surface } from "@/components/surface";
@@ -69,12 +70,8 @@ async function Expenses({ searchParams }: { searchParams: SearchParams }) {
     <div className="flex flex-wrap justify-between gap-3">
       <div className="flex flex-wrap items-center gap-3">
         <p className="text-sm text-[var(--muted)]">{monthLabel(month)}</p>
-        <nav aria-label="Moneda de gastos fijos" className="summary-currency-switch">
-          {(["ARS", "USD"] as const).map(currency => <Link key={currency}
-            href={"/dashboard/fixed-expenses?moneda=" + currency} scroll={false}
-            aria-current={currency === viewCurrency ? "true" : undefined}
-            className="summary-currency-option">{currency}</Link>)}
-        </nav>
+        <CurrencySwitch label="Moneda de gastos fijos" value={viewCurrency}
+          hrefs={{ ARS: "/dashboard/fixed-expenses?moneda=ARS", USD: "/dashboard/fixed-expenses?moneda=USD" }} />
       </div>
       {accounts.length && categoryOptions.length
         ? <PlanForm plan="fixed" action="create" accounts={accountOptions} categories={categoryOptions} today={today} quote={quote} />

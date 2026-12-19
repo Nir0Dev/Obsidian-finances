@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useLayoutEffect, useRef } from "react";
 import { NewMovementActions } from "@/features/movements/transactions/new-movement-actions";
 
 const primaryLinks = [
@@ -39,12 +40,50 @@ function DashboardLink({ item, currentHref }: {
 
 export function DashboardNav() {
   const pathname = usePathname();
+  const navigationRef = useRef<HTMLElement>(null);
+  const indicatorRef = useRef<HTMLSpanElement>(null);
   const currentHref = [...primaryLinks, ...moreLinks].reduce<string | undefined>((current, { href }) =>
     isCurrent(pathname, href) && (!current || href.length > current.length) ? href : current, undefined);
   const moreIsCurrent = moreLinks.some(({ href }) => href === currentHref);
 
+  useLayoutEffect(() => {
+    const navigation = navigationRef.current;
+    const indicator = indicatorRef.current;
+    if (!navigation || !indicator) return;
+
+    const syncIndicator = () => {
+      const regular = navigation.querySelectorAll<HTMLElement>(
+        ".dashboard-navigation-primary > [aria-current=page], .dashboard-navigation-secondary > [aria-current=page]",
+      );
+      const more = navigation.querySelector<HTMLElement>(".dashboard-navigation-more[data-current] > summary");
+      const target = [...regular, more].find(element => element && element.offsetWidth > 0);
+      if (!target) {
+        delete indicator.dataset.visible;
+        return;
+      }
+      const bounds = navigation.getBoundingClientRect();
+      const active = target.getBoundingClientRect();
+      const x = active.left - bounds.left + navigation.scrollLeft;
+      const y = active.top - bounds.top + navigation.scrollTop;
+      indicator.style.transform = `translate(${x}px, ${y}px)`;
+      indicator.style.width = `${active.width}px`;
+      indicator.style.height = `${active.height}px`;
+      indicator.style.borderRadius = getComputedStyle(target).borderRadius;
+      indicator.dataset.visible = "true";
+    };
+
+    syncIndicator();
+    const observer = new ResizeObserver(syncIndicator);
+    observer.observe(navigation);
+    navigation.querySelectorAll<HTMLElement>(
+      ".dashboard-navigation-primary, .dashboard-navigation-secondary, .dashboard-navigation-primary > a, .dashboard-navigation-secondary > a, .dashboard-navigation-trigger",
+    ).forEach(element => observer.observe(element));
+    return () => observer.disconnect();
+  }, [pathname]);
+
   return (
-    <nav aria-label="Navegación principal" className="dashboard-navigation">
+    <nav ref={navigationRef} aria-label="Navegación principal" className="dashboard-navigation">
+      <span aria-hidden="true" ref={indicatorRef} className="dashboard-navigation-indicator" />
       <div className="dashboard-navigation-desktop-create">
         <NewMovementActions loadOnOpen className="dashboard-navigation-link dashboard-navigation-create button-create" />
       </div>
@@ -54,7 +93,7 @@ export function DashboardNav() {
       <div className="dashboard-navigation-secondary">
         {moreLinks.map(item => <DashboardLink key={item.href} item={item} currentHref={currentHref} />)}
       </div>
-      <details key={pathname} className="dashboard-navigation-more relative" data-current={moreIsCurrent || undefined}>
+      <details key={pathname} className="dashboard-navigation-more" data-current={moreIsCurrent || undefined}>
         <summary className="dashboard-navigation-trigger list-none" title="Más funciones">
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor">
             {[6, 12, 18].flatMap(y => [6, 12, 18].map(x => <circle key={x + "-" + y} cx={x} cy={y} r="1.5" />))}

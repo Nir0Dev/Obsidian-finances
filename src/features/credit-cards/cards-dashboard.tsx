@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { CurrencySwitch } from "@/components/currency-switch";
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { gsap } from "gsap";
 import { cardUsage, dayCountdown, statementDatesFor, statementReconciliation, summarizeCards } from "./domain";
@@ -115,7 +116,7 @@ export function CardsDashboard({data,onAction}:{data:CardsViewData;onAction:Card
   return <div className="cc-root" aria-label="Tarjetas de crédito"><Link className="cc-back" href="/dashboard">← Inicio</Link>
     <header className="cc-page-head"><div><h1>Tarjetas de crédito</h1><p>{data.cards.length} {data.cards.length===1?"tarjeta registrada":"tarjetas registradas"}</p></div><button className="button-primary" onClick={()=>open("create")}>Agregar tarjeta</button></header>
     <p className={notice?"cc-notice":"sr-only"} role="status">{notice}</p>
-    {data.cards.length>0&&<><section className="cc-summary" aria-labelledby="cc-overview"><div className="cc-summary-heading"><h2 id="cc-overview">Resumen de tarjetas</h2><div role="group" aria-label="Moneda del resumen" className="cc-toggle">{(["ARS","USD"] as const).map(c=><button key={c} aria-pressed={unit===c} onClick={()=>setUnit(c)}>{c}</button>)}</div></div>
+    {data.cards.length>0&&<><section className="cc-summary" aria-labelledby="cc-overview"><div className="cc-summary-heading"><h2 id="cc-overview">Resumen de tarjetas</h2><CurrencySwitch label="Moneda del resumen" value={unit} onChange={setUnit} /></div>
       <dl className="cc-big"><dt>Deuda total</dt><dd>{summary.debtCents===null?native("debtCents"):money(summary.debtCents,unit)}</dd></dl><dl className="cc-pair"><div><dt>Disponible total</dt><dd className="cc-green">{summary.availableCents===null?native("availableCents"):money(summary.availableCents,unit)}</dd></div><div><dt>Límite total</dt><dd>{summary.limitCents===null?native("limitCents"):money(summary.limitCents,unit)}</dd></div></dl>
       <Bar percent={summary.usedPercent} label="Uso consolidado de límites conocidos"/>
       {summary.partial&&<p className="cc-foot">Parcial · {summary.knownLimits} de {summary.count} tarjetas con límite.</p>}

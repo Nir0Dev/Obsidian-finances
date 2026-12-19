@@ -1,4 +1,4 @@
-.dashboard-navigation { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.dashboard-navigation { position: relative; isolation: isolate; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .dashboard-navigation-desktop-create, .dashboard-navigation-secondary { display: none; }
 .dashboard-navigation-primary {
   display: flex;
@@ -178,4 +178,29 @@
 @keyframes dashboard-options-in {
   from { opacity: 0; translate: 0 4px; }
   to { opacity: 1; translate: 0 0; }
+}
+
+/* Keep the highlight separate from the links, so hit targets and focus never move. */
+.dashboard-navigation-indicator {
+  position: absolute;
+  inset: 0 auto auto 0;
+  z-index: 1;
+  pointer-events: none;
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+  opacity: 0;
+}
+.dashboard-navigation-indicator[data-visible] { opacity: 1; }
+.dashboard-navigation:has(.dashboard-navigation-indicator[data-visible]) :is(
+  .dashboard-navigation-primary > [aria-current="page"],
+  .dashboard-navigation-secondary > [aria-current="page"],
+  .dashboard-navigation-more[data-current] > summary
+) { background: transparent; box-shadow: none; }
+.dashboard-navigation :is(.dashboard-navigation-primary, .dashboard-navigation-secondary) > a,
+.dashboard-navigation-trigger { position: relative; z-index: 2; }
+.dashboard-navigation-more { position: static; }
+.dashboard-navigation-more > .dashboard-navigation-panel { bottom: calc(100% + 10px); }
+@media (prefers-reduced-motion: no-preference) {
+  .dashboard-navigation-indicator { transition: transform 235ms cubic-bezier(.2, .75, .3, 1), width 235ms ease, height 235ms ease, border-radius 235ms ease, opacity 130ms ease; }
+  .dashboard-navigation-indicator:not([data-visible]) { transition: opacity 100ms ease; }
 }

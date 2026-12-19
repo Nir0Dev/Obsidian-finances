@@ -1,0 +1,48 @@
+.currency-switch {
+  --segment-width: 3.4rem;
+  display: inline-grid;
+  grid-template-columns: repeat(2, var(--segment-width));
+  position: relative;
+  isolation: isolate;
+  flex: none;
+  width: max-content;
+  align-self: center;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+}
+.currency-switch::before {
+  content: "";
+  position: absolute;
+  inset: 3px auto 3px 3px;
+  width: var(--segment-width);
+  pointer-events: none;
+  border-radius: inherit;
+  background: var(--action);
+  transition: transform 190ms cubic-bezier(.2,.8,.2,1);
+}
+.currency-switch[data-currency="USD"]::before { transform: translateX(100%); }
+.currency-switch > :is(button, a) {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  padding: 0;
+  background: transparent;
+  border-radius: inherit;
+  color: var(--muted);
+  font-size: .875rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: color 150ms ease;
+}
+.currency-switch > :is([aria-current="true"], [aria-pressed="true"]) { color: var(--action-ink); }
+.currency-switch > :focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+@media (prefers-reduced-motion: reduce) {
+  .currency-switch::before, .currency-switch > :is(button, a) { transition: none; }
+}
+@media (forced-colors: active) {
+  .currency-switch > :is([aria-current="true"], [aria-pressed="true"]) { outline: 2px solid Highlight; outline-offset: -3px; }
+}

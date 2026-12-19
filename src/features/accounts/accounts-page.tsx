@@ -12,7 +12,7 @@ import { summarizeConvertedPatrimony, summarizePatrimony, unassignedMovementsNet
 import { dollarTypes } from "@/features/exchange/exchange";
 import { getDollarType, getQuote, type Quote } from "@/features/exchange/exchange-server";
 import { AccountCard } from "./account-card";
-import Link from "next/link";
+import { CurrencySwitch } from "@/components/currency-switch";
 import { RetryLoad } from "@/components/retry-load";
 import { TransferAction } from "../movements/transfers/transfer-action";
 import { listAccountMethods, type AccountMethod } from "@/features/settings/account-methods";
@@ -150,13 +150,8 @@ async function AccountsContent({ searchParams }: { searchParams: SearchParams })
                   )}
                 </div>
               </dl>
-              <nav aria-label="Convertir moneda del patrimonio" className="patrimony-currency">
-                {(["ARS", "USD"] as const).map(option => (
-                  <Link key={option} href={`/dashboard/accounts?moneda=${option}`} scroll={false} aria-current={currency === option ? "true" : undefined}>
-                    {option}
-                  </Link>
-                ))}
-              </nav>
+              <CurrencySwitch label="Convertir moneda del patrimonio" className="patrimony-currency" value={currency}
+                hrefs={{ ARS: "/dashboard/accounts?moneda=ARS", USD: "/dashboard/accounts?moneda=USD" }} />
             </div>
           </Surface>
         </section>

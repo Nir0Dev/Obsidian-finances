@@ -1,5 +1,6 @@
 import { auth } from "@clerk/nextjs/server";
 import Link from "next/link";
+import { CurrencySwitch } from "@/components/currency-switch";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { Surface } from "@/components/surface";
@@ -248,12 +249,8 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
           </section>
 
           <section aria-labelledby="general-activity-title" className="grid gap-4 pt-5">
-            <nav aria-label="Moneda del saldo y del resumen mensual" className="summary-currency-switch justify-self-start">
-              {(["ARS", "USD"] as const).map(unit => <Link key={unit}
-                href={`/dashboard?mes=${month.value}&moneda=${unit}`} scroll={false}
-                aria-current={unit === balanceCurrency ? "true" : undefined}
-                className="summary-currency-option">{unit}</Link>)}
-            </nav>
+            <CurrencySwitch label="Moneda del saldo y del resumen mensual" className="justify-self-start" value={balanceCurrency}
+              hrefs={{ ARS: `/dashboard?mes=${month.value}&moneda=ARS`, USD: `/dashboard?mes=${month.value}&moneda=USD` }} />
             <h2 id="general-activity-title" className="text-lg font-medium tracking-tight text-[var(--ink)]">Actividad general</h2>
             <div className="overview-activity-layout">
               <Surface key={activity.currency} className="summary-activity min-w-0 p-5 sm:p-6">
