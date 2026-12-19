@@ -1,8 +1,8 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
-import { decimalToCents, formatMoney } from "@/lib/money";
-import type { listBalanceMovements } from "@/features/movements/transactions/transactions";
+import { formatMoney } from "@/lib/money";
+import type { DailyTrendPoint } from "@/features/overview/dashboard";
 
 type DayEntry = {
   day: number;
@@ -18,7 +18,7 @@ function signedMoney(cents: bigint, currency: string) {
 }
 
 export function MonthlyTrend({ movements, currency, month, now }: {
-  movements: Awaited<ReturnType<typeof listBalanceMovements>>;
+  movements: DailyTrendPoint[];
   currency: string;
   now: Date;
   month: { from: string; to: string; label: string };
@@ -46,12 +46,12 @@ export function MonthlyTrend({ movements, currency, month, now }: {
   let hasActivity = false;
 
   for (const movement of movements) {
-    if (movement.currency_code !== currency || movement.kind === "transfer") continue;
+    if (movement.kind === "transfer") continue;
     const time = Date.parse(movement.occurred_at);
     if (!(time >= start && time < end)) continue;
     const index = Math.floor((time - start) / dayMs);
     if (index < 0 || index >= totalDays) continue;
-    const amount = decimalToCents(movement.amount);
+    const amount = movement.cents;
     if (movement.kind === "income") {
       dailyIncome[index] += amount;
     } else {

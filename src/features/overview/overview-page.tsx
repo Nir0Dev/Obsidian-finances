@@ -18,6 +18,7 @@ import {
 } from "@/features/categories/categories";
 import {
   consolidateCurrentBalance,
+  consolidateDailyTrend,
   getDailyTrendMovements,
   summarizeDashboard,
   summarizeExpensesByCategory,
@@ -92,7 +93,8 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
   let summaries: CurrencySummary[] = [];
   let balanceCurrency = DEFAULT_PROFILE_CONFIG.default_currency;
   let quote: Quote | null = null;
-  let history: Awaited<ReturnType<typeof listBalanceMovements>> = [];
+  let trendCurrency = DEFAULT_PROFILE_CONFIG.default_currency;
+  let dailyMovements: ReturnType<typeof getDailyTrendMovements> = [];
   let categoryExpenses: CategoryExpense[] = [];
   let categoryIncomes: CategoryExpense[] = [];
   let accountRows: {
@@ -125,7 +127,7 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
 
     hasAccounts = accounts.length > 0 || balanceMovements.length > 0;
     const balances = calculateBalances(accounts, balanceMovements);
-    history = balanceMovements;
+    dailyMovements = getDailyTrendMovements(balanceMovements, month);
 
     summaries = summarizeDashboard(
       accounts,
@@ -133,8 +135,11 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
       monthlyMovements,
       unassignedMovementsNet(balanceMovements),
     );
-    balanceCurrency = requestedCurrency ?? profile.default_currency;
-    if (summaries.some(summary => summary.currency !== balanceCurrency && summary.balance !== 0n)) {
+    trendCurrency = profile.default_currency;
+    balanceCurrency = requestedCurrency ?? trendCurrency;
+    const needsBalanceQuote = summaries.some(summary => summary.currency !== balanceCurrency && summary.balance !== 0n);
+    const needsTrendQuote = dailyMovements.some(movement => movement.currency_code !== trendCurrency);
+    if (needsBalanceQuote || needsTrendQuote) {
       quote = await getQuote(profile.dollar_type);
     }
     categoryExpenses = summarizeExpensesByCategory(
@@ -198,7 +203,7 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
   }
 
   const currentBalance = consolidateCurrentBalance(summaries, balanceCurrency, quote?.rate ?? null);
-  const dailyTrend = getDailyTrendMovements(history, month, balanceCurrency);
+  const dailyTrend = consolidateDailyTrend(dailyMovements, trendCurrency, quote?.rate ?? null);
   const activity = summaries.find(summary => summary.currency === balanceCurrency)
     ?? { currency: balanceCurrency, balance: 0n, income: 0n, expense: 0n };
 
@@ -236,9 +241,9 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
         </div>
       ) : (
         <>
-          <section aria-label="Saldo actual" className="balance-highlight !block">
+          <section aria-label="Saldo actual y actividad por día" className="balance-highlight">
             <div className="min-w-0">
-              <span>Saldo actual · {balanceCurrency}{quote?.stale && " (estimado)"}</span>
+              <span>Saldo actual · {balanceCurrency}{quote?.stale && summaries.some(summary => summary.currency !== balanceCurrency && summary.balance !== 0n) && " (estimado)"}</span>
               {currentBalance === null ? (
                 <>
                   <p className="mt-2 text-sm">No hay cotización para convertir el saldo total.</p>
@@ -250,18 +255,26 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
                 <strong className="metric-display tabular-nums">{formatMoney(currentBalance, balanceCurrency)}</strong>
               )}
             </div>
-          </section>
-
-          <section aria-labelledby="daily-activity-title" className="grid gap-3 pt-5">
-            <h2 id="daily-activity-title" className="text-lg font-medium tracking-tight text-[var(--ink)]">Actividad por día · {balanceCurrency}</h2>
-            {dailyTrend.length > 0
-              ? <MonthlyTrend key={balanceCurrency} movements={dailyTrend} currency={balanceCurrency} month={month} now={now} />
-              : <p className="text-sm text-[var(--muted)]">Sin actividad en {balanceCurrency} este mes.</p>}
+            <div className="balance-daily-activity min-w-0">
+              <h2 className="text-sm font-medium text-white">Actividad por día · {trendCurrency}</h2>
+              {dailyTrend === null ? (
+                <p className="mt-2 text-sm text-white/85">No hay cotización para mostrar la actividad total.</p>
+              ) : dailyTrend.length > 0 ? (
+                <>
+                  {dailyMovements.some(movement => movement.currency_code !== trendCurrency) && (
+                    <p className="mt-1 text-xs text-white/85">Todas las cuentas · Conversión {quote?.stale ? "estimada" : "a la cotización actual"}</p>
+                  )}
+                  <MonthlyTrend key={trendCurrency} movements={dailyTrend} currency={trendCurrency} month={month} now={now} />
+                </>
+              ) : (
+                <p className="mt-2 text-sm text-white/85">Sin actividad este mes.</p>
+              )}
+            </div>
           </section>
 
           <div className="flex flex-wrap items-center gap-3 pt-5">
-            <span className="text-sm text-[var(--muted)]">Moneda del saldo y los gráficos</span>
-            <nav aria-label="Moneda del saldo y los gráficos" className="summary-currency-switch">
+            <span className="text-sm text-[var(--muted)]">Moneda del saldo y del resumen mensual</span>
+            <nav aria-label="Moneda del saldo y del resumen mensual" className="summary-currency-switch">
               {(["ARS", "USD"] as const).map(unit => <Link key={unit}
                 href={`/dashboard?mes=${month.value}&moneda=${unit}`} scroll={false}
                 aria-current={unit === balanceCurrency ? "true" : undefined}

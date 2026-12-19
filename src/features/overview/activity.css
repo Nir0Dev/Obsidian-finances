@@ -68,6 +68,11 @@
   border-radius: 14px;
   background: rgb(11 11 18 / .42);
 }
+.balance-daily-activity .monthly-trend {
+  padding: 8px 0 0;
+  border: 0;
+  background: transparent;
+}
 .monthly-trend-hit { cursor: pointer; outline: none; }
 .monthly-trend-hit:focus-visible { fill: rgb(255 255 255 / .08); }
 .monthly-trend-axis { position: relative; height: 16px; margin-top: 4px; margin-inline: 2.8%; }

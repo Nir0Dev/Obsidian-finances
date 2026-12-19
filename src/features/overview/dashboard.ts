@@ -116,10 +116,14 @@ export function consolidateCurrentBalance(
       total += summary.balance;
       continue;
     }
-    if (!rate || !/^\d{1,10}(?:\.\d{1,8})?$/.test(rate) || Number(rate) <= 0) return null;
+    if (!isUsableRate(rate)) return null;
     total += convertCents(summary.balance, summary.currency, currency, rate);
   }
   return total;
+}
+
+function isUsableRate(rate: string | null): rate is string {
+  return !!rate && /^\d{1,10}(?:\.\d{1,8})?$/.test(rate) && Number(rate) > 0;
 }
 
 type TrendMovement = Awaited<ReturnType<typeof listBalanceMovements>>[number];
@@ -127,12 +131,31 @@ type TrendMovement = Awaited<ReturnType<typeof listBalanceMovements>>[number];
 export function getDailyTrendMovements(
   movements: TrendMovement[],
   month: { from: string; to: string },
-  currency: "ARS" | "USD",
 ) {
   const start = Date.parse(month.from);
   const end = Date.parse(month.to);
   return movements.filter(movement => {
     const time = Date.parse(movement.occurred_at);
-    return movement.currency_code === currency && movement.kind !== "transfer" && time >= start && time < end;
+    return movement.kind !== "transfer" && time >= start && time < end;
   });
+}
+
+export type DailyTrendPoint = Pick<TrendMovement, "kind" | "occurred_at"> & { cents: bigint };
+
+export function consolidateDailyTrend(
+  movements: readonly TrendMovement[],
+  currency: "ARS" | "USD",
+  rate: string | null,
+): DailyTrendPoint[] | null {
+  const points: DailyTrendPoint[] = [];
+  for (const movement of movements) {
+    const cents = decimalToCents(movement.amount);
+    if (movement.currency_code === currency) {
+      points.push({ kind: movement.kind, occurred_at: movement.occurred_at, cents });
+    } else {
+      if (!isUsableRate(rate)) return null;
+      points.push({ kind: movement.kind, occurred_at: movement.occurred_at, cents: convertCents(cents, movement.currency_code, currency, rate) });
+    }
+  }
+  return points;
 }

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   consolidateCurrentBalance,
+  consolidateDailyTrend,
   getDailyTrendMovements,
   summarizeDashboard,
   summarizeExpensesByCategory,
@@ -311,7 +312,7 @@ test("no muestra un total parcial cuando falta el tipo de cambio", () => {
   assert.equal(consolidateCurrentBalance([ars, { ...usd, balance: 0n }], "ARS", null), 250000n);
 });
 
-test("el gráfico diario usa solo la moneda elegida y excluye traspasos y otros meses", () => {
+test("la tendencia diaria consolida ambas monedas y excluye traspasos y otros meses", () => {
   const row = (kind, amount, currency_code, occurred_at) => ({ kind, amount, currency_code, occurred_at, account_id: null });
   const moves = [
     row("income", "2.00", "USD", "2026-12-02T15:00:00Z"),
@@ -320,6 +321,11 @@ test("el gráfico diario usa solo la moneda elegida y excluye traspasos y otros 
     row("income", "3000.00", "ARS", "2027-01-01T03:00:00Z"),
   ];
   const month = { from: "2026-12-01T00:00:00-03:00", to: "2027-01-01T00:00:00-03:00" };
-  assert.deepEqual(getDailyTrendMovements(moves, month, "ARS"), [moves[1]]);
-  assert.deepEqual(getDailyTrendMovements(moves, month, "USD"), [moves[0]]);
+  const selected = getDailyTrendMovements(moves, month);
+  assert.deepEqual(selected, moves.slice(0, 2));
+  assert.deepEqual(consolidateDailyTrend(selected, "ARS", "1000").map(point => point.cents), [200000n, 150000n]);
+  assert.deepEqual(consolidateDailyTrend(selected, "USD", "1000").map(point => point.cents), [200n, 150n]);
+  assert.equal(consolidateDailyTrend(selected, "ARS", null), null);
+  assert.equal(consolidateDailyTrend(selected, "USD", "0"), null);
+  assert.equal(consolidateDailyTrend([moves[0]], "USD", null)[0].cents, 200n);
 });
