@@ -18,7 +18,7 @@ export async function PlanningPreview({ userId, now }: { userId: string; now: Da
   const pending = goals?.filter(goal => decimalToCents(goal.saved) < decimalToCents(goal.amount));
   const days = upcoming ? (Date.parse(upcoming.due) - Date.parse(today)) / 86400000 : 0;
 
-  return <div className="grid min-w-0 gap-4 md:grid-cols-2">
+  return <div className="overview-planning-cards grid min-w-0 gap-4 md:grid-cols-2">
     <Link href="/dashboard/fixed-expenses" className={card}>
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-lg font-medium">Próximo gasto fijo</h2>

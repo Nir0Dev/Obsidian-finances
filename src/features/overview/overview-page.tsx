@@ -247,29 +247,24 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
             </div>
           </section>
 
-          <div className="flex flex-wrap items-center gap-3 pt-5">
-            <span className="text-sm text-[var(--muted)]">Moneda del saldo y del resumen mensual</span>
-            <nav aria-label="Moneda del saldo y del resumen mensual" className="summary-currency-switch">
+          <section aria-labelledby="general-activity-title" className="grid gap-4 pt-5">
+            <nav aria-label="Moneda del saldo y del resumen mensual" className="summary-currency-switch justify-self-start">
               {(["ARS", "USD"] as const).map(unit => <Link key={unit}
                 href={`/dashboard?mes=${month.value}&moneda=${unit}`} scroll={false}
                 aria-current={unit === balanceCurrency ? "true" : undefined}
                 className="summary-currency-option">{unit}</Link>)}
             </nav>
-          </div>
-
-          <section aria-label="Actividad general del mes" className="grid gap-4 pt-5">
-            <h2 className="text-lg font-medium tracking-tight text-[var(--ink)]">Actividad general</h2>
-            <Surface key={activity.currency} className="summary-activity min-w-0 p-5 sm:p-6">
-              <h3 className="text-base font-medium text-[var(--ink)]">Actividad en {activity.currency}</h3>
-              <ActivityChart summary={activity}
-                expenses={categoryExpenses.filter(item => item.currency === activity.currency)}
-                incomes={categoryIncomes.filter(item => item.currency === activity.currency)} />
-            </Surface>
+            <h2 id="general-activity-title" className="text-lg font-medium tracking-tight text-[var(--ink)]">Actividad general</h2>
+            <div className="overview-activity-layout">
+              <Surface key={activity.currency} className="summary-activity min-w-0 p-5 sm:p-6">
+                <h3 className="text-base font-medium text-[var(--ink)]">Actividad en {activity.currency}</h3>
+                <ActivityChart summary={activity}
+                  expenses={categoryExpenses.filter(item => item.currency === activity.currency)}
+                  incomes={categoryIncomes.filter(item => item.currency === activity.currency)} />
+              </Surface>
+              <div className="overview-activity-planning">{planning}</div>
+            </div>
           </section>
-
-          <p className="mt-3 text-xs text-[var(--muted)]">El resultado es ingresos menos gastos del mes, sin transferencias. El saldo total incluye todos los movimientos, independientemente del mes elegido.</p>
-
-          <div className="pt-6">{planning}</div>
 
           <section aria-labelledby="recent-title" className="min-w-0 pt-6">
             <Surface className="p-5 sm:p-6">

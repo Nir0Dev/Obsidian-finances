@@ -121,9 +121,6 @@ async function AccountsContent({ searchParams }: { searchParams: SearchParams })
         <h1 className="text-2xl text-[var(--ink)] sm:text-3xl">
           Patrimonio
         </h1>
-        <p className="mt-3 max-w-2xl text-sm leading-6 text-[var(--muted)]">
-          Saldo total de tus cuentas y de los movimientos sin método de pago, distribución y transferencias, con conversión entre ARS y USD.
-        </p>
         {!loadError && accounts.length > 0 && <div className="mt-4 flex flex-wrap items-center gap-3">
           <NewMovementActions accounts={accounts} categories={categories} quote={quote} />
         </div>}

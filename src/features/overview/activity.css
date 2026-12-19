@@ -4,6 +4,14 @@
 .summary-currency-option:hover { background: var(--raised); color: var(--ink); }
 .summary-currency-option[aria-current] { background: var(--action); color: var(--action-ink); }
 .summary-activity { background: var(--panel); border-color: var(--line); }
+.overview-activity-layout { display: grid; min-width: 0; gap: 1.5rem; }
+.overview-activity-planning { min-width: 0; }
+@media (min-width: 1024px) {
+  .overview-activity-layout { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 1rem; }
+  .overview-activity-planning { display: grid; }
+  .overview-activity-planning > .overview-planning-cards { grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(2, minmax(min-content, 1fr)); }
+  .overview-activity-layout > .summary-activity .patrimony-chart-content { gap: clamp(16px, 2vw, 32px); }
+}
 .activity-view-switch { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-bottom: 24px; width: 100%; }
 .activity-view-switch button { min-height: 44px; padding: 8px 14px; border-radius: 999px; color: var(--muted); font-size: 14px; font-weight: 500; }
 .activity-view-switch button:hover { color: var(--ink); background: var(--raised); }
