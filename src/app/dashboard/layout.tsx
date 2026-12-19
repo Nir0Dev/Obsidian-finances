@@ -2,7 +2,7 @@ import { auth } from "@clerk/nextjs/server";
 import { Suspense } from "react";
 import { AuthControls } from "@/features/auth/auth-controls";
 import { Brand } from "@/components/brand";
-import { DashboardNav, MobileAlertsLink } from "@/components/dashboard-nav";
+import { DashboardNav } from "@/components/dashboard-nav";
 import { DropdownGuard } from "@/components/dropdown-guard";
 import { UnassignedMovementsAlert } from "@/features/alerts/unassigned-movements-alert";
 import "./navigation.css";
@@ -31,7 +31,6 @@ async function PrivateDashboardLayout({ children }: Readonly<{ children: React.R
         <div className="dashboard-mobile-header flex items-center justify-between gap-x-4 border-b border-[var(--line)] bg-[var(--sidebar)] px-4 py-4 sm:px-10 lg:contents">
           <div className="dashboard-header-brand min-w-0"><Brand /></div>
           <div className="account-menu-position flex items-center gap-1 lg:block">
-            <MobileAlertsLink />
             <AuthControls />
           </div>
         </div>
