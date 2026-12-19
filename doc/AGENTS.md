@@ -33,6 +33,12 @@ Before changing Next.js behavior, consult the installed guides in `node_modules/
 
 Run `node --test` for the full Node.js suite or `pnpm test:transfers` for transfers alone. Name tests `tests/<feature>/<name>.test.mjs`. Add regression cases for bug fixes, including currency boundaries and duplicate submissions where relevant. Report simulated database checks separately from verification with two real Clerk sessions.
 
+- Cuando el usuario pida correr pruebas con TestSprite, levantar la versión actual de la aplicación en esta PC, en localhost, y usar la CLI de TestSprite con su túnel integrado. No desplegar a Vercel ni publicar la app o el puerto para ejecutar las pruebas.
+- Ejecutar todos los casos que el usuario solicite. Si no especifica casos, correr los casos guardados pertinentes al cambio y los adicionales necesarios para verificarlo; para una validación general, correr la suite guardada completa.
+- Antes de iniciar, verificar que la app responde en localhost y que el proyecto y el entorno de la CLI apuntan a esa instancia. Usar usuarios temporales y datos de prueba; para casos que escriben o borran datos, usar una base aislada por defecto y no usar la base real sin autorización explícita para esa corrida.
+- Al terminar, informar aprobados, fallidos y bloqueados por separado. Si falla el servidor o el túnel, no contar los casos bloqueados como fallos funcionales ni como aprobados. Cerrar el túnel y detener únicamente el servidor iniciado para las pruebas.
+
+
 ## Financial Data and Access
 
 Derive ownership from the authenticated Clerk session in every sensitive server action. Use the existing Supabase client with row-level security enabled. Keep ARS and USD totals separate. Transfers must update both accounts atomically and preserve their combined balance. Obtain approval before applying remote migrations or changing remote data.

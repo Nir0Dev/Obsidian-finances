@@ -264,10 +264,10 @@ export async function listOwnMonthlyMovements(
   return rows;
 }
 
-export type MovementDay = {
+export type MovementDay<T = MovementFeedItem> = {
   key: string;
   label: string;
-  items: MovementFeedItem[];
+  items: T[];
 };
 
 const dayKeyFormatter = new Intl.DateTimeFormat("en-US", {
@@ -282,10 +282,10 @@ const dayLabelFormatter = new Intl.DateTimeFormat("es-AR", {
   dateStyle: "long",
 });
 
-export function groupMovementFeedByDay(
-  items: MovementFeedItem[],
-): MovementDay[] {
-  const days = new Map<string, MovementDay>();
+export function groupMovementFeedByDay<T extends { data: { occurred_at: string } }>(
+  items: T[],
+): MovementDay<T>[] {
+  const days = new Map<string, MovementDay<T>>();
 
   for (const item of items) {
     const date = new Date(item.data.occurred_at);

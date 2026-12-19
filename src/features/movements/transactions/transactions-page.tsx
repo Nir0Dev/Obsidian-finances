@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { auth } from "@clerk/nextjs/server";
 import { Suspense } from "react";
 import { Surface } from "@/components/surface";
@@ -14,15 +15,19 @@ import {
   type Category,
 } from "@/features/categories/categories";
 import {
-  listOwnTransactions,
-  mergeMovementFeed,
   transactionErrorMessage,
-  type Transaction,
   groupMovementFeedByDay,
 } from "@/features/movements/transactions/transactions";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { MovementCard } from "./movement-card";
 import { RetryLoad } from "@/components/retry-load";
+import { dashboardMonth, dashboardMonths } from "@/features/overview/dashboard-month";
+import { MovementFiltersForm } from "./movement-filters-form";
+import { TransferHistoryCard } from "./transfer-history-card";
+import {
+  buildMovementHistory, filterMovementHistory, listMovementHistory, movementHistoryHref, readMovementFilters,
+  type HistoryRow, type TransferReceipt,
+} from "./movement-history";
 
 
 type SearchParams = Promise<
@@ -54,18 +59,20 @@ async function TransactionsContent({
 }) {
   const { userId } = await auth.protect();
   const params = await searchParams;
-  const unassigned = params.metodo === "sin-asignar";
+  const filters = readMovementFilters(params);
+  const unassigned = filters.method === "sin-asignar";
+  const filtered = Object.values(filters).some(Boolean);
   let accounts: Account[] = [];
   let categories: Category[] = [];
-  let transactions: Transaction[] = [];
+  let history: [HistoryRow[], TransferReceipt[]] = [[], []];
   let loadError: string | null = null;
 
   try {
     const client = createServerSupabaseClient();
-    [accounts, categories, transactions] = await Promise.all([
+    [accounts, categories, history] = await Promise.all([
       listOwnAccounts(client, userId),
       listOwnCategories(client, userId),
-      listOwnTransactions(client, userId, undefined, unassigned),
+      listMovementHistory(client, userId),
     ]);
   } catch (error) {
     loadError =
@@ -76,8 +83,13 @@ async function TransactionsContent({
           : transactionErrorMessage(error);
   }
 
-  const movements = mergeMovementFeed(transactions);
-  const days = groupMovementFeedByDay(movements);
+  const months = dashboardMonths(history[0], [dashboardMonth(undefined).value, ...(filters.month ? [filters.month] : [])]);
+  const movements = filterMovementHistory(buildMovementHistory(...history, categories), filters, accounts, categories);
+  const pageSize = 50;
+  const pageCount = Math.max(1, Math.ceil(movements.length / pageSize));
+  const page = typeof params.pagina === "string" && /^\d+$/.test(params.pagina)
+    ? Math.max(1, Math.min(pageCount, Number(params.pagina))) : 1;
+  const days = groupMovementFeedByDay(movements.slice((page - 1) * pageSize, page * pageSize));
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -88,10 +100,11 @@ async function TransactionsContent({
       </header>
 
       <div className="pt-6">
+        {!loadError && <MovementFiltersForm key={movementHistoryHref(filters)} filters={filters} months={months} accounts={accounts} categories={categories} />}
         <section aria-labelledby="movements-title" className="min-w-0">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <h2 id="movements-title" className="text-lg font-medium text-[var(--ink)]">
-              {unassigned ? "Movimientos sin método de pago" : "Movimientos recientes"}
+              {unassigned ? "Movimientos sin método de pago" : filtered ? "Resultados" : "Movimientos recientes"}
             </h2>
           </div>
 
@@ -105,10 +118,7 @@ async function TransactionsContent({
           ) : movements.length === 0 ? (
             <Surface className="p-5 sm:p-6">
               <p className="text-sm font-medium text-[var(--ink)]">
-                Todavía no tenés movimientos.
-              </p>
-              <p className="mt-1 text-sm text-[var(--muted)]">
-                Registrá un ingreso o un gasto para empezar tu historial.
+                {filtered ? "No hay movimientos que coincidan con los filtros." : "Todavía no tenés movimientos."}
               </p>
             </Surface>
           ) : (
@@ -121,7 +131,9 @@ async function TransactionsContent({
                   <Surface>
                     <ul role="list" className="divide-y divide-[var(--line)]">
                       {day.items.map((item) => (
-                        <MovementCard key={`${item.type}-${item.data.id}`} item={item} accounts={accounts} categories={categories} />
+                        item.type === "transfer"
+                          ? <TransferHistoryCard key={`transfer-${item.data.id}`} item={item} accounts={accounts} categories={categories} />
+                          : <MovementCard key={`transaction-${item.data.id}`} item={item} accounts={accounts} categories={categories} />
                       ))}
                     </ul>
                   </Surface>
@@ -130,11 +142,12 @@ async function TransactionsContent({
             </div>
           )}
 
-          {!loadError && movements.length === 100 && (
-            <p className="mt-4 text-xs text-[var(--muted)]">
-              Se muestran los 100 movimientos más recientes. Los saldos
-              consideran todos.
-            </p>
+          {!loadError && pageCount > 1 && (
+            <nav aria-label="Paginación de movimientos" className="mt-4 flex flex-wrap items-center gap-3">
+              {page > 1 && <Link className="button-secondary" href={movementHistoryHref(filters, page - 1)}>Anterior</Link>}
+              <span className="text-sm text-[var(--muted)]">Página {page} de {pageCount}</span>
+              {page < pageCount && <Link className="button-secondary" href={movementHistoryHref(filters, page + 1)}>Siguiente</Link>}
+            </nav>
           )}
         </section>
       </div>
