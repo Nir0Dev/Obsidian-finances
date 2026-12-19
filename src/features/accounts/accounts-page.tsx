@@ -2,13 +2,13 @@ import { auth } from "@clerk/nextjs/server";
 import { Suspense } from "react";
 import { Surface } from "@/components/surface";
 import { accountErrorMessage, listOwnAccounts, formatAccountBalance, type Account, type AccountKind } from "@/features/accounts/accounts";
-import { calculateBalances, centsToDecimal, decimalToCents, formatMoney } from "@/lib/money";
+import { centsToDecimal, decimalToCents, formatMoney } from "@/lib/money";
 import { listGoals } from "@/features/planning/planning";
 import { listBalanceMovements, transactionErrorMessage, TransactionDataError } from "@/features/movements/transactions/transactions";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { NewAccountAction } from "./new-account-action";
 import { PatrimonyChart } from "@/features/accounts/patrimony-chart";
-import { summarizeConvertedPatrimony, summarizePatrimony, unassignedMovementsNet, type UnassignedNet } from "@/features/accounts/patrimony";
+import { derivePatrimonyAccounts, summarizeConvertedPatrimony, summarizePatrimony, unassignedMovementsNet, type UnassignedNet } from "@/features/accounts/patrimony";
 import { dollarTypes } from "@/features/exchange/exchange";
 import { getDollarType, getQuote, type Quote } from "@/features/exchange/exchange-server";
 import { AccountCard } from "./account-card";
@@ -58,11 +58,10 @@ async function AccountsContent({ searchParams }: { searchParams: SearchParams })
       listAccountTemplates(client, userId), listAccountMethods(client, userId), listGoals(client, userId),
       getDollarType(client, userId).then(getQuote).catch(() => null),
     ]);
-    accounts = ownAccounts;
+    ({ accounts, balances } = derivePatrimonyAccounts(ownAccounts, movements));
     templates = ownTemplates;
     methods = ownMethods;
     quote = currentQuote;
-    balances = calculateBalances(accounts, movements);
     unassignedNet = unassignedMovementsNet(movements);
     for (const goal of goals) {
       if (goal.account_id) reservations.set(goal.account_id, (reservations.get(goal.account_id) ?? 0n) + decimalToCents(goal.saved));

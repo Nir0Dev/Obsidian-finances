@@ -1,4 +1,4 @@
-import { decimalToCents } from "../../lib/money.ts";
+import { calculateBalances, decimalToCents, type BalanceMovement } from "../../lib/money.ts";
 import { convertCents } from "../exchange/exchange.ts";
 import type { Account } from "./accounts.ts";
 
@@ -14,6 +14,12 @@ export type PatrimonySummary = {
     endBp: number;
   }[];
 };
+
+export function derivePatrimonyAccounts(ownAccounts: Account[], movements: BalanceMovement[]) {
+  // Calculate all ledger entries before hiding credit accounts; card payments still debit cash/bank.
+  const balances = calculateBalances(ownAccounts, movements);
+  return { accounts: ownAccounts.filter(account => account.kind !== "credit"), balances };
+}
 
 export type UnassignedNet = Map<string, bigint>;
 
