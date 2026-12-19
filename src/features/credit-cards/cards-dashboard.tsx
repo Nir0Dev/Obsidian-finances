@@ -50,25 +50,54 @@ function Plastic({card,statements,today,open,mobile=false}:{card:CardView;statem
 function MobileDeck({data,open}:{data:CardsViewData;open:Open}){
   const [index,setIndex]=useState(0);
   const i=Math.max(0,Math.min(index,data.cards.length-1));const card=data.cards[i];
-  const ref=useRef<HTMLDivElement>(null),origin=useRef<{x:number;y:number;id:number}|null>(null),direction=useRef(0);
+  const ref=useRef<HTMLDivElement>(null);
+  const origin=useRef<{x:number;y:number;id:number;axis:"x"|"y"|null}|null>(null);
+  const direction=useRef(0);
+  const follow=useRef<((value:number)=>void)|null>(null);
+  const face=()=>ref.current?.querySelector<HTMLElement>(".cc-physical");
   function move(step:number){
     if(data.cards.length<=1)return;
     direction.current=step;setIndex((i+step+data.cards.length)%data.cards.length);
   }
-  function end(e:PointerEvent<HTMLDivElement>){
-    const o=origin.current;origin.current=null;
-    if(!o||o.id!==e.pointerId)return;const dx=e.clientX-o.x,dy=e.clientY-o.y;
-    if(Math.abs(dx)>42&&Math.abs(dx)>Math.abs(dy)*1.45)move(dx<0?1:-1);
+  function begin(e:PointerEvent<HTMLDivElement>){
+    if(data.cards.length<2||!e.isPrimary||e.button!==0||(e.target as HTMLElement).closest("button,a,input,select"))return;
+    const target=face();
+    if(!target)return;
+    origin.current={x:e.clientX,y:e.clientY,id:e.pointerId,axis:null};
+    const reduced=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if(!reduced){gsap.killTweensOf(target);gsap.set(target,{clearProps:"opacity"});follow.current=gsap.quickTo(target,"x",{duration:.14,ease:"power2.out"});}
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }
+  function drag(e:PointerEvent<HTMLDivElement>){
+    const o=origin.current;
+    if(!o||o.id!==e.pointerId)return;
+    const dx=e.clientX-o.x,dy=e.clientY-o.y;
+    if(!o.axis&&Math.max(Math.abs(dx),Math.abs(dy))>=8)o.axis=Math.abs(dx)>Math.abs(dy)*1.25?"x":"y";
+    if(o.axis!=="x")return;
+    const width=face()?.offsetWidth??180;
+    follow.current?.(Math.max(-width*.56,Math.min(width*.56,dx*.88)));
+  }
+  function end(e:PointerEvent<HTMLDivElement>,cancelled=false){
+    const o=origin.current;
+    if(!o||o.id!==e.pointerId)return;
+    origin.current=null;follow.current=null;
+    const dx=e.clientX-o.x,dy=e.clientY-o.y,target=face();
+    if(target)gsap.killTweensOf(target);
+    if(!cancelled&&o.axis!=="y"&&Math.abs(dx)>42&&Math.abs(dx)>Math.abs(dy)*1.45){move(dx<0?1:-1);return;}
+    if(target&&!window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+      gsap.to(target,{x:0,duration:.25,ease:"power3.out",clearProps:"transform"});
   }
   useLayoutEffect(()=>{
-    if(!ref.current||!direction.current||window.matchMedia("(prefers-reduced-motion: reduce)").matches)return;
-    const tween=gsap.fromTo(ref.current,{xPercent:direction.current*7,rotation:direction.current*0.8,opacity:.7},{xPercent:0,rotation:0,opacity:1,duration:.24,ease:"power2.out",clearProps:"transform,opacity"});
+    const target=ref.current?.querySelector<HTMLElement>(".cc-physical");
+    if(!target||!direction.current)return;
+    if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){gsap.set(target,{clearProps:"transform,opacity"});return;}
+    const tween=gsap.fromTo(target,{x:0,xPercent:direction.current*19,opacity:.82},{x:0,xPercent:0,opacity:1,duration:.30,ease:"power3.out",clearProps:"transform,opacity"});
     return ()=>{tween.kill();};
   },[i]);
   if(!card)return null;
   return <div className="cc-mobile" role="region" aria-roledescription="carrusel" aria-label="Tus tarjetas de crédito" tabIndex={data.cards.length>1?0:undefined}
     onKeyDown={e=>{if(e.target!==e.currentTarget||data.cards.length<2)return;if(e.key==="ArrowRight"||e.key==="ArrowLeft"){e.preventDefault();move(e.key==="ArrowRight"?1:-1);}}}>
-    <div className="cc-stack" data-many={data.cards.length>1} onPointerDown={e=>{if(!e.isPrimary||e.button!==0||(e.target as HTMLElement).closest("button,a,input,select"))return;origin.current={x:e.clientX,y:e.clientY,id:e.pointerId};e.currentTarget.setPointerCapture(e.pointerId);}} onPointerUp={end} onPointerCancel={()=>{origin.current=null;}}>
+    <div className="cc-stack" data-many={data.cards.length>1} onPointerDown={begin} onPointerMove={drag} onPointerUp={end} onPointerCancel={e=>end(e,true)} onLostPointerCapture={e=>end(e,true)}>
       {data.cards.length>1&&<div aria-hidden="true" className="cc-peek" data-network={data.cards[(i+1)%data.cards.length].network}/>}
       <div ref={ref}><Plastic mobile card={card} statements={data.statements.filter(s=>s.accountId===card.id)} today={data.today} open={open}/></div>
     </div>

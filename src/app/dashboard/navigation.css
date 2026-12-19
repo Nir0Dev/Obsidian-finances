@@ -157,3 +157,25 @@
   font-weight: 700;
   line-height: 13px;
 }
+
+/* Animate the glyph, not the target under the pointer. */
+@media (prefers-reduced-motion: no-preference) {
+  .dashboard-navigation :is(.dashboard-navigation-link, .dashboard-navigation-trigger) > svg {
+    transition: transform 160ms ease-out;
+  }
+  .dashboard-navigation :is(.dashboard-navigation-link, .dashboard-navigation-trigger):active > svg {
+    transform: scale(.9);
+  }
+  .dashboard-navigation-more[open] .dashboard-navigation-panel {
+    animation: dashboard-options-in 150ms ease-out;
+  }
+  @media (hover: hover) {
+    .dashboard-navigation :is(.dashboard-navigation-link, .dashboard-navigation-trigger):hover:not(:active) > svg {
+      transform: translateY(-1px) scale(1.06);
+    }
+  }
+}
+@keyframes dashboard-options-in {
+  from { opacity: 0; translate: 0 4px; }
+  to { opacity: 1; translate: 0 0; }
+}

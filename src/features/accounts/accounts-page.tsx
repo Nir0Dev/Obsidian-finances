@@ -123,7 +123,7 @@ async function AccountsContent({ searchParams }: { searchParams: SearchParams })
         <section aria-labelledby="patrimony-title" className="pt-6">
           <h2 id="patrimony-title" className="sr-only">Saldo total del patrimonio</h2>
           <Surface className="p-5 sm:p-6">
-            <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="patrimony-balance-header">
               <dl className="min-w-0">
                 <div>
                   <dt className="text-sm text-[var(--muted)]">Saldo total{needsConversion && canConvert ? ` convertido a ${currency}` : ` en ${currency}`}</dt>

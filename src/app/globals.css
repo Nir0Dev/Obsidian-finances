@@ -66,7 +66,7 @@ input::placeholder, textarea::placeholder { color: var(--subtle); opacity: 1; }
     linear-gradient(currentColor, currentColor) center / 2px 12px no-repeat;
 }
 
-.button-primary:not(:disabled):active, .button-secondary:not(:disabled):active { transform: translateY(1px); box-shadow: 0 1px 2px rgb(0 0 0 / .2); }
+.button-primary:not(:disabled):active, .button-secondary:not(:disabled):active { transform: scale(.98); box-shadow: 0 1px 2px rgb(0 0 0 / .2); }
 .button-primary:disabled, .button-secondary:disabled { opacity: .5; cursor: not-allowed; box-shadow: none; }
 button:enabled, select:enabled { cursor: pointer; }
 dialog { box-shadow: 0 24px 80px rgb(0 0 0 / .48); }
@@ -91,7 +91,11 @@ dialog button[aria-label="Cerrar ventana"] { display: inline-flex; align-items: 
 details button { min-height: 44px; }
 input, select, textarea { min-width: 0; }
 @media (max-width: 639px) { input, select, textarea { font-size: 16px; } }
-@media (hover: hover) {
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .button-primary:not(:disabled):not(:active):hover, .button-secondary:not(:disabled):not(:active):hover { transform: translateY(-1px); box-shadow: 0 3px 6px rgb(0 0 0 / .25); }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { transition-duration: 0.01ms !important; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .button-primary:not(:disabled):active, .button-secondary:not(:disabled):active { transform: none; }
+}

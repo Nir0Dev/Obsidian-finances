@@ -34,7 +34,14 @@
   .patrimony-chart-amount { font-size: 14px; }
 }
 @media (min-width: 640px) { .patrimony-distribution { padding: 32px; } }
-.patrimony-currency { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 999px; }
+.patrimony-balance-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: clamp(.5rem, 2vw, 1rem);
+}
+.patrimony-balance-header dl { min-inline-size: 0; overflow-wrap: anywhere; }
+.patrimony-currency { justify-self: end; display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 999px; }
 .patrimony-currency a { display: inline-flex; align-items: center; justify-content: center; min-width: 64px; min-height: 44px; padding: 8px 12px; border-radius: 999px; font-size: 14px; font-weight: 600; color: var(--muted); }
 .patrimony-currency a:hover { color: var(--ink); background: var(--raised); }
 .patrimony-currency a[aria-current="true"] { color: var(--action-ink); background: var(--action); }
