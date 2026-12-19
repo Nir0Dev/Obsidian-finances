@@ -1,6 +1,6 @@
 .summary-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding-top: 20px; }
 .summary-currency-switch { display: inline-flex; flex-shrink: 0; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); }
-.summary-currency-option { display: grid; place-items: center; min-height: 40px; min-width: 64px; padding: 8px 16px; border-radius: 999px; color: var(--muted); font-size: 14px; font-weight: 600; transition: background-color 140ms ease, color 140ms ease; }
+.summary-currency-option { display: grid; place-items: center; min-height: 44px; min-width: 64px; padding: 8px 16px; border-radius: 999px; color: var(--muted); font-size: 14px; font-weight: 600; transition: background-color 140ms ease, color 140ms ease; }
 .summary-currency-option:hover { background: var(--raised); color: var(--ink); }
 .summary-currency-option[aria-current] { background: var(--action); color: var(--action-ink); }
 .summary-activity { background: var(--panel); border-color: var(--line); }
@@ -42,9 +42,10 @@
 .balance-highlight strong { display: block; margin-top: 6px; font-family: var(--font-doto), var(--font-inter), system-ui, sans-serif; font-size: clamp(1.65rem, 3vw, 2.5rem); font-weight: 700; letter-spacing: -.02em; line-height: 1.2; overflow-wrap: anywhere; }
 .balance-highlight > div:only-child { grid-column: 1 / -1; }
 .balance-highlight > span, .balance-highlight > div > span, .balance-highlight figcaption { color: #f3ecff; font-size: 14px; }
-.balance-highlight svg { display: block; width: 100%; height: auto; overflow: visible; }
-.balance-highlight figcaption { margin-top: 8px; font-size: 12px; min-height: 1.4em; }
-.balance-highlight polyline { filter: drop-shadow(0 1px 6px rgb(56 189 248 / .45)); }
+.monthly-trend svg { display: block; width: 100%; height: auto; overflow: visible; }
+.monthly-trend figcaption { margin-top: 8px; font-size: 12px; min-height: 1.4em; }
+.monthly-trend polyline { filter: drop-shadow(0 1px 6px rgb(56 189 248 / .45)); }
+.summary-monthly-trend:empty { display: none; }
 .monthly-trend {
   min-width: 0;
   padding: 12px 14px 10px;

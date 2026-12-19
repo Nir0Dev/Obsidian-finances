@@ -46,7 +46,6 @@ type RecentEntry = {
   id: string;
   occurredAt: string;
   createdAt: string;
-  currency: string;
   title: string;
   detail: string;
   amount: string;
@@ -160,7 +159,6 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
       id: transaction.id,
       occurredAt: transaction.occurred_at,
       createdAt: transaction.created_at,
-      currency: transaction.currency_code,
       title:
         categoryNames.get(transaction.category_id) ??
         (transaction.kind === "income" ? "Ingreso" : "Gasto"),
@@ -173,7 +171,6 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
         )}`,
       kind: transaction.kind,
     }))
-      .filter(entry => entry.currency === currency)
       .sort(
         (a, b) =>
           Date.parse(b.occurredAt) - Date.parse(a.occurredAt) ||
@@ -189,9 +186,7 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
           : transactionErrorMessage(error);
   }
 
-  summaries = [summaries.find(summary => summary.currency === currency) ?? { currency, balance: 0n, income: 0n, expense: 0n }];
-  categoryExpenses = categoryExpenses.filter(item => item.currency === currency);
-  accountRows = accountRows.filter(account => account.currency === currency);
+  const currentBalance = summaries.find(summary => summary.currency === currency)?.balance ?? 0n;
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -200,12 +195,6 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
         {!loadError && months.length > 0 && (
           <div className="summary-controls">
             <DashboardMonthSelect value={month.value} months={months} currency={currency} />
-            <nav aria-label="Moneda del resumen" className="summary-currency-switch">
-              {(["ARS", "USD"] as const).map(unit => <Link key={unit}
-                href={`/dashboard?mes=${month.value}&moneda=${unit}`} scroll={false}
-                aria-current={unit === currency ? "true" : undefined}
-                className="summary-currency-option">{unit}</Link>)}
-            </nav>
           </div>
         )}
       </header>
@@ -233,26 +222,31 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
         </div>
       ) : (
         <>
-          <section aria-label={`Actividad de ${month.label} por moneda`} className="grid gap-4 pt-5">
-            {summaries.map((summary) => {
-              return (
-                <div key={summary.currency} className="grid min-w-0 gap-5">
-                  <div className="balance-highlight">
-                    <div>
-                      <span>Saldo actual · {summary.currency}</span>
-                      <strong className="metric-display tabular-nums">{formatMoney(summary.balance, summary.currency)}</strong>
-                    </div>
-                    <MonthlyTrend movements={history} currency={currency} month={month} now={now} />
-                  </div>
-                  <Surface className="summary-activity min-w-0 p-5 sm:p-6">
-                    <h2 className="text-lg font-medium tracking-tight text-[var(--ink)]">Actividad en {summary.currency}</h2>
-                    <ActivityChart summary={summary}
-                      expenses={categoryExpenses.filter(item => item.currency === summary.currency)}
-                      incomes={categoryIncomes.filter(item => item.currency === summary.currency)} />
-                  </Surface>
+          <section aria-label="Saldo actual" className="balance-highlight !flex flex-wrap justify-between">
+            <div className="min-w-0">
+              <span>Saldo actual · {currency}</span>
+              <strong className="metric-display tabular-nums">{formatMoney(currentBalance, currency)}</strong>
+            </div>
+            <nav aria-label="Moneda del saldo actual" className="summary-currency-switch">
+              {(["ARS", "USD"] as const).map(unit => <Link key={unit}
+                href={`/dashboard?mes=${month.value}&moneda=${unit}`} scroll={false}
+                aria-current={unit === currency ? "true" : undefined}
+                className="summary-currency-option">{unit}</Link>)}
+            </nav>
+          </section>
+
+          <section aria-label="Actividad del mes por moneda" className="grid gap-4 pt-5">
+            {summaries.map(summary => (
+              <Surface key={summary.currency} className="summary-activity min-w-0 p-5 sm:p-6">
+                <h2 className="text-lg font-medium tracking-tight text-[var(--ink)]">Actividad en {summary.currency}</h2>
+                <div className="summary-monthly-trend mt-3">
+                  <MonthlyTrend movements={history} currency={summary.currency} month={month} now={now} />
                 </div>
-              );
-            })}
+                <ActivityChart summary={summary}
+                  expenses={categoryExpenses.filter(item => item.currency === summary.currency)}
+                  incomes={categoryIncomes.filter(item => item.currency === summary.currency)} />
+              </Surface>
+            ))}
           </section>
 
           <p className="mt-3 text-xs text-[var(--muted)]">El resultado es ingresos menos gastos del mes, sin transferencias. Los saldos actuales incluyen todos los movimientos, independientemente del mes elegido.</p>
@@ -273,7 +267,7 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
 
                 {recent.length === 0 ? (
                   <p className="mt-3 text-sm text-[var(--muted)]">
-                    No hay movimientos en {currency} durante {month.label}.
+                    No hay movimientos durante {month.label}.
                   </p>
                 ) : (
                   <ul role="list" className="mt-2 divide-y divide-[var(--line)]">
@@ -318,9 +312,9 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
                   </Link>
                 </div>
 
-                {accountRows.length === 0 && <p className="mt-3 text-sm text-[var(--muted)]">No tenés cuentas en {currency}.</p>}
+                {accountRows.length === 0 && <p className="mt-3 text-sm text-[var(--muted)]">Todavía no tenés cuentas.</p>}
                 <ul role="list" className="mt-2 divide-y divide-[var(--line)]">
-                  {accountRows.slice(0, 4).map((account) => (
+                  {accountRows.map((account) => (
                     <li
                       key={account.id}
                       className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3"

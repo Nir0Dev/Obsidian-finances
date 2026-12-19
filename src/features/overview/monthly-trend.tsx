@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { decimalToCents, formatMoney } from "@/lib/money";
 import type { listBalanceMovements } from "@/features/movements/transactions/transactions";
 
@@ -23,6 +23,7 @@ export function MonthlyTrend({ movements, currency, month, now }: {
   now: Date;
   month: { from: string; to: string; label: string };
 }) {
+  const fillId = useId();
   const [activeDay, setActiveDay] = useState<number | null>(null);
   const lastPointerType = useRef<string>("mouse");
 
@@ -130,7 +131,7 @@ export function MonthlyTrend({ movements, currency, month, now }: {
         }}
       >
         <defs>
-          <linearGradient id="net-fill" x1="0" y1="0" x2="0" y2="1">
+          <linearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
             <stop stopColor="#38bdf8" stopOpacity=".45" />
             <stop offset="1" stopColor="#38bdf8" stopOpacity=".04" />
           </linearGradient>
@@ -149,7 +150,7 @@ export function MonthlyTrend({ movements, currency, month, now }: {
         {plottedDays > 1 && (
           <polygon
             points={`${firstX},${bottomY} ${points} ${lastX},${bottomY}`}
-            fill="url(#net-fill)"
+            fill={"url(#" + fillId + ")"}
           />
         )}
 
