@@ -1,4 +1,5 @@
 .dashboard-navigation { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.dashboard-navigation-desktop-create, .dashboard-navigation-secondary { display: none; }
 .dashboard-navigation-primary {
   display: flex;
   align-items: center;
@@ -113,12 +114,16 @@
 }
 
 @media (min-width: 1024px) {
-  .dashboard-navigation { flex-direction: column; align-items: stretch; margin-top: 20px; gap: 10px; }
-  .dashboard-navigation-primary { flex-direction: column; align-items: stretch; border-radius: 18px; box-shadow: none; }
-  .dashboard-navigation-link, .dashboard-navigation-trigger { justify-content: flex-start; min-height: 44px; border-radius: 12px; }
-  .dashboard-navigation-trigger { width: 100%; padding-inline: 12px; }
-  .dashboard-navigation-trigger > span { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
-  .dashboard-navigation .dashboard-navigation-panel { top: calc(100% + 8px); bottom: auto; }
+  .dashboard-navigation { flex: 1; min-height: 0; overflow-y: auto; flex-direction: column; justify-content: flex-start; align-items: stretch; margin-top: 14px; gap: 12px; }
+  .dashboard-navigation-primary, .dashboard-navigation-secondary { display: grid; gap: 2px; }
+  .dashboard-navigation-primary { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+  .dashboard-navigation-secondary { padding-top: 12px; border-top: 1px solid var(--line); }
+  .dashboard-navigation-more { display: none; }
+  .dashboard-navigation-desktop-create { display: block; }
+  .dashboard-navigation-link { justify-content: flex-start; min-height: 44px; border-radius: 12px; }
+  .dashboard-navigation-desktop-create .dashboard-navigation-create { width: 100%; background: var(--accent-soft); color: var(--action); font-weight: 650; }
+  .dashboard-navigation-desktop-create .dashboard-navigation-create:hover { background: var(--raised); }
+  .dashboard-desktop-account { border-top: 1px solid var(--line); padding-top: 12px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -151,12 +156,4 @@
   font-size: 10px;
   font-weight: 700;
   line-height: 13px;
-}
-@media (min-width: 1024px) {
-  .dashboard-mobile-header .dashboard-account-controls {
-    order: initial;
-    margin-top: 12px;
-    padding-top: 0;
-  }
-  .dashboard-account-controls .account-menu { flex: 1; }
 }

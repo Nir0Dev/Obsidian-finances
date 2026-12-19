@@ -42,8 +42,14 @@ export function DashboardNav() {
 
   return (
     <nav aria-label="Navegación principal" className="dashboard-navigation">
+      <div className="dashboard-navigation-desktop-create">
+        <NewMovementActions loadOnOpen className="dashboard-navigation-link dashboard-navigation-create button-create" />
+      </div>
       <div className="dashboard-navigation-primary">
         {primaryLinks.map(item => <DashboardLink key={item.href} item={item} pathname={pathname} />)}
+      </div>
+      <div className="dashboard-navigation-secondary">
+        {moreLinks.map(item => <DashboardLink key={item.href} item={item} pathname={pathname} />)}
       </div>
       <details key={pathname} className="dashboard-navigation-more relative" data-current={moreIsCurrent || undefined}>
         <summary className="dashboard-navigation-trigger list-none" title="Más funciones">
