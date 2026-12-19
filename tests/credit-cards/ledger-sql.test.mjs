@@ -28,7 +28,9 @@ test("credit cards: aislamiento real por rol, cierres, conciliación 300/310, pa
     await assert.rejects(call("configure",{...config,last_four:"1234567890123456"}));
     const {transaction_id:before}=await call("purchase",{account_id:a,amount:"250",posted_on:"2021-01-15",category_id:cat,note:"Comida"});
     await call("purchase",{account_id:a,amount:"50",posted_on:"2021-01-25",category_id:cat});
-    await call("purchase",{account_id:a,amount:"25",posted_on:"2021-01-26",category_id:cat});
+    await assert.rejects(call("purchase",{account_id:a,amount:"0.01",posted_on:"2021-01-26",category_id:cat}), /Crédito disponible insuficiente/);
+    await assert.rejects(q("insert into transactions(kind,account_id,category_id,currency_code,amount,occurred_at) values('expense',$1,$2,'ARS',1,'2021-01-26')",[a,cat]), /Crédito disponible insuficiente/);
+    await assert.rejects(q("update transactions set amount=250.01 where id=$1",[before]), /Crédito disponible insuficiente/);
     const {statement_id:s}=await call("close",{account_id:a,closing_date:"2021-01-25",due_date:"2021-02-05"});
     assert.equal((await one("select recorded_total from credit_card_statements where id=$1",[s])).recorded_total,"300.00");
     await assert.rejects(q("delete from transactions where id=$1",[before]));
@@ -37,7 +39,7 @@ test("credit cards: aislamiento real por rol, cierres, conciliación 300/310, pa
     await call("reconcile",{statement_id:s,official_total:"310",confirmed_available:"0",confirmed_at:"2021-01-26T00:00:00-03:00"});
     const s1=await one("select snapshot_total,official_total,recorded_total from credit_card_statements where id=$1",[s]);
     assert.deepEqual(s1,{snapshot_total:"300.00",official_total:"310.00",recorded_total:"300.00"});
-    assert.equal((await q("select id from transactions")).length,3, "conciliar no inventa un asiento");
+    assert.equal((await q("select id from transactions")).length,2, "conciliar no inventa un asiento");
     const pay={account_id:a,statement_id:s,source_account_id:src,amount:"310",paid_on:"2021-02-01"};
     await assert.rejects(call("payment",{...pay,source_account_id:usd}));
     await login("user_b");
@@ -50,7 +52,7 @@ test("credit cards: aislamiento real por rol, cierres, conciliación 300/310, pa
     await login("user_a"); await assert.rejects(call("payment",{...pay,source_account_id:foreign}));
     const request=randomUUID();
     await call("payment",pay,request); await call("payment",pay,request);
-    assert.equal((await q("select id from transactions")).length,5);
+    assert.equal((await q("select id from transactions")).length,4);
     assert.equal((await q("select id from credit_card_payments")).length,1);
     assert.equal((await q("select request_id from account_balance_moves")).length,1);
     const linked=await one("select * from credit_card_payments where id=$1",[request]);
@@ -82,10 +84,18 @@ test("credit cards: aislamiento real por rol, cierres, conciliación 300/310, pa
     await assert.rejects(call("payment",{account_id:existing,statement_id:older,source_account_id:src,amount:"30",paid_on:"2021-03-17"}));
     await call("reverse",{payment_id:settled.payment_id});
     assert.equal(Number((await one("select paid_total from credit_card_statement_totals where id=$1",[older])).paid_total),0);
+    await assert.rejects(q("insert into transactions(kind,account_id,category_id,currency_code,amount,occurred_at) values('expense',$1,$2,'ARS',150,'2021-04-01'),('expense',$1,$2,'ARS',150,'2021-04-01')",[existing,cat]), /Crédito disponible insuficiente/);
+    assert.equal((await q("select id from transactions where account_id=$1 and category_id=$2",[existing,cat])).length,0);
+    const draft=(await call("purchase",{account_id:existing,amount:"270",posted_on:"2021-04-01",category_id:cat})).transaction_id;
+    await q("update transactions set amount=260 where id=$1",[draft]);
+    await q("update transactions set amount=270 where id=$1",[draft]);
+    await assert.rejects(q("update transactions set amount=270.01 where id=$1",[draft]), /Crédito disponible insuficiente/);
+    const unknown=(await call("configure",{...config,credit_limit:null,name:"Sin límite informado"})).account_id;
+    await call("purchase",{account_id:unknown,amount:"900",posted_on:"2021-04-01",category_id:cat});
     await login("user_b");assert.equal((await q("select id from credit_card_statement_totals")).length,0);await login("user_a");
     await q("select public.reset_own_finance_data('movements','BORRAR MOVIMIENTOS')");
     assert.equal((await q("select id from credit_card_statements")).length,0);
-    assert.equal((await q("select account_id from credit_card_configs")).length,2);
+    assert.equal((await q("select account_id from credit_card_configs")).length,3);
     await q("select public.reset_own_finance_data('reset','EMPEZAR DE CERO')");
     assert.equal((await q("select account_id from credit_card_configs")).length,0);
   } finally { await db.close(); }
