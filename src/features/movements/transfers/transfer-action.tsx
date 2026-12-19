@@ -4,14 +4,16 @@ import { useId, useRef, useState } from "react";
 import type { Account } from "@/features/accounts/accounts";
 import type { Quote } from "@/features/exchange/exchange-server";
 import { closeDialogOnBackdropClick } from "@/lib/dialog";
-import { TransferForm } from "./transfer-form";
+import { TransferForm, type TransferBalances } from "./transfer-form";
 
 export function TransferAction({
   accounts,
+  balances,
   initialRequestId,
   quote,
 }: {
   accounts: Account[];
+  balances: TransferBalances;
   initialRequestId: string;
   quote?: Quote | null;
 }) {
@@ -51,7 +53,7 @@ export function TransferAction({
             ×
           </button>
         </div>
-        {open && <TransferForm accounts={accounts} initialRequestId={requestId} quote={quote} />}
+        {open && <TransferForm balances={balances} accounts={accounts} initialRequestId={requestId} quote={quote} />}
       </dialog>
     </>
   );

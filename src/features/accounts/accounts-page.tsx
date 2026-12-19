@@ -89,6 +89,7 @@ async function AccountsContent({ searchParams }: { searchParams: SearchParams })
   } catch (error) {
     loadError = error instanceof TransactionDataError ? transactionErrorMessage(error) : error instanceof CategoryDataError ? categoryErrorMessage(error) : accountErrorMessage(error);
   }
+  const transferBalances = new Map([...balances].map(([id, total]) => [id, { total, reserved: reservations.get(id) ?? 0n }]));
   const hasUnassigned = [...unassignedNet.values()].some(net => net !== 0n);
   const hasPatrimony = !loadError && (accounts.length > 0 || hasUnassigned);
   const currencyCodes = [
@@ -196,7 +197,7 @@ async function AccountsContent({ searchParams }: { searchParams: SearchParams })
               <div className="flex flex-wrap items-center gap-3">
                 <NewAccountAction templates={templates} methods={methods} />
                 {accounts.length >= 2 && (
-                  <TransferAction accounts={accounts} initialRequestId={crypto.randomUUID()} quote={quote} />
+                  <TransferAction accounts={accounts} balances={transferBalances} initialRequestId={crypto.randomUUID()} quote={quote} />
                 )}
               </div>
             )}
@@ -217,6 +218,7 @@ async function AccountsContent({ searchParams }: { searchParams: SearchParams })
                   key={account.id}
                   account={account}
                   accounts={accounts}
+                  transferBalances={transferBalances}
                   kindLabel={kindLabels[account.kind] ?? account.kind}
                   currentBalance={formatMoney(
                     balances.get(account.id) ?? 0n,

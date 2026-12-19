@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseAccountId } from "../../accounts/accounts.ts";
-import { parsePositiveAmount } from "../../../lib/money.ts";
+import { convertCents } from "../../exchange/exchange.ts";
+import { centsToDecimal, decimalToCents, parsePositiveAmount } from "../../../lib/money.ts";
 
 export type TransferInput = {
   id: string;
@@ -105,4 +106,18 @@ export function transferErrorMessage(error: unknown): string {
   if (error.code === "23503" || error.code === "23514") return "El movimiento de saldo no cumple las restricciones de cuentas o importe.";
   if (error.code === "42501") return "Tu sesión no tiene permiso. Volvé a iniciar sesión.";
   return "No pudimos registrar el movimiento de saldo. Intentá nuevamente.";
+}
+
+export function convertedTransferAmount(
+  amount: string,
+  source: string,
+  target: string,
+  rate: string | null,
+) {
+  const parsed = parsePositiveAmount(amount);
+  if (!parsed) return null;
+  if (source === target) return parsed;
+  if (![source, target].every(currency => currency === "ARS" || currency === "USD")) return null;
+  if (!rate || !/^\d{1,10}(?:\.\d{1,8})?$/.test(rate) || Number(rate) <= 0) return null;
+  return parsePositiveAmount(centsToDecimal(convertCents(decimalToCents(parsed), source, target, rate)));
 }

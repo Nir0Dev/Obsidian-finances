@@ -6,7 +6,7 @@ import type { AccountMethod } from "@/features/settings/account-methods";
 import type { AccountTemplate } from "@/features/settings/account-templates";
 import type { Quote } from "@/features/exchange/exchange-server";
 import { closeDialogOnBackdropClick } from "@/lib/dialog";
-import { TransferForm } from "../movements/transfers/transfer-form";
+import { TransferForm, type TransferBalances } from "../movements/transfers/transfer-form";
 import { AccountForm } from "./account-form";
 import { PaymentLogo } from "./payment-logo";
 import { ClearAccount } from "./clear-account";
@@ -17,6 +17,7 @@ type Panel = "transfer" | "edit" | "clear" | "delete" | null;
 export function AccountCard({
   account,
   accounts,
+  transferBalances,
   kindLabel,
   currentBalance,
   currentBalanceValue,
@@ -31,6 +32,7 @@ export function AccountCard({
 }: {
   account: Account;
   accounts: Account[];
+  transferBalances: TransferBalances;
   kindLabel: string;
   currentBalance: string;
   currentBalanceValue: string;
@@ -151,6 +153,7 @@ export function AccountCard({
         {panel === "transfer" && (
           <TransferForm
             accounts={accounts}
+            balances={transferBalances}
             initialRequestId={requestId}
             fixedSourceId={account.id}
             quote={quote}

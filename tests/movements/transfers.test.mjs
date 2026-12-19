@@ -174,3 +174,12 @@ test("SQL: move_account_balance crea par atómico expense + income idempotente, 
     await db.close();
   }
 });
+
+test("la conversión de traspaso funciona en ambos sentidos sin editar destino", async () => {
+  const { convertedTransferAmount } = await import("../../src/features/movements/transfers/transfers.ts");
+  assert.equal(convertedTransferAmount("125250.00", "ARS", "USD", "1000"), "125.25");
+  assert.equal(convertedTransferAmount("32,50", "USD", "ARS", "1000"), "32500.00");
+  assert.equal(convertedTransferAmount("32.50", "USD", "USD", null), "32.50");
+  assert.equal(convertedTransferAmount("0.01", "ARS", "USD", "1000"), null);
+  assert.equal(convertedTransferAmount("1", "ARS", "USD", null), null);
+});
