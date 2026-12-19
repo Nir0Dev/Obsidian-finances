@@ -59,7 +59,7 @@ async function Content(){
     history.sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id));
     data={cards,legacy:sources.filter(a=>a.kind==="credit"&&!ids.has(a.id)),sources:sources.filter(a=>a.kind!=="credit"),categories,statements,history,today:localDate(new Date()),currency:profile.default_currency,quote:q?{rate:q.rate,label:dollarTypes[q.type],date:localDate(q.updatedAt),stale:q.stale}:null};
   }catch{
-    return <section><Link href="/dashboard/accounts">← Patrimonio</Link><h1 className="mt-4 text-2xl">Tarjetas de crédito</h1><p role="alert" className="my-4">No se pudieron cargar las tarjetas. No se modificaron tus datos.</p><RetryLoad/></section>;
+    return <section><Link href="/dashboard">← Inicio</Link><h1 className="mt-4 text-2xl">Tarjetas de crédito</h1><p role="alert" className="my-4">No se pudieron cargar las tarjetas. No se modificaron tus datos.</p><RetryLoad/></section>;
   }
   return <CardsDashboard data={data} onAction={runCardAction}/>;
 }

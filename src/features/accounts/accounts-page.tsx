@@ -117,7 +117,6 @@ async function AccountsContent({ searchParams }: { searchParams: SearchParams })
         <h1 className="text-2xl text-[var(--ink)] sm:text-3xl">
           Patrimonio
         </h1>
-        <Link href="/dashboard/accounts/cards" className="button-secondary">Tarjetas de crédito</Link>
       </header>
 
       {hasPatrimony && (

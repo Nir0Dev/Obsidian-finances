@@ -11,6 +11,7 @@ const primaryLinks = [
 ];
 
 const moreLinks = [
+  { href: "/dashboard/accounts/cards", label: "Tarjetas de crédito", icon: "M3 5h18v14H3zM3 10h18M6 15h5" },
   { href: "/dashboard/fixed-expenses", label: "Gastos fijos", icon: "M4 5h16v16H4zM8 3v4m8-4v4M4 10h16m-12 5 3 3 5-5" },
   { href: "/dashboard/goals", label: "Objetivos", icon: "M21 12a9 9 0 1 1-9-9m5 9a5 5 0 1 1-5-5m0 5 9-9m-5 1v4h4" },
   { href: "/dashboard/categories", label: "Categorías", icon: "M3 4h7l10 10-6 6L4 10zM7 8h.01" },
@@ -20,13 +21,13 @@ function isCurrent(pathname: string, href: string) {
   return pathname === href || (href !== "/dashboard" && pathname.startsWith(href + "/"));
 }
 
-function DashboardLink({ item, pathname }: {
+function DashboardLink({ item, currentHref }: {
   item: (typeof primaryLinks)[number];
-  pathname: string;
+  currentHref: string | undefined;
 }) {
   return (
     <Link href={item.href} title={item.label}
-      aria-current={isCurrent(pathname, item.href) ? "page" : undefined}
+      aria-current={item.href === currentHref ? "page" : undefined}
       className="dashboard-navigation-link">
       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
         <path d={item.icon} />
@@ -38,7 +39,9 @@ function DashboardLink({ item, pathname }: {
 
 export function DashboardNav() {
   const pathname = usePathname();
-  const moreIsCurrent = moreLinks.some(({ href }) => isCurrent(pathname, href));
+  const currentHref = [...primaryLinks, ...moreLinks].reduce<string | undefined>((current, { href }) =>
+    isCurrent(pathname, href) && (!current || href.length > current.length) ? href : current, undefined);
+  const moreIsCurrent = moreLinks.some(({ href }) => href === currentHref);
 
   return (
     <nav aria-label="Navegación principal" className="dashboard-navigation">
@@ -46,10 +49,10 @@ export function DashboardNav() {
         <NewMovementActions loadOnOpen className="dashboard-navigation-link dashboard-navigation-create button-create" />
       </div>
       <div className="dashboard-navigation-primary">
-        {primaryLinks.map(item => <DashboardLink key={item.href} item={item} pathname={pathname} />)}
+        {primaryLinks.map(item => <DashboardLink key={item.href} item={item} currentHref={currentHref} />)}
       </div>
       <div className="dashboard-navigation-secondary">
-        {moreLinks.map(item => <DashboardLink key={item.href} item={item} pathname={pathname} />)}
+        {moreLinks.map(item => <DashboardLink key={item.href} item={item} currentHref={currentHref} />)}
       </div>
       <details key={pathname} className="dashboard-navigation-more relative" data-current={moreIsCurrent || undefined}>
         <summary className="dashboard-navigation-trigger list-none" title="Más funciones">
@@ -61,7 +64,7 @@ export function DashboardNav() {
         <div className="dashboard-navigation-panel absolute">
           <p>Más funciones</p>
           <NewMovementActions loadOnOpen className="dashboard-navigation-link dashboard-navigation-create button-create" />
-          {moreLinks.map(item => <DashboardLink key={item.href} item={item} pathname={pathname} />)}
+          {moreLinks.map(item => <DashboardLink key={item.href} item={item} currentHref={currentHref} />)}
         </div>
       </details>
     </nav>

@@ -83,7 +83,7 @@ export function CardsDashboard({data,onAction}:{data:CardsViewData;onAction:Card
   useEffect(()=>{if(!notice)return;const id=setTimeout(()=>setNotice(""),6500);return()=>clearTimeout(id);},[notice]);
   const summary=summarizeCards(data.cards,unit,data.quote&&!data.quote.stale?data.quote.rate:null);
   const native=(field:"debtCents"|"limitCents"|"availableCents")=> (["ARS","USD"] as const).filter(c=>field==="debtCents"?summary.native[c].count>0:summary.native[c].knownLimits>0).map(c=>money(summary.native[c][field],c)).join(" + ")||"Sin datos";
-  return <div className="cc-root" aria-label="Tarjetas de crédito"><Link className="cc-back" href="/dashboard/accounts">← Patrimonio</Link>
+  return <div className="cc-root" aria-label="Tarjetas de crédito"><Link className="cc-back" href="/dashboard">← Inicio</Link>
     <header className="cc-page-head"><div><h1>Tarjetas de crédito</h1><p>{data.cards.length} {data.cards.length===1?"tarjeta registrada":"tarjetas registradas"}</p></div><button className="button-primary" onClick={()=>open("create")}>Agregar tarjeta</button></header>
     <p className={notice?"cc-notice":"sr-only"} role="status">{notice}</p>
     {data.cards.length>0&&<><section className="cc-summary" aria-labelledby="cc-overview"><div className="cc-summary-heading"><h2 id="cc-overview">Resumen de tarjetas</h2><div role="group" aria-label="Moneda del resumen" className="cc-toggle">{(["ARS","USD"] as const).map(c=><button key={c} aria-pressed={unit===c} onClick={()=>setUnit(c)}>{c}</button>)}</div></div>
