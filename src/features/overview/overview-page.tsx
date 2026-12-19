@@ -37,7 +37,6 @@ import {
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { DEFAULT_PROFILE_CONFIG, getOwnProfile } from "@/features/profile/profile";
 import { getQuote, type Quote } from "@/features/exchange/exchange-server";
-import { dollarTypes } from "@/features/exchange/exchange";
 import { dashboardMonth, dashboardMonths } from "@/features/overview/dashboard-month";
 import { DashboardMonthSelect } from "./dashboard-month-select";
 import "../accounts/patrimony.css";
@@ -78,7 +77,7 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
   const { userId } = await auth.protect();
   const params = await searchParams;
   const requestedMonth = params.mes;
-  const activityCurrency = params.moneda === "USD" ? "USD" : "ARS";
+  const requestedCurrency = params.moneda === "USD" || params.moneda === "ARS" ? params.moneda : null;
   const now = new Date();
   const planning = (
     <Suspense fallback={<p role="status" className="text-sm text-[var(--muted)]">Cargando gastos fijos y objetivos…</p>}>
@@ -90,7 +89,7 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
   let months: ReturnType<typeof dashboardMonths> = [];
 
   let summaries: CurrencySummary[] = [];
-  let mainCurrency = DEFAULT_PROFILE_CONFIG.default_currency;
+  let balanceCurrency = DEFAULT_PROFILE_CONFIG.default_currency;
   let quote: Quote | null = null;
   let history: Awaited<ReturnType<typeof listBalanceMovements>> = [];
   let categoryExpenses: CategoryExpense[] = [];
@@ -133,8 +132,8 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
       monthlyMovements,
       unassignedMovementsNet(balanceMovements),
     );
-    mainCurrency = profile.default_currency;
-    if (summaries.some(summary => summary.currency !== mainCurrency && summary.balance !== 0n)) {
+    balanceCurrency = requestedCurrency ?? profile.default_currency;
+    if (summaries.some(summary => summary.currency !== balanceCurrency && summary.balance !== 0n)) {
       quote = await getQuote(profile.dollar_type);
     }
     categoryExpenses = summarizeExpensesByCategory(
@@ -197,9 +196,7 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
           : transactionErrorMessage(error);
   }
 
-  const currentBalance = consolidateCurrentBalance(summaries, mainCurrency, quote?.rate ?? null);
-  const activity = summaries.find(summary => summary.currency === activityCurrency)
-    ?? { currency: activityCurrency, balance: 0n, income: 0n, expense: 0n };
+  const currentBalance = consolidateCurrentBalance(summaries, balanceCurrency, quote?.rate ?? null);
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -207,7 +204,7 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
         <h1 className="border-b border-[var(--line)] pb-5 text-2xl text-[var(--ink)] sm:text-3xl">Resumen financiero</h1>
         {!loadError && months.length > 0 && (
           <div className="summary-controls">
-            <DashboardMonthSelect value={month.value} months={months} currency={activityCurrency} />
+            <DashboardMonthSelect value={month.value} months={months} currency={balanceCurrency} />
           </div>
         )}
       </header>
@@ -235,9 +232,9 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
         </div>
       ) : (
         <>
-          <section aria-label="Saldo actual" className="balance-highlight !flex flex-wrap justify-between">
+          <section aria-label="Saldo actual" className="balance-highlight !block">
             <div className="min-w-0">
-              <span>Saldo actual · {mainCurrency}</span>
+              <span>Saldo actual · {balanceCurrency}{quote?.stale && " (estimado)"}</span>
               {currentBalance === null ? (
                 <>
                   <p className="mt-2 text-sm">No hay cotización para convertir el saldo total.</p>
@@ -246,31 +243,49 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
                   </ul>
                 </>
               ) : (
-                <strong className="metric-display tabular-nums">{formatMoney(currentBalance, mainCurrency)}</strong>
+                <strong className="metric-display tabular-nums">{formatMoney(currentBalance, balanceCurrency)}</strong>
               )}
-              {quote && <p className="mt-2 text-xs text-white/80">Dólar {dollarTypes[quote.type]} · ARS {Number(quote.rate).toLocaleString("es-AR")} por USD{quote.stale && " · Cotización desactualizada"}</p>}
-            </div>
-          </section>
-
-          <section aria-label="Actividad del mes por moneda" className="grid gap-4 pt-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-sm font-medium text-[var(--muted)]">Moneda de la actividad</p>
-              <nav aria-label="Moneda de la actividad" className="summary-currency-switch">
+              <nav aria-label="Moneda del saldo actual" className="summary-currency-switch mt-4">
                 {(["ARS", "USD"] as const).map(unit => <Link key={unit}
                   href={`/dashboard?mes=${month.value}&moneda=${unit}`} scroll={false}
-                  aria-current={unit === activityCurrency ? "true" : undefined}
+                  aria-current={unit === balanceCurrency ? "true" : undefined}
                   className="summary-currency-option">{unit}</Link>)}
               </nav>
             </div>
-            <Surface key={activity.currency} className="summary-activity min-w-0 p-5 sm:p-6">
-              <h2 className="text-lg font-medium tracking-tight text-[var(--ink)]">Actividad en {activity.currency}</h2>
-              <div className="summary-monthly-trend mt-3">
-                <MonthlyTrend movements={history} currency={activity.currency} month={month} now={now} />
-              </div>
-              <ActivityChart summary={activity}
-                expenses={categoryExpenses.filter(item => item.currency === activity.currency)}
-                incomes={categoryIncomes.filter(item => item.currency === activity.currency)} />
-            </Surface>
+          </section>
+
+          <section aria-labelledby="daily-activity-title" className="grid gap-3 pt-5">
+            <h2 id="daily-activity-title" className="text-lg font-medium tracking-tight text-[var(--ink)]">Actividad por día</h2>
+            <div className="grid gap-3 md:grid-cols-2">
+              {(["ARS", "USD"] as const).map(currency => {
+                const start = Date.parse(month.from);
+                const end = Date.parse(month.to);
+                const movements = history.filter(movement => {
+                  const time = Date.parse(movement.occurred_at);
+                  return movement.currency_code === currency && movement.kind !== "transfer" && time >= start && time < end;
+                });
+                return (
+                  <Surface key={currency} className="summary-activity min-w-0 p-4">
+                    <h3 className="mb-2 text-sm font-medium text-[var(--ink)]">{currency}</h3>
+                    {movements.length > 0
+                      ? <MonthlyTrend movements={movements} currency={currency} month={month} now={now} />
+                      : <p className="text-sm text-[var(--muted)]">Sin actividad en {currency} este mes.</p>}
+                  </Surface>
+                );
+              })}
+            </div>
+          </section>
+
+          <section aria-label="Actividad general del mes" className="grid gap-4 pt-5">
+            <h2 className="text-lg font-medium tracking-tight text-[var(--ink)]">Actividad general</h2>
+            {summaries.map(summary => (
+              <Surface key={summary.currency} className="summary-activity min-w-0 p-5 sm:p-6">
+                <h3 className="text-base font-medium text-[var(--ink)]">Actividad en {summary.currency}</h3>
+                <ActivityChart summary={summary}
+                  expenses={categoryExpenses.filter(item => item.currency === summary.currency)}
+                  incomes={categoryIncomes.filter(item => item.currency === summary.currency)} />
+              </Surface>
+            ))}
           </section>
 
           <p className="mt-3 text-xs text-[var(--muted)]">El resultado es ingresos menos gastos del mes, sin transferencias. Los saldos actuales incluyen todos los movimientos, independientemente del mes elegido.</p>
