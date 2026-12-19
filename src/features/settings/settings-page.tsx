@@ -66,9 +66,6 @@ async function SettingsContent() {
         <h1 className="text-2xl text-[var(--ink)] sm:text-3xl">
           Ajustes
         </h1>
-        <p className="mt-3 max-w-2xl text-sm leading-6 text-[var(--muted)]">
-          Administrá tu perfil, organizá tus categorías y personalizá los tipos de cuenta.
-        </p>
       </header>
 
       <div className="mt-6 grid gap-6 xl:grid-cols-[5fr_6fr]">

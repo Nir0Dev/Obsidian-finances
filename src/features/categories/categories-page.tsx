@@ -22,7 +22,6 @@ async function CategoriesContent() {
     <div className="mx-auto max-w-6xl">
       <header className="border-b border-[var(--line)] pb-5 sm:pb-6">
         <h1 className="text-2xl text-[var(--ink)] sm:text-3xl">Categorías</h1>
-        <p className="mt-3 text-sm text-[var(--muted)]">Organizá tus ingresos y gastos.</p>
         <div className="mt-4 flex flex-wrap items-center gap-3">
           {!error && <CategoryActions />}
           <Link href="/dashboard/settings" className="inline-flex min-h-11 items-center text-sm text-[var(--action)] underline hover:text-[var(--action-hover)]">Ir a Ajustes</Link>

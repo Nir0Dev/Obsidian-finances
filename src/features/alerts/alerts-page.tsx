@@ -11,7 +11,6 @@ export default function AlertsPage() {
     <div className="mx-auto max-w-6xl">
       <header className="mb-6 border-b border-[var(--line)] pb-5">
         <h1 id="alerts-title" className="text-2xl sm:text-3xl">Alertas</h1>
-        <p className="mt-2 text-sm text-[var(--muted)]">Vencimientos, movimientos pendientes y cuentas con saldo negativo.</p>
       </header>
       <Suspense fallback={<p role="status">Consultando alertas…</p>}>
         <CurrentAlerts />

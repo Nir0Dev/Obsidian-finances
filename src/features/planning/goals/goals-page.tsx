@@ -65,7 +65,6 @@ async function Goals({ searchParams }: { searchParams: SearchParams }) {
     </header>
     {items.length === 0 ? <Surface className="mt-6 p-6">
       <h2 className="text-lg">Todavía no tenés objetivos</h2>
-      <p className="mt-2 text-sm text-[var(--muted)]">Creá tu primera meta de ahorro para empezar a registrar aportes.</p>
     </Surface> : <>
       <Surface className="mt-6 p-5 sm:p-6">
         <div className="flex flex-wrap items-baseline justify-between gap-2">

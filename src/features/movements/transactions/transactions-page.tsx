@@ -21,8 +21,6 @@ import {
   groupMovementFeedByDay,
 } from "@/features/movements/transactions/transactions";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { getDollarType, getQuote, type Quote } from "@/features/exchange/exchange-server";
-import { NewMovementActions } from "./new-movement-actions";
 import { MovementCard } from "./movement-card";
 import { RetryLoad } from "@/components/retry-load";
 
@@ -60,16 +58,14 @@ async function TransactionsContent({
   let accounts: Account[] = [];
   let categories: Category[] = [];
   let transactions: Transaction[] = [];
-  let quote: Quote | null = null;
   let loadError: string | null = null;
 
   try {
     const client = createServerSupabaseClient();
-    [accounts, categories, transactions, quote] = await Promise.all([
+    [accounts, categories, transactions] = await Promise.all([
       listOwnAccounts(client, userId),
       listOwnCategories(client, userId),
       listOwnTransactions(client, userId, undefined, unassigned),
-      getDollarType(client, userId).then(getQuote).catch(() => null),
     ]);
   } catch (error) {
     loadError =
@@ -89,12 +85,6 @@ async function TransactionsContent({
         <h1 className="text-2xl text-[var(--ink)] sm:text-3xl">
           Movimientos
         </h1>
-        <p className="mt-3 text-sm text-[var(--muted)]">
-          Ingresos y gastos registrados en tus cuentas.
-        </p>
-        {!loadError && <div className="mt-4 flex flex-wrap gap-3">
-          <NewMovementActions accounts={accounts} categories={categories} quote={quote} />
-        </div>}
       </header>
 
       <div className="pt-6">

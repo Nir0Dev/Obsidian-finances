@@ -14,9 +14,7 @@ import { getDollarType, getQuote, type Quote } from "@/features/exchange/exchang
 import { AccountCard } from "./account-card";
 import Link from "next/link";
 import { RetryLoad } from "@/components/retry-load";
-import { NewMovementActions } from "../movements/transactions/new-movement-actions";
 import { TransferAction } from "../movements/transfers/transfer-action";
-import { categoryErrorMessage, CategoryDataError, listOwnCategories, type Category } from "@/features/categories/categories";
 import { listAccountMethods, type AccountMethod } from "@/features/settings/account-methods";
 import { listAccountTemplates, type AccountTemplate } from "@/features/settings/account-templates";
 import "./patrimony.css";
@@ -44,7 +42,6 @@ async function AccountsContent({ searchParams }: { searchParams: SearchParams })
   const { userId } = await auth.protect();
   const requestedCurrency = (await searchParams).moneda;
   let accounts: Account[] = [];
-  let categories: Category[] = [];
   let templates: AccountTemplate[] = [];
   let methods: AccountMethod[] = [];
   let balances = new Map<string, bigint>();
@@ -56,13 +53,12 @@ async function AccountsContent({ searchParams }: { searchParams: SearchParams })
 
   try {
     const client = createServerSupabaseClient();
-    const [ownAccounts, movements, ownCategories, ownTemplates, ownMethods, goals, currentQuote] = await Promise.all([
-      listOwnAccounts(client, userId), listBalanceMovements(client, userId), listOwnCategories(client, userId),
+    const [ownAccounts, movements, ownTemplates, ownMethods, goals, currentQuote] = await Promise.all([
+      listOwnAccounts(client, userId), listBalanceMovements(client, userId),
       listAccountTemplates(client, userId), listAccountMethods(client, userId), listGoals(client, userId),
       getDollarType(client, userId).then(getQuote).catch(() => null),
     ]);
     accounts = ownAccounts;
-    categories = ownCategories;
     templates = ownTemplates;
     methods = ownMethods;
     quote = currentQuote;
@@ -87,7 +83,7 @@ async function AccountsContent({ searchParams }: { searchParams: SearchParams })
       }
     }
   } catch (error) {
-    loadError = error instanceof TransactionDataError ? transactionErrorMessage(error) : error instanceof CategoryDataError ? categoryErrorMessage(error) : accountErrorMessage(error);
+    loadError = error instanceof TransactionDataError ? transactionErrorMessage(error) : accountErrorMessage(error);
   }
   const transferBalances = new Map([...balances].map(([id, total]) => [id, { total, reserved: reservations.get(id) ?? 0n }]));
   const hasUnassigned = [...unassignedNet.values()].some(net => net !== 0n);
@@ -121,9 +117,6 @@ async function AccountsContent({ searchParams }: { searchParams: SearchParams })
         <h1 className="text-2xl text-[var(--ink)] sm:text-3xl">
           Patrimonio
         </h1>
-        {!loadError && accounts.length > 0 && <div className="mt-4 flex flex-wrap items-center gap-3">
-          <NewMovementActions accounts={accounts} categories={categories} quote={quote} />
-        </div>}
       </header>
 
       {hasPatrimony && (
