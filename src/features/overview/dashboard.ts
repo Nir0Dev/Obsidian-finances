@@ -1,7 +1,7 @@
 import type { Account } from "../accounts/accounts.ts";
 import { convertCents } from "../exchange/exchange.ts";
-import { decimalToCents } from "../../lib/money.ts";
-import type { MonthlyMovement } from "../movements/transactions/transactions.ts";
+import { centsToDecimal, decimalToCents } from "../../lib/money.ts";
+import type { listBalanceMovements, MonthlyMovement } from "../movements/transactions/transactions.ts";
 import type { Category } from "../categories/categories.ts";
 
 export type CurrencySummary = {
@@ -120,4 +120,37 @@ export function consolidateCurrentBalance(
     total += convertCents(summary.balance, summary.currency, currency, rate);
   }
   return total;
+}
+
+type TrendMovement = Awaited<ReturnType<typeof listBalanceMovements>>[number];
+
+export function getDailyTrendMovements(
+  movements: TrendMovement[],
+  month: { from: string; to: string },
+) {
+  const start = Date.parse(month.from);
+  const end = Date.parse(month.to);
+  return movements.filter(movement => {
+    const time = Date.parse(movement.occurred_at);
+    return movement.kind !== "transfer" && time >= start && time < end;
+  });
+}
+
+export function convertDailyTrend(movements: TrendMovement[], currency: "ARS" | "USD", rate: string | null) {
+  const validRate = rate && /^\d{1,10}(?:\.\d{1,8})?$/.test(rate) && Number(rate) > 0 ? rate : null;
+  let partial = false;
+  const converted: TrendMovement[] = [];
+  for (const movement of movements) {
+    if (movement.currency_code === currency) {
+      converted.push(movement);
+      continue;
+    }
+    if (!validRate) { partial = true; continue; }
+    converted.push({
+      ...movement,
+      currency_code: currency,
+      amount: centsToDecimal(convertCents(decimalToCents(movement.amount), movement.currency_code, currency, validRate)),
+    });
+  }
+  return { movements: converted, partial };
 }

@@ -18,6 +18,8 @@ import {
 } from "@/features/categories/categories";
 import {
   consolidateCurrentBalance,
+  getDailyTrendMovements,
+  convertDailyTrend,
   summarizeDashboard,
   summarizeExpensesByCategory,
   type CurrencySummary,
@@ -124,7 +126,7 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
 
     hasAccounts = accounts.length > 0 || balanceMovements.length > 0;
     const balances = calculateBalances(accounts, balanceMovements);
-    history = balanceMovements;
+    history = getDailyTrendMovements(balanceMovements, month);
 
     summaries = summarizeDashboard(
       accounts,
@@ -133,7 +135,8 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
       unassignedMovementsNet(balanceMovements),
     );
     balanceCurrency = requestedCurrency ?? profile.default_currency;
-    if (summaries.some(summary => summary.currency !== balanceCurrency && summary.balance !== 0n)) {
+    if (summaries.some(summary => summary.currency !== balanceCurrency && summary.balance !== 0n)
+      || history.some(movement => movement.currency_code !== balanceCurrency)) {
       quote = await getQuote(profile.dollar_type);
     }
     categoryExpenses = summarizeExpensesByCategory(
@@ -197,6 +200,7 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
   }
 
   const currentBalance = consolidateCurrentBalance(summaries, balanceCurrency, quote?.rate ?? null);
+  const dailyTrend = convertDailyTrend(history, balanceCurrency, quote?.rate ?? null);
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -245,36 +249,26 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
               ) : (
                 <strong className="metric-display tabular-nums">{formatMoney(currentBalance, balanceCurrency)}</strong>
               )}
-              <nav aria-label="Moneda del saldo actual" className="summary-currency-switch mt-4">
-                {(["ARS", "USD"] as const).map(unit => <Link key={unit}
-                  href={`/dashboard?mes=${month.value}&moneda=${unit}`} scroll={false}
-                  aria-current={unit === balanceCurrency ? "true" : undefined}
-                  className="summary-currency-option">{unit}</Link>)}
-              </nav>
             </div>
           </section>
 
           <section aria-labelledby="daily-activity-title" className="grid gap-3 pt-5">
-            <h2 id="daily-activity-title" className="text-lg font-medium tracking-tight text-[var(--ink)]">Actividad por día</h2>
-            <div className="grid gap-3 md:grid-cols-2">
-              {(["ARS", "USD"] as const).map(currency => {
-                const start = Date.parse(month.from);
-                const end = Date.parse(month.to);
-                const movements = history.filter(movement => {
-                  const time = Date.parse(movement.occurred_at);
-                  return movement.currency_code === currency && movement.kind !== "transfer" && time >= start && time < end;
-                });
-                return (
-                  <Surface key={currency} className="summary-activity min-w-0 p-4">
-                    <h3 className="mb-2 text-sm font-medium text-[var(--ink)]">{currency}</h3>
-                    {movements.length > 0
-                      ? <MonthlyTrend movements={movements} currency={currency} month={month} now={now} />
-                      : <p className="text-sm text-[var(--muted)]">Sin actividad en {currency} este mes.</p>}
-                  </Surface>
-                );
-              })}
-            </div>
+            <h2 id="daily-activity-title" className="text-lg font-medium tracking-tight text-[var(--ink)]">Actividad por día · {balanceCurrency}</h2>
+            {dailyTrend.partial && <p role="status" className="text-sm text-[var(--muted)]">Sin cotización para convertir: solo se muestran los movimientos en {balanceCurrency}.</p>}
+            {dailyTrend.movements.length > 0
+              ? <MonthlyTrend key={balanceCurrency} movements={dailyTrend.movements} currency={balanceCurrency} month={month} now={now} />
+              : !dailyTrend.partial && <p className="text-sm text-[var(--muted)]">Sin actividad este mes.</p>}
           </section>
+
+          <div className="flex flex-wrap items-center gap-3 pt-5">
+            <span className="text-sm text-[var(--muted)]">Moneda del saldo y del gráfico</span>
+            <nav aria-label="Moneda del saldo y del gráfico" className="summary-currency-switch">
+              {(["ARS", "USD"] as const).map(unit => <Link key={unit}
+                href={`/dashboard?mes=${month.value}&moneda=${unit}`} scroll={false}
+                aria-current={unit === balanceCurrency ? "true" : undefined}
+                className="summary-currency-option">{unit}</Link>)}
+            </nav>
+          </div>
 
           <section aria-label="Actividad general del mes" className="grid gap-4 pt-5">
             <h2 className="text-lg font-medium tracking-tight text-[var(--ink)]">Actividad general</h2>

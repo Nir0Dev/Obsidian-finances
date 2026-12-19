@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   consolidateCurrentBalance,
+  convertDailyTrend,
+  getDailyTrendMovements,
   summarizeDashboard,
   summarizeExpensesByCategory,
 } from "../../src/features/overview/dashboard.ts";
@@ -308,4 +310,22 @@ test("no muestra un total parcial cuando falta el tipo de cambio", () => {
   assert.equal(consolidateCurrentBalance([ars, usd], "ARS", null), null);
   assert.equal(consolidateCurrentBalance([ars, usd], "USD", "0.00"), null);
   assert.equal(consolidateCurrentBalance([ars, { ...usd, balance: 0n }], "ARS", null), 250000n);
+});
+
+test("el gráfico diario combina monedas y excluye traspasos y otros meses", () => {
+  const row = (kind, amount, currency_code, occurred_at) => ({ kind, amount, currency_code, occurred_at, account_id: null });
+  const moves = getDailyTrendMovements([
+    row("income", "2.00", "USD", "2026-12-02T15:00:00Z"),
+    row("expense", "1500.00", "ARS", "2026-12-03T15:00:00Z"),
+    row("transfer", "20.00", "USD", "2026-12-04T15:00:00Z"),
+    row("income", "3000.00", "ARS", "2027-01-01T03:00:00Z"),
+  ], { from: "2026-12-01T00:00:00-03:00", to: "2027-01-01T00:00:00-03:00" });
+  const ars = convertDailyTrend(moves, "ARS", "1000");
+  const usd = convertDailyTrend(moves, "USD", "1000");
+  assert.equal(ars.partial, false);
+  assert.deepEqual(ars.movements.map(m => [m.currency_code, m.amount]), [["ARS", "2000.00"], ["ARS", "1500.00"]]);
+  assert.deepEqual(usd.movements.map(m => [m.currency_code, m.amount]), [["USD", "2.00"], ["USD", "1.50"]]);
+  const unavailable = convertDailyTrend(moves, "ARS", null);
+  assert.equal(unavailable.partial, true);
+  assert.deepEqual(unavailable.movements.map(m => m.amount), ["1500.00"]);
 });
