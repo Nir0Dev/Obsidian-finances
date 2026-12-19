@@ -12,7 +12,7 @@ test("credit cards: aislamiento real por rol, cierres, conciliación 300/310, pa
   const call = async (op, payload, id = randomUUID()) => (await one("select public.credit_card_command($1,$2,$3::jsonb) result", [op, id, JSON.stringify(payload)])).result;
   const config = {name:"Visa principal", bank:"Banco ficticio", network:"visa", last_four:"0123", currency_code:"ARS", credit_limit:"300", tracking_from:"2020-01-01", closing_day:"25", due_day:"5"};
   try {
-    await db.exec(`create role anon; create role authenticated; create schema auth;
+    await db.exec(`create role anon; create role authenticated; create role service_role bypassrls; create schema auth;
       create function auth.jwt() returns jsonb language sql stable as $$select nullif(current_setting('request.jwt.claims',true),'')::jsonb$$;
       grant usage on schema auth to authenticated;`);
     const base = new URL("../../supabase/migrations/", import.meta.url);

@@ -4,6 +4,7 @@ import { Show, SignInButton, SignUpButton, UserAvatar, useClerk, useUser } from 
 import Link from "next/link";
 import { Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTheme } from "../../components/app-providers";
+import { disconnectPushDevice } from "@/features/pwa/push-device";
 
 const icons = {
   profile: "M20 21v-2a7 7 0 0 0-14 0v2M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z",
@@ -140,7 +141,10 @@ function AccountMenu() {
   async function logout() {
     setSigningOut(true);
     setError("");
-    try { await signOut({ redirectUrl: "/" }); }
+    try {
+      await disconnectPushDevice(true).catch(() => {});
+      await signOut({ redirectUrl: "/" });
+    }
     catch {
       setSigningOut(false);
       setError("No pudimos cerrar la sesión. Intentá nuevamente.");

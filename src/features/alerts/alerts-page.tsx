@@ -5,6 +5,8 @@ import { RetryLoad } from "@/components/retry-load";
 import { Surface } from "@/components/surface";
 import { formatMoney } from "@/lib/money";
 import { loadCurrentAlerts } from "./current-alerts-server";
+import { UpcomingPushDeadlines } from "./upcoming-push-deadlines";
+import { PushBanner } from "@/features/pwa/push-banner";
 
 export default function AlertsPage() {
   return (
@@ -12,11 +14,18 @@ export default function AlertsPage() {
       <header className="mb-6 border-b border-[var(--line)] pb-5">
         <h1 id="alerts-title" className="text-2xl sm:text-3xl">Alertas</h1>
       </header>
+      <Suspense><DevicePushBanner /></Suspense>
+      <Suspense><UpcomingPushDeadlines /></Suspense>
       <Suspense fallback={<p role="status">Consultando alertas…</p>}>
         <CurrentAlerts />
       </Suspense>
     </div>
   );
+}
+
+async function DevicePushBanner() {
+  const { userId } = await auth.protect();
+  return <PushBanner key={userId} userId={userId} />;
 }
 
 async function CurrentAlerts() {

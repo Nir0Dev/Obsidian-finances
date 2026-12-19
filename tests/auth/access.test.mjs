@@ -87,3 +87,24 @@ test("el dashboard y sus subrutas redirigen sin sesión", async () => {
     assert.ok(!(await response.text()).includes("Resumen financiero"), "el contenido privado no debe salir en la respuesta");
   }
 });
+
+test("la PWA sirve su manifiesto e iconos y protege las rutas de notificaciones", async () => {
+  const request = (route, options = {}) => fetch(baseUrl + route, { redirect: "manual", signal: AbortSignal.timeout(10000), ...options });
+  const manifest = await request("/manifest.webmanifest");
+  assert.equal(manifest.status, 200);
+  const metadata = await manifest.json();
+  assert.equal(metadata.display, "standalone");
+  assert.equal(metadata.start_url, "/dashboard");
+  for (const icon of metadata.icons) {
+    const result = await request(icon.src);
+    assert.equal(result.status, 200);
+    assert.match(result.headers.get("content-type"), /image\/png/);
+  }
+  const worker = await request("/obsidian-worker.js");
+  assert.equal(worker.status, 200);
+  assert.match(worker.headers.get("cache-control"), /no-store/);
+  for (const route of ["/api/push", "/api/push/cron"]) {
+    const result = await request(route);
+    assert.equal(result.status, 401, route + " no debe aceptar la solicitud anónima\n" + diagnostics());
+  }
+});
