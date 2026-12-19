@@ -2,6 +2,7 @@
 
 import { useActionState, useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
+import { accountOption, FinanceSelect } from "@/components/finance-select";
 import { useFormStatus } from "react-dom";
 import type { Account } from "@/features/accounts/accounts";
 import { dollarTypes } from "@/features/exchange/exchange";
@@ -44,7 +45,6 @@ export function TransferForm({
   const feedbackId = useId();
   const amountHelpId = useId();
   const amountId = useId();
-  const sourceBalanceId = useId();
   const amountInput = useRef<HTMLInputElement>(null);
   const [sourceId, setSourceId] = useState(fixedSourceId ?? accounts[0]?.id ?? "");
   const [targetId, setTargetId] = useState("");
@@ -58,7 +58,7 @@ export function TransferForm({
   const sourceHeading = (
     <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs">
       <span className="text-[var(--muted)]">Desde (egreso)</span>
-      {source && sourceBalance && <span id={sourceBalanceId} className="font-medium tabular-nums text-[var(--ink)] [overflow-wrap:anywhere]">
+      {source && sourceBalance && <span className="font-medium tabular-nums text-[var(--ink)] [overflow-wrap:anywhere]">
         Saldo total: {formatMoney(sourceBalance.total, source.currency_code)}
       </span>}
     </span>
@@ -102,50 +102,20 @@ export function TransferForm({
           <input type="hidden" name="account_id" value={sourceId} />
         </div>
       ) : (
-        <label className="block">
+        <div>
           {sourceHeading}
-          <select
-            className={control}
-            name="account_id"
-            value={sourceId}
-            aria-describedby={sourceBalance ? sourceBalanceId : undefined}
-            onChange={(event) => {
-              setSourceId(event.target.value);
-              setSourceAmount("");
-            }}
-            required
-          >
-            {accounts.map((account) => (
-              <option key={account.id} value={account.id}>
-                {account.name} · {account.currency_code}
-              </option>
-            ))}
-          </select>
-        </label>
+          <FinanceSelect label="Cuenta de egreso" labelClassName="sr-only" name="account_id" required
+            options={accounts.map(account => accountOption(account))} value={sourceId}
+            onChange={id => { setSourceId(id); setSourceAmount(""); }} />
+        </div>
       )}
         {source && sourceBalance && sourceBalance.reserved > 0n && (
           <p className="mt-2 text-xs text-[var(--muted)]">El total incluye {formatMoney(sourceBalance.reserved, source.currency_code)} reservado para objetivos.</p>
         )}
       </div>
 
-      <label className="block">
-        <span className="block text-xs text-[var(--muted)]">Hacia (ingreso)</span>
-        <select
-          className={control}
-          name="transfer_account_id"
-          value={selectedTarget}
-          onChange={event => {
-            setTargetId(event.target.value);
-          }}
-          required
-        >
-          {destinations.map(account => (
-            <option key={account.id} value={account.id}>
-              {account.name} · {account.currency_code}
-            </option>
-          ))}
-        </select>
-      </label>
+      <FinanceSelect label="Hacia (ingreso)" name="transfer_account_id" required
+        options={destinations.map(account => accountOption(account))} value={selectedTarget} onChange={setTargetId} />
 
       <div className="min-w-0">
         <label htmlFor={amountId} className="text-xs text-[var(--muted)]">

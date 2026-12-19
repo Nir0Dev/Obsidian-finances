@@ -1,5 +1,6 @@
 "use client";
 
+import { accountOption, FinanceSelect } from "@/components/finance-select";
 import { DialogSuccess } from "@/components/dialog-success";
 
 import { useActionState, useEffect, useId, useRef, useState } from "react";
@@ -169,22 +170,8 @@ export function TransactionForm({
           </div>
         )}
 
-        <label className="block">
-          <span className="text-xs text-[var(--muted)]">Cuenta</span>
-          <select
-            className={control}
-            name="account_id"
-            value={selectedAccount?.id ?? ""}
-            onChange={event => setAccountId(event.target.value)}
-            required
-          >
-            {selectableAccounts.map(account => (
-              <option key={account.id} value={account.id}>
-                {account.name} · {account.currency_code}
-              </option>
-            ))}
-          </select>
-        </label>
+        <FinanceSelect label="Cuenta" name="account_id" options={selectableAccounts.map(item => accountOption(item))}
+          value={selectedAccount?.id ?? ""} onChange={setAccountId} required />
 
         <CategoryPicker
           key={kind}

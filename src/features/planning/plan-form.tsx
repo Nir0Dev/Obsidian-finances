@@ -2,21 +2,20 @@
 
 import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { PaymentLogo } from "@/features/accounts/payment-logo";
+import { accountOption, categoryOption, FinanceSelect } from "@/components/finance-select";
 import { positiveAmountHelp, positiveAmountPattern } from "@/components/form-feedback";
 import { AppearanceFields } from "@/features/settings/appearance-fields";
 import { closeDialogOnBackdropClick } from "@/lib/dialog";
 import type { Category } from "@/features/categories/categories";
 import { convertCents, dollarTypes } from "@/features/exchange/exchange";
-import { iconChipBackground, isIconChoice } from "@/features/settings/appearance";
-import { categoryIcon, SettingsIcon } from "@/features/settings/settings-icon";
+import { isIconChoice } from "@/features/settings/appearance";
 import { decimalToCents, formatMoney, parsePositiveAmount } from "@/lib/money";
 import type { Quote } from "@/features/exchange/exchange-server";
 import { frequencyNames, months, suggestedFixedExpenseStartMonth, weekdays, type FixedExpense, type Frequency, type Goal } from "@/features/planning/planning";
 import { planAction } from "./actions";
 
 const field = "mt-1 block min-h-11 w-full rounded-md border border-[var(--line)] bg-[var(--canvas)] px-3 py-2";
-type Choice = { id: string; name: string; currency?: string };
+type Choice = { id: string; name: string; currency?: string; kind?: string; icon?: string | null; icon_color?: string | null };
 
 export function PlanForm({ plan, item, action, accounts, categories, month, payment, today, menuItem, quote }: {
   plan: "goal" | "fixed";
@@ -54,8 +53,6 @@ export function PlanForm({ plan, item, action, accounts, categories, month, paym
   const [startMonthOverride, setStartMonthOverride] = useState<string | null>(null);
   const suggestedStartMonth = today ? suggestedFixedExpenseStartMonth(today, frequency, Number(dueDay)) : "";
   const [estimateAmount, setEstimateAmount] = useState(item?.amount ?? "");
-  const selectedCategory = categories?.find(category => category.id === categoryId);
-  const categoryColor = selectedCategory?.icon_color ?? "#eda100";
   const selectedAccount = accounts?.find(account => account.id === accountId);
   const accountCurrency = selectedAccount?.currency;
   const estimate = parsePositiveAmount(estimateAmount);
@@ -97,13 +94,8 @@ export function PlanForm({ plan, item, action, accounts, categories, month, paym
           <input name="initial_saved" inputMode="decimal" placeholder="0,00" className={field} />
         </label>}
         <label>Fecha objetivo (opcional)<input type="date" name="target_date" className={field} defaultValue={goal?.target_date ?? ""} /></label>
-        <label>Cuenta para reservar (opcional)
-          <select name="goal_account_id" className={field} value={accountId} onChange={event => setAccountId(event.target.value)}>
-            <option value="">Objetivo independiente</option>
-            {accounts?.filter(account => account.currency === currency).map(account =>
-              <option key={account.id} value={account.id}>{account.name}</option>)}
-          </select>
-        </label>
+        <FinanceSelect label="Cuenta para reservar (opcional)" name="goal_account_id" value={accountId} onChange={setAccountId}
+          options={[{ value: "", label: "Objetivo independiente" }, ...(accounts ?? []).filter(account => account.currency === currency).map(account => accountOption(account, false))]} />
         {accountId && <p className="text-[var(--muted)]">El ahorro se resta del disponible de la cuenta. Los movimientos se registran por separado.</p>}
         <AppearanceFields initialIcon={isIconChoice(goal?.icon) ? goal.icon : "piggy-bank"} initialColor={goal?.icon_color ?? "#9085e9"} />
       </>}
@@ -132,25 +124,10 @@ export function PlanForm({ plan, item, action, accounts, categories, month, paym
             </label>
           </div>
         )}
-        <label><PaymentLogo name={selectedAccount?.name ?? ""} />Método de pago<select className={field} name="account_id" required defaultValue={fixedItem?.account_id ?? ""} onChange={event => setAccountId(event.target.value)}>
-          <option value="" disabled>Elegí una cuenta</option>
-          {accounts?.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
-        <label>
-          Categoría
-          <span className="relative mt-1 block">
-            {selectedCategory && (
-              <span aria-hidden="true" className="pointer-events-none absolute start-2 top-1/2 z-10 grid size-7 -translate-y-1/2 place-items-center rounded-md"
-                style={{ color: categoryColor, backgroundColor: iconChipBackground(categoryColor) }}>
-                <SettingsIcon name={categoryIcon(selectedCategory)} className="size-4" />
-              </span>
-            )}
-            <select className={field + (selectedCategory ? " ps-11" : "")} name="category_id" required value={categoryId}
-              onChange={event => setCategoryId(event.target.value)}>
-              <option value="" disabled>Elegí una categoría</option>
-              {categories?.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
-          </span>
-        </label>
+        <FinanceSelect label="Método de pago" name="account_id" required value={accountId} onChange={setAccountId}
+          options={(accounts ?? []).map(account => accountOption(account))} placeholder="Elegí una cuenta" />
+        <FinanceSelect label="Categoría" name="category_id" required value={categoryId} onChange={setCategoryId}
+          options={(categories ?? []).map(categoryOption)} placeholder="Elegí una categoría" />
         {accountCurrency && accountCurrency !== currency && <p className="text-[var(--muted)]">
           {quote ? estimate && "Débito estimado: " + formatMoney(convertCents(decimalToCents(estimate), currency, accountCurrency, quote.rate), accountCurrency)
             : "La conversión estará disponible cuando haya una cotización."}

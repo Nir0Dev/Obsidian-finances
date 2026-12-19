@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { accountOption, categoryOption, FinanceSelect } from "@/components/finance-select";
 import { useRouter } from "next/navigation";
 import { startTransition, useActionState, useEffect, useMemo, useRef, useState } from "react";
 import { suggestIncomeCategory } from "@/features/data-portability/bank-concept-classifier";
@@ -595,21 +596,11 @@ function ConfirmImport({ preview, close }: { preview: CsvPreviewState; close: ()
             <div className="grid gap-2 rounded-lg border border-[var(--line)] bg-[var(--canvas)] p-3 text-xs sm:grid-cols-2">
               {unassignedArs.length > 0 && (
                 <div className="flex items-end gap-2">
-                  <label className="flex-1 text-[var(--muted)]">
-                    Asignar a {unassignedArs.length} sin cuenta (ARS)
-                    <select
-                      className={control}
-                      value={bulkAccountArs}
-                      onChange={e => setBulkAccountArs(e.target.value)}
-                    >
-                      <option value="">Elegir cuenta ARS…</option>
-                      {allAccounts
-                        .filter(a => a.currency === "ARS")
-                        .map(a => (
-                          <option key={a.id} value={a.id}>{a.name}</option>
-                        ))}
-                    </select>
-                  </label>
+                  <div className="min-w-0 flex-1">
+                    <FinanceSelect label={"Asignar a " + unassignedArs.length + " sin cuenta (ARS)"}
+                      value={bulkAccountArs} onChange={setBulkAccountArs} placeholder="Elegí una cuenta en ARS"
+                      options={allAccounts.filter(account => account.currency === "ARS").map(account => accountOption(account, false))} />
+                  </div>
                   <button
                     type="button"
                     disabled={!bulkAccountArs}
@@ -625,21 +616,11 @@ function ConfirmImport({ preview, close }: { preview: CsvPreviewState; close: ()
               )}
               {unassignedUsd.length > 0 && (
                 <div className="flex items-end gap-2">
-                  <label className="flex-1 text-[var(--muted)]">
-                    Asignar a {unassignedUsd.length} sin cuenta (USD)
-                    <select
-                      className={control}
-                      value={bulkAccountUsd}
-                      onChange={e => setBulkAccountUsd(e.target.value)}
-                    >
-                      <option value="">Elegir cuenta USD…</option>
-                      {allAccounts
-                        .filter(a => a.currency === "USD")
-                        .map(a => (
-                          <option key={a.id} value={a.id}>{a.name}</option>
-                        ))}
-                    </select>
-                  </label>
+                  <div className="min-w-0 flex-1">
+                    <FinanceSelect label={"Asignar a " + unassignedUsd.length + " sin cuenta (USD)"}
+                      value={bulkAccountUsd} onChange={setBulkAccountUsd} placeholder="Elegí una cuenta en USD"
+                      options={allAccounts.filter(account => account.currency === "USD").map(account => accountOption(account, false))} />
+                  </div>
                   <button
                     type="button"
                     disabled={!bulkAccountUsd}
@@ -766,39 +747,14 @@ function ConfirmImport({ preview, close }: { preview: CsvPreviewState; close: ()
                         />
                       </div>
                     </label>
-                    <label className="text-xs text-[var(--muted)]">
-                      Cuenta
-                      <select
-                        className={control}
-                        value={row.account}
-                        onChange={e => editRow(index, { account: e.target.value })}
-                      >
-                        <option value="">Sin cuenta (Alertas)</option>
-                        {!allAccounts.some(a => a.id === row.account) && row.account && (
-                          <option value={row.account}>Sin resolver: {row.account}</option>
-                        )}
-                        {allAccounts
-                          .filter(a => a.currency === row.currency)
-                          .map(a => (
-                            <option key={a.id} value={a.id}>{a.name} · {a.currency}</option>
-                          ))}
-                      </select>
-                    </label>
-                    <label className="text-xs text-[var(--muted)]">
-                      Categoría
-                      <select
-                        className={control}
-                        value={row.category}
-                        onChange={e => editRow(index, { category: e.target.value })}
-                      >
-                        <option value="">Elegir categoría</option>
-                        {allCategories
-                          .filter(c => c.kind === row.kind)
-                          .map(c => (
-                            <option key={c.id} value={c.id}>{c.name}</option>
-                          ))}
-                      </select>
-                    </label>
+                    <FinanceSelect label="Cuenta" value={row.account} onChange={account => editRow(index, { account })}
+                      options={[
+                        { value: "", label: "Sin cuenta (Alertas)" },
+                        ...(!allAccounts.some(account => account.id === row.account) && row.account ? [{ value: row.account, label: "Sin resolver: " + row.account }] : []),
+                        ...allAccounts.filter(account => account.currency === row.currency).map(account => accountOption(account)),
+                      ]} />
+                    <FinanceSelect label="Categoría" value={row.category} onChange={category => editRow(index, { category })}
+                      options={[{ value: "", label: "Elegí una categoría" }, ...allCategories.filter(category => category.kind === row.kind).map(categoryOption)]} />
                     <label className="text-xs text-[var(--muted)]">
                       Descripción
                       <input

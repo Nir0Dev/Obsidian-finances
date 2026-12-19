@@ -101,6 +101,8 @@ export async function previewCsvAction(_previous: CsvPreviewState, form: FormDat
         currency: account.currency_code,
         kind: account.kind,
         opening_balance: account.opening_balance,
+        icon: "icon" in account && typeof account.icon === "string" ? account.icon : null,
+        icon_color: "icon_color" in account && typeof account.icon_color === "string" ? account.icon_color : null,
       })),
       categories: allCategories.map(category => ({
         id: category.id,

@@ -44,7 +44,7 @@ async function Expenses({ searchParams }: { searchParams: SearchParams }) {
   ]).catch(() => null);
   if (!data) return <div className="mt-6" role="alert">No pudimos cargar los gastos fijos.<br /><RetryLoad /></div>;
   const [expenses, accounts, categories, quote] = data;
-  const accountOptions = accounts.map(a => ({ id: a.id, name: a.name + " · " + a.currency_code, currency: a.currency_code }));
+  const accountOptions = accounts.map(a => ({ id: a.id, name: a.name, currency: a.currency_code, kind: a.kind, icon: a.icon, icon_color: a.icon_color }));
   const categoryOptions = categories.filter(c => c.kind === "expense");
   const current = expenses.flatMap(item => item.current.map(period => ({ ...period, item })));
   const expenseCount = expenses.filter(item => item.current.length > 0).length;

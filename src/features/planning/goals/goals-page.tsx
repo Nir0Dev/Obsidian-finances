@@ -13,7 +13,7 @@ import { GoalProgress, progress } from "./goal-progress";
 import { PlanForm } from "../plan-form";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
-type AccountChoice = { id: string; name: string; currency: string };
+type AccountChoice = { id: string; name: string; currency: string; kind?: string; icon?: string | null; icon_color?: string | null };
 
 const sorts = { fecha: "Fecha objetivo", avance: "Mayor avance", nombre: "Nombre" } as const;
 const dateFormat = new Intl.DateTimeFormat("es-AR", { dateStyle: "medium", timeZone: "UTC" });
@@ -39,7 +39,7 @@ async function Goals({ searchParams }: { searchParams: SearchParams }) {
 
   const [goals, accounts] = data;
   const choices = accounts.filter(account => account.kind !== "credit").map(account => ({
-    id: account.id, name: account.name, currency: account.currency_code,
+    id: account.id, name: account.name, currency: account.currency_code, kind: account.kind, icon: account.icon, icon_color: account.icon_color,
   }));
   const today = localDay();
   const sort = params.orden === "avance" || params.orden === "nombre" ? params.orden : "fecha";

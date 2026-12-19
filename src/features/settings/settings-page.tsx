@@ -1,6 +1,7 @@
 import { auth } from "@clerk/nextjs/server";
 import Link from "next/link";
 import { Suspense } from "react";
+import { FinanceSelect } from "@/components/finance-select";
 import { RetryLoad } from "@/components/retry-load";
 import { Surface } from "@/components/surface";
 import { listAccountTemplates, type AccountTemplate } from "@/features/settings/account-templates";
@@ -155,11 +156,10 @@ async function SettingsContent() {
             <h3 id="data-export-title" className="font-medium">Exportar</h3>
             <p className="mb-3 mt-2 text-sm text-[var(--muted)]">Descargá el historial de una cuenta o de todas, en la moneda original y con fechas de Buenos Aires. Las transferencias incluyen la cuenta relacionada.</p>
             <ExportForm>
-              <label className="sr-only" htmlFor="export-account">Cuenta del extracto</label>
-              <select name="account" id="export-account" className="rounded-md border border-[var(--line)] bg-[var(--canvas)] px-3 py-3 text-sm">
-                <option value="">Todas las cuentas</option>
-                {exportAccounts.map(account => <option key={account.id} value={account.id}>{account.name} · {account.currency_code}</option>)}
-              </select>
+              <FinanceSelect label="Cuenta del extracto" labelClassName="sr-only" name="account"
+                options={[{ value: "", label: "Todas las cuentas" }, ...exportAccounts.map(account => ({
+                  value: account.id, label: account.name + " · " + account.currency_code, account,
+                }))]} />
             </ExportForm>
           </section>
         </Surface>

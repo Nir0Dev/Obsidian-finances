@@ -408,7 +408,7 @@ export type CsvPreviewState = {
   batchId?: string;
   newAccounts?: { id: string; name: string; currency_code: string; kind: string; opening_balance?: string }[];
   newCategories?: { id: string; name: string; kind: string; icon?: string | null; icon_color?: string | null }[];
-  accounts?: { id: string; name: string; currency: string; kind?: string; opening_balance?: string }[];
+  accounts?: { id: string; name: string; currency: string; kind?: string; opening_balance?: string; icon?: string | null; icon_color?: string | null }[];
   categories?: { id: string; name: string; kind: string; icon?: string | null; icon_color?: string | null }[];
   totalRows: number;
   invalidRows: number;
