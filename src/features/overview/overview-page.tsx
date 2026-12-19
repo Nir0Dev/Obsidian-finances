@@ -3,7 +3,6 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { Surface } from "@/components/surface";
-import { PaymentLogo } from "@/features/accounts/payment-logo";
 import { unassignedMovementsNet } from "@/features/accounts/patrimony";
 import { RetryLoad } from "@/components/retry-load";
 import {
@@ -97,14 +96,6 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
   let dailyMovements: ReturnType<typeof getDailyTrendMovements> = [];
   let categoryExpenses: CategoryExpense[] = [];
   let categoryIncomes: CategoryExpense[] = [];
-  let accountRows: {
-    id: string;
-    name: string;
-    currency: string;
-    balance: bigint;
-    icon: string | null;
-    iconColor: string | null;
-  }[] = [];
   let recent: RecentEntry[] = [];
   let hasAccounts = false;
   let loadError: string | null = null;
@@ -147,22 +138,6 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
       monthlyMovements,
     );
     categoryIncomes = summarizeExpensesByCategory(categories, monthlyMovements, "income");
-
-    accountRows = accounts.map((account) => {
-      const balance = balances.get(account.id);
-      if (balance === undefined) {
-        throw new Error("Falta el saldo de una cuenta");
-      }
-
-      return {
-        id: account.id,
-        name: account.name,
-        currency: account.currency_code,
-        balance,
-        icon: account.icon ?? null,
-        iconColor: account.icon_color ?? null,
-      };
-    });
 
     const accountNames = new Map(
       accounts.map((account) => [account.id, account.name]),
@@ -292,88 +267,53 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
             </Surface>
           </section>
 
-          <p className="mt-3 text-xs text-[var(--muted)]">El resultado es ingresos menos gastos del mes, sin transferencias. Los saldos actuales incluyen todos los movimientos, independientemente del mes elegido.</p>
+          <p className="mt-3 text-xs text-[var(--muted)]">El resultado es ingresos menos gastos del mes, sin transferencias. El saldo total incluye todos los movimientos, independientemente del mes elegido.</p>
 
           <div className="pt-6">{planning}</div>
 
-          <div className="grid items-start gap-6 pt-6 xl:grid-cols-2">
-            <section aria-labelledby="recent-title" className="min-w-0">
-              <Surface className="p-5 sm:p-6">
-                <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-4">
-                  <h2 id="recent-title" className="text-lg font-medium text-[var(--ink)]">
-                    Movimientos del mes
-                  </h2>
-                  <Link href="/dashboard/transactions" className="inline-flex min-h-11 items-center text-sm text-[var(--action)] underline hover:text-[var(--action-hover)]">
-                    Ver historial
-                  </Link>
-                </div>
+          <section aria-labelledby="recent-title" className="min-w-0 pt-6">
+            <Surface className="p-5 sm:p-6">
+              <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-4">
+                <h2 id="recent-title" className="text-lg font-medium text-[var(--ink)]">
+                  Movimientos del mes
+                </h2>
+                <Link href="/dashboard/transactions" className="inline-flex min-h-11 items-center text-sm text-[var(--action)] underline hover:text-[var(--action-hover)]">
+                  Ver historial
+                </Link>
+              </div>
 
-                {recent.length === 0 ? (
-                  <p className="mt-3 text-sm text-[var(--muted)]">
-                    No hay movimientos durante {month.label}.
-                  </p>
-                ) : (
-                  <ul role="list" className="mt-2 divide-y divide-[var(--line)]">
-                    {recent.map((entry) => (
-                      <li
-                        key={entry.id}
-                        className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 py-3"
-                      >
-                        <div className="min-w-0 flex-[1_1_9rem]">
-                          <p className="[overflow-wrap:anywhere] text-sm font-medium text-[var(--ink)]">{entry.title}</p>
-                          <p className="mt-1 [overflow-wrap:anywhere] text-xs text-[var(--subtle)]">
-                            {entry.detail} ·{" "}
-                            <time dateTime={entry.occurredAt}>{movementDate.format(new Date(entry.occurredAt))}</time>
-                          </p>
-                        </div>
-                        <span
-                          className={`ml-auto max-w-full text-right [overflow-wrap:anywhere] text-sm font-medium tabular-nums ${entry.kind === "income"
-                            ? "text-[var(--positive)]"
-                            : entry.kind === "expense" ? "text-[var(--negative)]" : "text-[var(--info)]"
-                            }`}
-                        >
-                          {entry.amount}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </Surface>
-            </section>
-
-            <section aria-labelledby="accounts-title" className="min-w-0">
-              <Surface className="p-5 sm:p-6">
-                <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-4">
-                  <h2 id="accounts-title" className="text-lg font-medium text-[var(--ink)]">
-                    Cuentas · saldos actuales
-                  </h2>
-                  <Link
-                    href="/dashboard/accounts"
-                    className="inline-flex min-h-11 items-center text-sm text-[var(--action)] underline hover:text-[var(--action-hover)]"
-                  >
-                    Ver todas ({accountRows.length})
-                  </Link>
-                </div>
-
-                {accountRows.length === 0 && <p className="mt-3 text-sm text-[var(--muted)]">Todavía no tenés cuentas.</p>}
+              {recent.length === 0 ? (
+                <p className="mt-3 text-sm text-[var(--muted)]">
+                  No hay movimientos durante {month.label}.
+                </p>
+              ) : (
                 <ul role="list" className="mt-2 divide-y divide-[var(--line)]">
-                  {accountRows.map((account) => (
+                  {recent.map((entry) => (
                     <li
-                      key={account.id}
-                      className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3"
+                      key={entry.id}
+                      className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 py-3"
                     >
-                      <p className="min-w-0 flex-[1_1_9rem] [overflow-wrap:anywhere] text-sm text-[var(--ink)]">
-                        <PaymentLogo name={account.name} size={24} icon={account.icon} iconColor={account.iconColor} />{account.name}
-                      </p>
-                      <p className={`ml-auto max-w-full text-right [overflow-wrap:anywhere] text-sm font-medium tabular-nums ${account.balance < 0n ? "text-[var(--negative)]" : "text-[var(--action)]"}`}>
-                        {formatMoney(account.balance, account.currency)}
-                      </p>
+                      <div className="min-w-0 flex-[1_1_9rem]">
+                        <p className="[overflow-wrap:anywhere] text-sm font-medium text-[var(--ink)]">{entry.title}</p>
+                        <p className="mt-1 [overflow-wrap:anywhere] text-xs text-[var(--subtle)]">
+                          {entry.detail} ·{" "}
+                          <time dateTime={entry.occurredAt}>{movementDate.format(new Date(entry.occurredAt))}</time>
+                        </p>
+                      </div>
+                      <span
+                        className={`ml-auto max-w-full text-right [overflow-wrap:anywhere] text-sm font-medium tabular-nums ${entry.kind === "income"
+                          ? "text-[var(--positive)]"
+                          : entry.kind === "expense" ? "text-[var(--negative)]" : "text-[var(--info)]"
+                          }`}
+                      >
+                        {entry.amount}
+                      </span>
                     </li>
                   ))}
                 </ul>
-              </Surface>
-            </section>
-          </div>
+              )}
+            </Surface>
+          </section>
         </>
       )}
     </div>
