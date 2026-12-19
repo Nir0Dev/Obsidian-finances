@@ -16,6 +16,7 @@ import { CategoryActions } from "../categories/category-actions";
 import { CategoryGroup } from "../categories/category-group";
 import { MethodActions } from "./method-actions";
 import { ExchangeSettings } from "../exchange/exchange-settings";
+import { ProfileCurrencySettings } from "@/features/profile/profile-currency-settings";
 import { AccountSettings } from "./account-settings";
 import { ExportForm } from "../data-portability/export-form";
 import { CsvImportPreview } from "../data-portability/csv-import-preview";
@@ -70,7 +71,7 @@ async function SettingsContent() {
       </header>
 
       <div className="mt-6 grid gap-6 xl:grid-cols-[5fr_6fr]">
-        <AccountSettings />
+        <AccountSettings><ProfileCurrencySettings userId={userId} /></AccountSettings>
         <ExchangeSettings user={userId} />
       </div>
 

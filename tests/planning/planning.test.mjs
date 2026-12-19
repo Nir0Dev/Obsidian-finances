@@ -287,3 +287,13 @@ test("endurece permisos heredados (TRUNCATE/p_activo) y acota fechas y carga en 
     await db.close();
   }
 });
+
+test("sugiere el mes próximo solo cuando ya pasó el vencimiento mensual", async () => {
+  const { suggestedFixedExpenseStartMonth } = await import("../../src/features/planning/planning.ts");
+  assert.equal(suggestedFixedExpenseStartMonth("2026-12-19", "monthly", 18), "2027-01");
+  assert.equal(suggestedFixedExpenseStartMonth("2026-12-19", "monthly", 19), "2026-12");
+  assert.equal(suggestedFixedExpenseStartMonth("2026-12-19", "monthly", 20), "2026-12");
+  assert.equal(suggestedFixedExpenseStartMonth("2027-02-28", "monthly", 31), "2027-02");
+  assert.equal(suggestedFixedExpenseStartMonth("2026-12-19", "weekly", 18), "2026-12");
+  assert.equal(suggestedFixedExpenseStartMonth("2026-12-19", "yearly", 18), "2026-12");
+});

@@ -11,11 +11,9 @@ const primaryLinks = [
 ];
 
 const moreLinks = [
-  { href: "/dashboard/alerts", label: "Alertas", icon: "M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21a2.5 2.5 0 0 0 4 0" },
   { href: "/dashboard/fixed-expenses", label: "Gastos fijos", icon: "M4 5h16v16H4zM8 3v4m8-4v4M4 10h16m-12 5 3 3 5-5" },
   { href: "/dashboard/goals", label: "Objetivos", icon: "M21 12a9 9 0 1 1-9-9m5 9a5 5 0 1 1-5-5m0 5 9-9m-5 1v4h4" },
   { href: "/dashboard/categories", label: "Categorías", icon: "M3 4h7l10 10-6 6L4 10zM7 8h.01" },
-  { href: "/dashboard/settings", label: "Ajustes", icon: "M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-6 2v4" },
 ];
 
 function isCurrent(pathname: string, href: string) {

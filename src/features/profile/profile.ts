@@ -84,3 +84,18 @@ export async function saveProfileDollarType(
     .upsert({ user_id: userId, dollar_type: dollarType }, { onConflict: "user_id" });
   if (error) throw error;
 }
+
+export async function saveProfileCurrency(
+  client: SupabaseClient,
+  userId: string,
+  currency: ProfileCurrency,
+): Promise<void> {
+  await ensureOwnProfile(client, userId);
+  const { error } = await client
+    .from("profiles")
+    .update({ default_currency: currency })
+    .eq("user_id", userId)
+    .select("user_id")
+    .single();
+  if (error) throw error;
+}

@@ -1,4 +1,5 @@
 import type { Account } from "../accounts/accounts.ts";
+import { convertCents } from "../exchange/exchange.ts";
 import { decimalToCents } from "../../lib/money.ts";
 import type { MonthlyMovement } from "../movements/transactions/transactions.ts";
 import type { Category } from "../categories/categories.ts";
@@ -101,4 +102,22 @@ export function summarizeExpensesByCategory(
             (a.amount > b.amount ? -1 : a.amount < b.amount ? 1 : 0) ||
             a.name.localeCompare(b.name),
     );
+}
+
+export function consolidateCurrentBalance(
+  summaries: readonly Pick<CurrencySummary, "currency" | "balance">[],
+  currency: "ARS" | "USD",
+  rate: string | null,
+): bigint | null {
+  let total = 0n;
+  for (const summary of summaries) {
+    if (summary.balance === 0n) continue;
+    if (summary.currency === currency) {
+      total += summary.balance;
+      continue;
+    }
+    if (!rate || !/^\d{1,10}(?:\.\d{1,8})?$/.test(rate) || Number(rate) <= 0) return null;
+    total += convertCents(summary.balance, summary.currency, currency, rate);
+  }
+  return total;
 }

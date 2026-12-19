@@ -6,7 +6,7 @@ import { Surface } from "@/components/surface";
 
 type Entry = { id: string; name: string; category: string; categoryId: string; balance: bigint };
 
-export function Distribution({ entries, total }: { entries: Entry[]; total: bigint }) {
+export function Distribution({ entries, total, currency }: { entries: Entry[]; total: bigint; currency: "ARS" | "USD" }) {
   const [byCategory, setByCategory] = useState(false);
   const groups = new Map<string, { id: string; name: string; balance: bigint }>();
   for (const entry of entries) {
@@ -31,7 +31,7 @@ export function Distribution({ entries, total }: { entries: Entry[]; total: bigi
         {grouped ? "Por categoría" : "Por gasto"}
       </button>)}
     </div>
-    <PatrimonyChart key={String(byCategory)} summary={{ currency: "ARS", total, slices, negativeCount: 0 }}
+    <PatrimonyChart key={String(byCategory)} summary={{ currency, total, slices, negativeCount: 0 }}
       caption="Total mensual previsto" centerAmount={total} showCenterSign={false}
       legendLabel="Distribución de los gastos fijos" emptyMessage="Sin gastos previstos para este mes." />
   </Surface>;

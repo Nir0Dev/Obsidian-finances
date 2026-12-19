@@ -12,7 +12,7 @@ import { iconChipBackground, isIconChoice } from "@/features/settings/appearance
 import { categoryIcon, SettingsIcon } from "@/features/settings/settings-icon";
 import { decimalToCents, formatMoney, parsePositiveAmount } from "@/lib/money";
 import type { Quote } from "@/features/exchange/exchange-server";
-import { frequencyNames, months, weekdays, type FixedExpense, type Frequency, type Goal } from "@/features/planning/planning";
+import { frequencyNames, months, suggestedFixedExpenseStartMonth, weekdays, type FixedExpense, type Frequency, type Goal } from "@/features/planning/planning";
 import { planAction } from "./actions";
 
 const field = "mt-1 block min-h-11 w-full rounded-md border border-[var(--line)] bg-[var(--canvas)] px-3 py-2";
@@ -50,6 +50,9 @@ export function PlanForm({ plan, item, action, accounts, categories, month, paym
   const [categoryId, setCategoryId] = useState(fixedItem?.category_id ?? "");
   const [frequency, setFrequency] = useState<Frequency>(fixedItem?.frequency ?? "monthly");
   const [dueMonth, setDueMonth] = useState(fixedItem?.due_month ?? 1);
+  const [dueDay, setDueDay] = useState(String(fixedItem?.due_day ?? 1));
+  const [startMonthOverride, setStartMonthOverride] = useState<string | null>(null);
+  const suggestedStartMonth = today ? suggestedFixedExpenseStartMonth(today, frequency, Number(dueDay)) : "";
   const [estimateAmount, setEstimateAmount] = useState(item?.amount ?? "");
   const selectedCategory = categories?.find(category => category.id === categoryId);
   const categoryColor = selectedCategory?.icon_color ?? "#eda100";
@@ -125,7 +128,7 @@ export function PlanForm({ plan, item, action, accounts, categories, month, paym
             </label>}
             <label>Día del mes
               <input type="number" name="due_day" min="1" max={frequency === "yearly" ? new Date(Date.UTC(2000, dueMonth, 0)).getUTCDate() : 31}
-                required className={field} defaultValue={fixedItem?.due_day ?? 1} />
+                required className={field} value={dueDay} onChange={event => setDueDay(event.target.value)} />
             </label>
           </div>
         )}
@@ -152,7 +155,7 @@ export function PlanForm({ plan, item, action, accounts, categories, month, paym
           {quote ? estimate && "Débito estimado: " + formatMoney(convertCents(decimalToCents(estimate), currency, accountCurrency, quote.rate), accountCurrency)
             : "La conversión estará disponible cuando haya una cotización."}
         </p>}
-        {action === "create" && <label>Mes de inicio<input name="start_month" type="month" min="2000-01" max="2099-12" required defaultValue={today?.slice(0, 7)} className={field} /></label>}
+        {action === "create" && <label>Mes de inicio<input name="start_month" type="month" min="2000-01" max="2099-12" required value={startMonthOverride ?? suggestedStartMonth} onChange={event => setStartMonthOverride(event.target.value)} className={field} /></label>}
         {action === "edit" && <p className="text-[var(--muted)]">El importe y la moneda se actualizan en los períodos pendientes; la frecuencia y el vencimiento aplican desde el próximo mes.</p>}
       </>}
       {action === "pay" && payment && <>
@@ -186,6 +189,8 @@ export function PlanForm({ plan, item, action, accounts, categories, month, paym
               setCategoryId(fixedItem?.category_id ?? "");
               setFrequency(fixedItem?.frequency ?? "monthly");
               setDueMonth(fixedItem?.due_month ?? 1);
+              setDueDay(String(fixedItem?.due_day ?? 1));
+              setStartMonthOverride(null);
             } else {
               setAccountId(goal?.account_id ?? "");
               setCurrency(goal?.currency_code ?? "ARS");

@@ -1,14 +1,10 @@
 import { auth } from "@clerk/nextjs/server";
 import Link from "next/link";
 import { Suspense } from "react";
-import { connection } from "next/server";
 import { RetryLoad } from "@/components/retry-load";
 import { Surface } from "@/components/surface";
-import { listOwnAccounts } from "@/features/accounts/accounts";
-import { calculateBalances, formatMoney } from "@/lib/money";
-import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { listFixedExpenses, localDay } from "@/features/planning/planning";
-import { listBalanceMovements } from "@/features/movements/transactions/transactions";
+import { formatMoney } from "@/lib/money";
+import { loadCurrentAlerts } from "./current-alerts-server";
 
 export default function AlertsPage() {
   return (
@@ -25,27 +21,9 @@ export default function AlertsPage() {
 }
 
 async function CurrentAlerts() {
-  await connection();
   const { userId } = await auth.protect();
-  const today = localDay();
-  let due: Awaited<ReturnType<typeof listFixedExpenses>> | null = null;
-  let pending = 0;
-  let negative: { id: string; name: string; currency: string; balance: bigint }[] = [];
-  try {
-    const client = createServerSupabaseClient();
-    const [accounts, movements, fixed] = await Promise.all([
-      listOwnAccounts(client, userId),
-      listBalanceMovements(client, userId),
-      listFixedExpenses(client, userId, today).catch(() => null),
-    ]);
-    due = fixed?.filter(item => item.pending.some(period => period.due_date <= today)) ?? null;
-    pending = movements.filter(m => (m.kind === "income" || m.kind === "expense") && !m.account_id).length;
-    const balances = calculateBalances(accounts, movements);
-    negative = accounts.flatMap(({ id, name, currency_code }) => {
-      const balance = balances.get(id);
-      return balance !== undefined && balance < 0n ? [{ id, name, currency: currency_code, balance }] : [];
-    });
-  } catch {
+  const alerts = await loadCurrentAlerts(userId).catch(() => null);
+  if (!alerts) {
     return (
       <Surface className="p-6">
         <p role="alert" className="text-[var(--negative)]">No pudimos consultar tus alertas.</p>
@@ -54,7 +32,8 @@ async function CurrentAlerts() {
     );
   }
 
-  if (!pending && !negative.length && due?.length === 0) {
+  const { due, pending, negative, count } = alerts;
+  if (count === 0) {
     return (
       <Surface className="p-8 text-center">
         <svg aria-hidden="true" viewBox="0 0 24 24" className="mx-auto mb-3 size-9 text-[var(--positive)]" fill="none" stroke="currentColor" strokeWidth="1.6">

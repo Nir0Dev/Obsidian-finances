@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  consolidateCurrentBalance,
   summarizeDashboard,
   summarizeExpensesByCategory,
 } from "../../src/features/overview/dashboard.ts";
@@ -293,4 +294,18 @@ test("no oculta un error de permisos como una lista vacía", async () => {
       error instanceof TransactionDataError &&
       error.code === "42501",
   );
+});
+
+test("consolida saldos de ambas monedas e incluye saldos negativos", () => {
+  const balances = [{ currency: "ARS", balance: 250000n }, { currency: "USD", balance: -125n }];
+  assert.equal(consolidateCurrentBalance(balances, "ARS", "1000"), 125000n);
+  assert.equal(consolidateCurrentBalance(balances, "USD", "1000"), 125n);
+});
+
+test("no muestra un total parcial cuando falta el tipo de cambio", () => {
+  const ars = { currency: "ARS", balance: 250000n };
+  const usd = { currency: "USD", balance: 100n };
+  assert.equal(consolidateCurrentBalance([ars, usd], "ARS", null), null);
+  assert.equal(consolidateCurrentBalance([ars, usd], "USD", "0.00"), null);
+  assert.equal(consolidateCurrentBalance([ars, { ...usd, balance: 0n }], "ARS", null), 250000n);
 });

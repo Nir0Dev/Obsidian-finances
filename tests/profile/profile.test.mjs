@@ -7,6 +7,7 @@ import {
   getOwnProfile,
   normalizeProfile,
   saveProfileDollarType,
+  saveProfileCurrency,
 } from "../../src/features/profile/profile.ts";
 
 const MIGRATIONS_BEFORE_PROFILES = [
@@ -323,4 +324,18 @@ test("centraliza relaciones en public.profiles conservando independencia de tabl
   } finally {
     await db.close();
   }
+});
+
+test("la moneda principal se guarda en el perfil propio sin cambiar la cotización", async () => {
+  const calls = [];
+  const client = {
+    async rpc(name) { calls.push(name); return { data: {}, error: null }; },
+    from(table) { calls.push(table); return this; },
+    update(payload) { calls.push(payload); return this; },
+    eq(column, value) { calls.push([column, value]); return this; },
+    select(column) { calls.push(column); return this; },
+    async single() { return { data: { user_id: "fixture_user" }, error: null }; },
+  };
+  await saveProfileCurrency(client, "fixture_user", "USD");
+  assert.deepEqual(calls, ["ensure_user_profile", "profiles", { default_currency: "USD" }, ["user_id", "fixture_user"], "user_id"]);
 });

@@ -16,10 +16,12 @@ import { Distribution } from "./distribution";
 import "../../accounts/patrimony.css";
 import "../../overview/activity.css";
 
-export default function FixedExpensesPage() {
+type SearchParams = Promise<Record<string, string | string[] | undefined>>;
+
+export default function FixedExpensesPage({ searchParams }: { searchParams: SearchParams }) {
   return <div className="mx-auto max-w-6xl">
     <h1 className="text-2xl sm:text-3xl">Gastos fijos</h1>
-    <Suspense fallback={<p role="status">Cargando gastos fijos…</p>}><Expenses /></Suspense>
+    <Suspense fallback={<p role="status">Cargando gastos fijos…</p>}><Expenses searchParams={searchParams} /></Suspense>
   </div>;
 }
 
@@ -28,9 +30,10 @@ const monthLabel = (month: string) => new Date(month).toLocaleDateString("es-AR"
   month: "long", year: "numeric", timeZone: "UTC",
 });
 
-async function Expenses() {
+async function Expenses({ searchParams }: { searchParams: SearchParams }) {
   await connection();
   const { userId } = await auth.protect();
+  const viewCurrency = (await searchParams).moneda === "USD" ? "USD" : "ARS";
   const now = new Date();
   const today = localDay(now);
   const month = today.slice(0, 8) + "01";
@@ -46,15 +49,17 @@ async function Expenses() {
   const current = expenses.flatMap(item => item.current.map(period => ({ ...period, item })));
   const expenseCount = expenses.filter(item => item.current.length > 0).length;
   const byCurrency = { ARS: 0n, USD: 0n };
-  const canConvert = !!quote || !current.some(period => period.currency_code === "USD");
-  const entries = current.map(period => {
+  const needsConversion = current.some(period => period.currency_code !== viewCurrency);
+  const canConvert = !!quote || !needsConversion;
+  const entries = current.flatMap(period => {
     const amount = decimalToCents(period.amount);
     byCurrency[period.currency_code] += amount;
-    return {
+    if (!canConvert) return [];
+    return [{
       id: period.item.id, name: period.item.name, categoryId: period.item.category_id ?? "none",
       category: categories.find(c => c.id === period.item.category_id)?.name ?? "Sin categoría",
-      balance: convertCents(amount, period.currency_code, "ARS", quote?.rate ?? "1"),
-    };
+      balance: convertCents(amount, period.currency_code, viewCurrency, quote?.rate ?? "1"),
+    }];
   });
   const total = entries.reduce((sum, item) => sum + item.balance, 0n);
   const upcoming = nextFixedExpense(expenses, today);
@@ -62,7 +67,15 @@ async function Expenses() {
     || Number(!!a.paidAt) - Number(!!b.paidAt) || a.due.localeCompare(b.due));
   return <div className="mt-6 grid gap-5">
     <div className="flex flex-wrap justify-between gap-3">
-      <p className="self-center text-sm text-[var(--muted)]">{monthLabel(month)}</p>
+      <div className="flex flex-wrap items-center gap-3">
+        <p className="text-sm text-[var(--muted)]">{monthLabel(month)}</p>
+        <nav aria-label="Moneda de gastos fijos" className="summary-currency-switch">
+          {(["ARS", "USD"] as const).map(currency => <Link key={currency}
+            href={"/dashboard/fixed-expenses?moneda=" + currency} scroll={false}
+            aria-current={currency === viewCurrency ? "true" : undefined}
+            className="summary-currency-option">{currency}</Link>)}
+        </nav>
+      </div>
       {accounts.length && categoryOptions.length
         ? <PlanForm plan="fixed" action="create" accounts={accountOptions} categories={categoryOptions} today={today} quote={quote} />
         : <Link className="button-secondary" href={!accounts.length ? "/dashboard/accounts" : "/dashboard/categories"}>
@@ -72,9 +85,9 @@ async function Expenses() {
     <div className="grid gap-4 sm:grid-cols-2">
       <div className="balance-highlight !block">
         <h2>Total mensual previsto</h2>
-        <strong className="metric-display tabular-nums">{canConvert ? formatMoney(total, "ARS") : formatMoney(byCurrency.ARS, "ARS") + " + " + formatMoney(byCurrency.USD, "USD")}</strong>
+        <strong className="metric-display tabular-nums">{canConvert ? formatMoney(total, viewCurrency) : formatMoney(byCurrency.ARS, "ARS") + " + " + formatMoney(byCurrency.USD, "USD")}</strong>
         <span>{expenseCount} {expenseCount === 1 ? "gasto fijo" : "gastos fijos"}</span>
-        {quote && byCurrency.USD > 0n && <p className="mt-2 text-sm">
+        {quote && needsConversion && <p className="mt-2 text-sm">
           {dollarTypes[quote.type]} · Venta ARS {Number(quote.rate).toLocaleString("es-AR")}{quote.stale && " · Desactualizada"}
         </p>}
       </div>
@@ -88,8 +101,8 @@ async function Expenses() {
         </> : <p className="mt-2 text-sm text-[var(--muted)]">Sin vencimientos programados.</p>}
       </Surface>
     </div>
-    {canConvert ? <Distribution entries={entries} total={total} /> :
-      <Surface className="p-5"><p role="status">La distribución en ARS requiere una cotización disponible.</p></Surface>}
+    {canConvert ? <Distribution entries={entries} total={total} currency={viewCurrency} /> :
+      <Surface className="p-5"><p role="status">La distribución en {viewCurrency} requiere una cotización disponible.</p></Surface>}
     <Surface className="p-5 sm:p-6">
       <h2 className="mb-2 text-lg">Desglose de gastos fijos</h2>
       {!ordered.length && <p className="mt-3 text-sm text-[var(--muted)]">Todavía no agregaste gastos fijos.</p>}
@@ -122,7 +135,7 @@ async function Expenses() {
             <div className="flex flex-wrap items-center gap-3 sm:justify-end">
               <div>
                 <p className="tabular-nums [overflow-wrap:anywhere]">{formatMoney(amount, currency)}</p>
-                {currency === "USD" && quote && <p className="text-xs text-[var(--muted)]">≈ {formatMoney(convertCents(amount, "USD", "ARS", quote.rate), "ARS")}</p>}
+                {currency !== viewCurrency && quote && <p className="text-xs text-[var(--muted)]">≈ {formatMoney(convertCents(amount, currency, viewCurrency, quote.rate), viewCurrency)}</p>}
               </div>
               {payment && next ? <PlanForm key={next.month + payment.amount + (payment.quote?.rate ?? "")}
                 plan="fixed" action="pay" item={item} today={today} month={next.month} payment={payment} />

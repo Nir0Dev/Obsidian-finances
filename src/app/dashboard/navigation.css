@@ -124,3 +124,39 @@
 @media (prefers-reduced-motion: reduce) {
   .dashboard-navigation-link, .dashboard-navigation-trigger { transition: none; }
 }
+
+.dashboard-alerts-shortcut {
+  position: relative;
+  display: grid;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border-radius: 14px;
+  color: var(--ink);
+}
+.dashboard-alerts-shortcut:hover { background: var(--raised); }
+.dashboard-alerts-shortcut svg { width: 21px; height: 21px; }
+.dashboard-alerts-shortcut > span {
+  position: absolute;
+  top: 2px;
+  right: 1px;
+  min-width: 17px;
+  padding: 1px 3px;
+  border: 2px solid var(--sidebar);
+  border-radius: 999px;
+  background: var(--action);
+  color: var(--action-ink);
+  text-align: center;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 13px;
+}
+@media (min-width: 1024px) {
+  .dashboard-mobile-header .dashboard-account-controls {
+    order: initial;
+    margin-top: 12px;
+    padding-top: 0;
+  }
+  .dashboard-account-controls .account-menu { flex: 1; }
+}

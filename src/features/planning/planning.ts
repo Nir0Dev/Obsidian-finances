@@ -26,6 +26,13 @@ export function dueDate(today: string, day: number) {
   return today.slice(0, 8) + String(Math.min(last, day)).padStart(2, "0");
 }
 
+export function suggestedFixedExpenseStartMonth(today: string, frequency: Frequency, day: number) {
+  const currentMonth = today.slice(0, 7);
+  if (frequency !== "monthly" || !Number.isInteger(day) || day < 1 || day > 31 || dueDate(today, day) >= today) return currentMonth;
+  const [year, month] = currentMonth.split("-").map(Number);
+  return new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 7);
+}
+
 export function nextScheduledDue(plan: FixedExpense, from: string) {
   const start = [plan.start_month, plan.schedule_from ?? "", from].sort().at(-1)!;
   const date = new Date(start);

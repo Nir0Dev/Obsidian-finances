@@ -3,7 +3,7 @@
 import { UserAvatar, useClerk, useUser } from "@clerk/nextjs";
 import { Surface } from "@/components/surface";
 
-export function AccountSettings() {
+export function AccountSettings({ children }: { children: React.ReactNode }) {
   const { user } = useUser();
   const { openUserProfile } = useClerk();
 
@@ -22,6 +22,7 @@ export function AccountSettings() {
           <button type="button" className="button-secondary" onClick={() => openUserProfile()}>Editar perfil</button>
           <button type="button" className="button-secondary" onClick={() => openUserProfile({ __experimental_startPath: "/security" })}>Contraseña y seguridad</button>
         </div>
+        {children}
       </Surface>
     </section>
   );
