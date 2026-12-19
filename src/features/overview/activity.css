@@ -1,4 +1,4 @@
-.summary-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding-top: 20px; }
+.summary-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding-block: 20px 14px; }
 .summary-currency-switch { display: inline-flex; flex-shrink: 0; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); }
 .summary-currency-option { display: grid; place-items: center; min-height: 44px; min-width: 64px; padding: 8px 16px; border-radius: 999px; color: var(--muted); font-size: 14px; font-weight: 600; transition: background-color 140ms ease, color 140ms ease; }
 .summary-currency-option:hover { background: var(--raised); color: var(--ink); }
@@ -24,7 +24,22 @@
 
 .summary-activity .patrimony-legend-group + .patrimony-legend-group { margin-top: 24px; }
 
-.summary-controls select { border-radius: 999px; padding-inline: 18px 36px; }
+.dashboard-month-field {
+  position: relative;
+  display: inline-grid;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 48px;
+  font-size: 1rem;
+  --month-select-padding: 18px 36px;
+}
+.dashboard-month-field > select, .dashboard-month-sizer {
+  padding-inline: var(--month-select-padding);
+  font: inherit;
+}
+.dashboard-month-field > select { position: absolute; inset: 0; width: 100%; height: 100%; }
+.dashboard-month-sizer { display: grid; visibility: hidden; border: 1px solid transparent; white-space: nowrap; }
+.dashboard-month-sizer > span { grid-area: 1 / 1; }
 .balance-highlight {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 48%);
@@ -65,7 +80,7 @@
 .monthly-trend-value { color: #a5f3fc; font-weight: 600; }
 @media (max-width: 639px) {
   .summary-controls { flex-wrap: nowrap; gap: 8px; }
-  .summary-controls select { padding-inline: 14px 34px; }
+  .dashboard-month-field { --month-select-padding: 14px 34px; }
   .summary-currency-option { min-width: 54px; padding: 8px 12px; }
   .balance-highlight { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .activity-view-switch { display: grid; grid-template-columns: .8fr 1.2fr 1.1fr; }
