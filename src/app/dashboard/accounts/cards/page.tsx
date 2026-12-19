@@ -1,0 +1,1 @@
+export { default } from "@/features/credit-cards/cards-page";

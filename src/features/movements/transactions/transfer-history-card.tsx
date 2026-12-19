@@ -16,13 +16,13 @@ export function TransferHistoryCard({ item, accounts, categories }: {
   const destination = name(to?.account_id ?? from?.transfer_account_id);
   const description = origin && destination ? origin + " → " + destination : item.rows[0].note || origin || destination;
   const amounts = item.rows.map(row => formatMoney(decimalToCents(row.amount), row.currency_code));
-  const editable = item.rows.flatMap(row => row.kind !== "transfer" && row.category_id
+  const editable = item.cardLabel ? [] : item.rows.flatMap(row => row.kind !== "transfer" && row.category_id
     ? [{ ...row, kind: row.kind, category_id: row.category_id }] : []);
   return (
     <li className="min-w-0 px-4 py-3 sm:px-6">
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div className="min-w-0 [overflow-wrap:anywhere]">
-          <p className="text-sm font-medium text-[var(--ink)]">Traspaso</p>
+          <p className="text-sm font-medium text-[var(--ink)]">{item.cardLabel ?? "Traspaso"}</p>
           {description && <p className="mt-1 text-xs text-[var(--muted)]">{description}</p>}
         </div>
         <p className="text-sm font-medium tabular-nums text-[var(--info)] [overflow-wrap:anywhere]">

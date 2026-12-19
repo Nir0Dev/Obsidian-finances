@@ -19,9 +19,10 @@ export type HistoryRow = Omit<Transaction, "kind" | "category_id"> & {
   transfer_account_id: string | null;
 };
 export type TransferReceipt = { request_id: string; expense_id: string | null; income_id: string | null };
+export type CardMovementLabel = "Pago de tarjeta" | "Anulación de pago" | "Cargo de tarjeta";
 export type HistoryItem =
-  | { type: "transaction"; data: Transaction }
-  | { type: "transfer"; data: { id: string; occurred_at: string; created_at: string }; rows: HistoryRow[] };
+  | { type: "transaction"; data: Transaction; cardLabel?: CardMovementLabel }
+  | { type: "transfer"; data: { id: string; occurred_at: string; created_at: string }; rows: HistoryRow[]; cardLabel?: CardMovementLabel };
 
 const validId = (value: string | string[] | undefined) =>
   typeof value === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value) ? value.toLowerCase() : "";
@@ -49,7 +50,7 @@ export function movementHistoryHref(filters: MovementFilters, page = 1): string 
 
 const fold = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("es-AR");
 
-export function buildMovementHistory(rows: HistoryRow[], receipts: TransferReceipt[], categories: FilterCategory[]): HistoryItem[] {
+export function buildMovementHistory(rows: HistoryRow[], receipts: TransferReceipt[], categories: FilterCategory[], cardLabels: ReadonlyMap<string, CardMovementLabel> = new Map()): HistoryItem[] {
   const rowsById = new Map(rows.map(row => [row.id, row]));
   const used = new Set<string>();
   const categoryNames = new Map(categories.map(category => [category.id, fold(category.name).trim()]));
@@ -61,7 +62,7 @@ export function buildMovementHistory(rows: HistoryRow[], receipts: TransferRecei
     });
     if (!sides.length) continue;
     for (const row of sides) used.add(row.id);
-    items.push({ type: "transfer", data: { ...sides[0], id: receipt.request_id }, rows: sides });
+    items.push({ type: "transfer", data: { ...sides[0], id: receipt.request_id }, rows: sides, cardLabel: sides.map(row => cardLabels.get(row.id)).find(Boolean) });
   }
   for (const row of rows) {
     if (used.has(row.id)) continue;
@@ -72,7 +73,7 @@ export function buildMovementHistory(rows: HistoryRow[], receipts: TransferRecei
     if (row.kind === "transfer" || oldTransfer) {
       items.push({ type: "transfer", data: row, rows: [row] });
     } else if (row.category_id) {
-      items.push({ type: "transaction", data: { ...row, kind: row.kind, category_id: row.category_id } });
+      items.push({ type: "transaction", data: { ...row, kind: row.kind, category_id: row.category_id }, cardLabel: cardLabels.get(row.id) });
     }
   }
   return items.sort((a, b) =>
@@ -97,6 +98,7 @@ export function filterMovementHistory(items: HistoryItem[], filters: MovementFil
     if (!words.length) return true;
     const text = fold([
       kind === "transfer" ? "traspaso transferencia" : kind === "income" ? "ingreso" : "egreso gasto",
+      item.cardLabel,
       ...rows.flatMap(row => [
         row.note, labels.get(row.category_id ?? ""), names.get(row.account_id ?? "") ?? "sin metodo",
         names.get(row.transfer_account_id ?? ""), row.amount, row.amount.replace(".", ","), row.currency_code,
@@ -131,4 +133,31 @@ export async function listMovementHistory(client: SupabaseClient, userId: string
     }
   }
   return Promise.all([readRows(), readReceipts()]);
+}
+
+export async function listCardMovementLabels(client: SupabaseClient, userId: string) {
+  const labels = new Map<string, CardMovementLabel>();
+  const pageSize = 500;
+  const missing = (code: string) => code === "42P01" || code === "PGRST205";
+  for (let start = 0; ; start += pageSize) {
+    const { data, error } = await client.from("credit_card_payments")
+      .select("expense_id,income_id,reverse_expense_id,reverse_income_id")
+      .eq("user_id", userId).order("id").range(start, start + pageSize - 1);
+    if (error && missing(error.code)) break;
+    if (error) throw new TransactionDataError(error.code);
+    for (const row of data ?? []) {
+      for (const id of [row.expense_id, row.income_id]) if (id) labels.set(id, "Pago de tarjeta");
+      for (const id of [row.reverse_expense_id, row.reverse_income_id]) if (id) labels.set(id, "Anulación de pago");
+    }
+    if ((data?.length ?? 0) < pageSize) break;
+  }
+  for (let start = 0; ; start += pageSize) {
+    const { data, error } = await client.from("credit_card_adjustments")
+      .select("transaction_id").eq("user_id", userId).order("id").range(start, start + pageSize - 1);
+    if (error && missing(error.code)) break;
+    if (error) throw new TransactionDataError(error.code);
+    for (const row of data ?? []) if (row.transaction_id) labels.set(row.transaction_id, "Cargo de tarjeta");
+    if ((data?.length ?? 0) < pageSize) break;
+  }
+  return labels;
 }

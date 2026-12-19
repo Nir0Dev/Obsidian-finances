@@ -1,0 +1,17 @@
+import type { Category } from "@/features/categories/categories";
+export type Unit = "ARS" | "USD";
+export type CardNetwork = "visa" | "mastercard" | "amex" | "other";
+export const brands = {visa:"Visa",mastercard:"Mastercard",amex:"Amex",other:"Otra / No sé"} as const;
+export type Source = {id:string;name:string;kind:string;currency:Unit;icon?:string|null;icon_color?:string|null};
+export type CardView = {id:string;name:string;currency:Unit;bank:string;network:CardNetwork;lastFour:string|null;limitCents:number|null;debtCents:number;ledgerCents:number;trackingFrom:string;closingDay:number|null;dueDay:number|null};
+export type StatementView = {id:string;accountId:string;start?:string;close:string;due:string;recorded:number;official:number|null;adjustment:number;paid:number;confirmedAvailable:number|null;confirmedAt:string|null};
+export type Entry = {id:string;accountId:string;date:string;title:string;kind:string;cents:number;paymentId?:string;statementId?:string;reversed?:boolean};
+export type CardsViewData = {cards:CardView[];legacy:Source[];sources:Source[];categories:Category[];history:Entry[];statements:StatementView[];today:string;currency:Unit;quote:{rate:string;label:string;date:string;stale:boolean}|null};
+export type CardReply = {status:"idle"|"success"|"error";message:string};
+export type CardSubmit = (previous:CardReply,form:FormData)=>Promise<CardReply>;
+export const money = (cents:number,currency:Unit) => currency+" "+(cents/100).toLocaleString("es-AR",{minimumFractionDigits:2,maximumFractionDigits:2});
+export const pct = (n:number) => n.toLocaleString("es-AR",{maximumFractionDigits:1})+" %";
+export const shortDate = (date:string) => new Intl.DateTimeFormat("es-AR",{day:"numeric",month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(date.slice(0,10)+"T12:00:00Z"));
+export const cardLabel = (card:CardView) => [card.name,brands[card.network],card.lastFour?"•••• "+card.lastFour:null].filter(Boolean).join(" · ");
+export type Operation = "create"|"edit"|"purchase"|"refund"|"payment"|"summary"|"close"|"reconcile"|"charge"|"reverse";
+export type DialogState = {op:Operation;key:string;cardId?:string;statementId?:string;paymentId?:string};

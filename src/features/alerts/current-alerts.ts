@@ -12,7 +12,7 @@ export function summarizeCurrentAlerts(
   const due = fixed?.filter(item => item.pending.some(period => period.due_date <= today)) ?? null;
   const pending = movements.filter(item => item.kind !== "transfer" && !item.account_id).length;
   const balances = calculateBalances([...accounts], movements);
-  const negative = accounts.flatMap(({ id, name, currency_code }) => {
+  const negative = accounts.filter(account => account.kind !== "credit").flatMap(({ id, name, currency_code }) => {
     const balance = balances.get(id);
     return balance !== undefined && balance < 0n ? [{ id, name, currency: currency_code, balance }] : [];
   });

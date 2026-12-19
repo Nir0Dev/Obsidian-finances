@@ -21,3 +21,12 @@ test("distingue cero alertas de un contador incompleto", () => {
   assert.equal(summarizeCurrentAlerts([], [], [], "2026-12-19").count, 0);
   assert.equal(summarizeCurrentAlerts([], [], null, "2026-12-19").count, null);
 });
+
+test("la deuda de una tarjeta no es una alerta de saldo en descubierto", () => {
+  const result = summarizeCurrentAlerts([
+    { id: "card", kind: "credit", name: "Tarjeta", opening_balance: "-310.00", currency_code: "ARS" },
+    { id: "bank", kind: "bank", name: "Cuenta", opening_balance: "-5.00", currency_code: "ARS" },
+  ], [], [], "2026-12-19");
+  assert.deepEqual(result.negative.map(account => account.id), ["bank"]);
+  assert.equal(result.count, 1);
+});

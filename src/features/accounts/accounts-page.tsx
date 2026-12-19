@@ -113,10 +113,11 @@ async function AccountsContent({ searchParams }: { searchParams: SearchParams })
 
   return (
     <div className="mx-auto max-w-6xl">
-      <header className="border-b border-[var(--line)] pb-5 sm:pb-6">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] pb-5 sm:pb-6">
         <h1 className="text-2xl text-[var(--ink)] sm:text-3xl">
           Patrimonio
         </h1>
+        <Link href="/dashboard/accounts/cards" className="button-secondary">Tarjetas de crédito</Link>
       </header>
 
       {hasPatrimony && (

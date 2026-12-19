@@ -15,10 +15,12 @@ export function MovementCard({
   item,
   accounts,
   categories,
+  cardLabel,
 }: {
   item: MovementFeedItem;
   accounts: Account[];
   categories: Category[];
+  cardLabel?: string;
 }) {
   const [panel, setPanel] = useState<Panel>(null);
   const menu = useRef<HTMLDetailsElement>(null);
@@ -31,7 +33,7 @@ export function MovementCard({
   const categoryName =
     categories.find((category) => category.id === transaction.category_id)?.name ?? "Categoría";
 
-  const title = categoryName;
+  const title = cardLabel ?? categoryName;
   const amount = formatMoney(
     decimalToCents(transaction.amount),
     transaction.currency_code,
@@ -82,7 +84,7 @@ export function MovementCard({
             {amount}
           </p>
 
-          <details ref={menu} className="relative shrink-0">
+          {!cardLabel && <details ref={menu} className="relative shrink-0">
             <summary
               ref={menuTrigger}
               aria-label={`Acciones de ${title}`}
@@ -107,7 +109,7 @@ export function MovementCard({
                 Eliminar
               </button>
             </div>
-          </details>
+          </details>}
         </div>
       </div>
 

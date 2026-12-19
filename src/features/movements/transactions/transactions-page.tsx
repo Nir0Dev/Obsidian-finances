@@ -25,8 +25,8 @@ import { dashboardMonth, dashboardMonths } from "@/features/overview/dashboard-m
 import { MovementFiltersForm } from "./movement-filters-form";
 import { TransferHistoryCard } from "./transfer-history-card";
 import {
-  buildMovementHistory, filterMovementHistory, listMovementHistory, movementHistoryHref, readMovementFilters,
-  type HistoryRow, type TransferReceipt,
+  buildMovementHistory, filterMovementHistory, listCardMovementLabels, listMovementHistory, movementHistoryHref, readMovementFilters,
+  type CardMovementLabel, type HistoryRow, type TransferReceipt,
 } from "./movement-history";
 
 
@@ -65,14 +65,16 @@ async function TransactionsContent({
   let accounts: Account[] = [];
   let categories: Category[] = [];
   let history: [HistoryRow[], TransferReceipt[]] = [[], []];
+  let cardLabels = new Map<string, CardMovementLabel>();
   let loadError: string | null = null;
 
   try {
     const client = createServerSupabaseClient();
-    [accounts, categories, history] = await Promise.all([
+    [accounts, categories, history, cardLabels] = await Promise.all([
       listOwnAccounts(client, userId),
       listOwnCategories(client, userId),
       listMovementHistory(client, userId),
+      listCardMovementLabels(client, userId),
     ]);
   } catch (error) {
     loadError =
@@ -84,7 +86,7 @@ async function TransactionsContent({
   }
 
   const months = dashboardMonths(history[0], [dashboardMonth(undefined).value, ...(filters.month ? [filters.month] : [])]);
-  const movements = filterMovementHistory(buildMovementHistory(...history, categories), filters, accounts, categories);
+  const movements = filterMovementHistory(buildMovementHistory(...history, categories, cardLabels), filters, accounts, categories);
   const pageSize = 50;
   const pageCount = Math.max(1, Math.ceil(movements.length / pageSize));
   const page = typeof params.pagina === "string" && /^\d+$/.test(params.pagina)
@@ -133,7 +135,7 @@ async function TransactionsContent({
                       {day.items.map((item) => (
                         item.type === "transfer"
                           ? <TransferHistoryCard key={`transfer-${item.data.id}`} item={item} accounts={accounts} categories={categories} />
-                          : <MovementCard key={`transaction-${item.data.id}`} item={item} accounts={accounts} categories={categories} />
+                          : <MovementCard key={`transaction-${item.data.id}`} item={item} cardLabel={item.cardLabel} accounts={accounts} categories={categories} />
                       ))}
                     </ul>
                   </Surface>

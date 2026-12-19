@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildMovementHistory, filterMovementHistory, listMovementHistory, movementHistoryHref, readMovementFilters } from "../../src/features/movements/transactions/movement-history.ts";
+import { buildMovementHistory, filterMovementHistory, listCardMovementLabels, listMovementHistory, movementHistoryHref, readMovementFilters } from "../../src/features/movements/transactions/movement-history.ts";
 
 const wallet = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
 const bank = "bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb";
@@ -66,4 +66,35 @@ test("consulta más allá del primer lote y restringe ambas tablas al usuario", 
   assert.deepEqual(links,receipts);
   assert.ok(calls.some(call=>call[0]==="transactions" && call[1]===500));
   assert.equal(filterMovementHistory(buildMovementHistory(all,links,categories),readMovementFilters({q:"antigua"}),accounts,categories)[0].data.id,"found-beyond-500");
+});
+
+
+test("identifica un pago de tarjeta como un solo traspaso y conserva su búsqueda", () => {
+  const labels = new Map([["out", "Pago de tarjeta"], ["in", "Pago de tarjeta"], ["coffee", "Cargo de tarjeta"]]);
+  const items = buildMovementHistory(rows, receipts, categories, labels);
+  const matching = filterMovementHistory(items, readMovementFilters({tipo:"transfer",q:"pago tarjeta"}), accounts, categories);
+  assert.equal(matching.length, 1);
+  assert.equal(matching[0].data.id, "transfer-id");
+  assert.equal(matching[0].rows.length, 2);
+  assert.equal(matching[0].cardLabel, "Pago de tarjeta");
+  assert.equal(items.find(item => item.data.id === "coffee").cardLabel, "Cargo de tarjeta");
+});
+
+test("carga etiquetas de tarjeta aisladas por usuario y tolera un esquema anterior", async () => {
+  const makeDb = (absent = false) => ({ from: table => ({
+    select() { return this; },
+    eq(column, id) { assert.equal(column, "user_id"); assert.equal(id, "owner"); return this; },
+    order() { return this; },
+    async range() {
+      if (absent) return { error: { code: "PGRST205" } };
+      return {data: table === "credit_card_payments"
+        ? [{expense_id:"out", income_id:"in", reverse_expense_id:"rev-out", reverse_income_id:"rev-in"}]
+        : [{transaction_id:"charge"}]};
+    },
+  }) });
+  assert.deepEqual([...await listCardMovementLabels(makeDb(), "owner")], [
+    ["out", "Pago de tarjeta"], ["in", "Pago de tarjeta"], ["rev-out", "Anulación de pago"],
+    ["rev-in", "Anulación de pago"], ["charge", "Cargo de tarjeta"],
+  ]);
+  assert.equal((await listCardMovementLabels(makeDb(true), "owner")).size, 0);
 });
