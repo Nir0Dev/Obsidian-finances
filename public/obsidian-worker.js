@@ -1,6 +1,14 @@
 /* global self */
 const alertas = new URL("/dashboard/alerts", self.location.origin).href;
 
+self.addEventListener("install", () => {
+  self.skipWaiting();
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(self.clients.claim());
+});
+
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.mode !== "navigate" || request.method !== "GET" || new URL(request.url).origin !== self.location.origin) return;
@@ -24,7 +32,14 @@ self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    const tab = windows.find((client) => client.url === alertas);
+    const tab = windows.find((client) => {
+      try {
+        const parsed = new URL(client.url);
+        return parsed.origin === self.location.origin && parsed.pathname === "/dashboard/alerts";
+      } catch {
+        return false;
+      }
+    });
     return tab ? tab.focus() : self.clients.openWindow(alertas);
   })());
 });

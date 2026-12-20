@@ -7,7 +7,7 @@ import { AlertInbox, type LiveDeadline } from "./alert-inbox";
 
 export async function UpcomingPushDeadlines() {
   const { userId } = await auth.protect();
-  const { today, tomorrow } = alertDays();
+  const { today, tomorrow } = await alertDays();
   const client = createServerSupabaseClient();
   const [alerts, cards] = await Promise.all([
     loadCurrentAlerts(userId).catch(() => null),

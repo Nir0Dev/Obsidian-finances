@@ -42,7 +42,7 @@ export async function GET(request: Request) {
     if (ready.error) return false;
     const sub = (ready.data as OwnedSubscription[] | null)?.[0];
     // If the browser signed out, do not deliver the former account's notifications.
-    let result: Awaited<ReturnType<typeof deliverPush>> | "skipped" = "skipped";
+    let result: "sent" | "expired" | "failed" | "retry" | "skipped" = "skipped";
     if (sub) {
       try {
         const session = await clerk!.sessions.getSession(sub.session_id);
@@ -52,8 +52,10 @@ export async function GET(request: Request) {
           const current = await db.rpc(inbox ? "alert_inbox_recheck" : "web_push_recheck", { p_id: job.subscription_id, p_day: job.day, p_token: job.token });
           const active = (current.data as OwnedSubscription[] | null)?.[0];
           if (current.error) return false;
-          if (active?.session_id === sub.session_id && active.owner_id === sub.owner_id)
-            result = await deliverPush(active, "due", "obsidian-" + job.day);
+          if (active?.session_id === sub.session_id && active.owner_id === sub.owner_id) {
+            const delivery = await deliverPush(active, "due", "obsidian-" + job.day);
+            result = delivery.outcome;
+          }
         }
       } catch (err) {
         result = (err as { status?: number }).status === 404 ? "expired" : "retry";

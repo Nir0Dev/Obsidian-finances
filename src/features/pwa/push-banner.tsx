@@ -1,9 +1,18 @@
 "use client";
 
 import { useUser } from "@clerk/nextjs";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Surface } from "@/components/surface";
-import { disconnectPushDevice, pushAction, PushActionError, readPushOwner, writePushOwner } from "./push-device";
+import {
+  decodeBase64UrlKey,
+  describePushError,
+  disconnectPushDevice,
+  pushAction,
+  PushActionError,
+  readPushOwner,
+  subscriptionMatchesKey,
+  writePushOwner,
+} from "./push-device";
 
 type InstallPrompt = Event & { prompt(): Promise<unknown>; userChoice: Promise<{ outcome: "accepted" | "dismissed" }> };
 type InstallWindow = Window & { obsidianInstall?: InstallPrompt };
@@ -36,6 +45,16 @@ export function PushBanner({ userId }: { userId: string }) {
   const [feedback, setFeedback] = useState("");
   const worker = useRef<Promise<ServiceWorkerRegistration> | null>(null);
 
+  const ensureWorker = useCallback(() => {
+    worker.current ??= navigator.serviceWorker.register("/obsidian-worker.js")
+      .then(() => navigator.serviceWorker.ready)
+      .catch((error: unknown) => {
+        worker.current = null;
+        throw error;
+      });
+    return worker.current;
+  }, []);
+
   useEffect(() => {
     let live = true;
     let enabled = false;
@@ -45,11 +64,8 @@ export function PushBanner({ userId }: { userId: string }) {
       setApple(isAppleMobile());
       setPermission(pushSupported() ? Notification.permission : "unsupported");
       if (!pushSupported() || (isAppleMobile() && !isInstalled())) return;
-      worker.current ??= navigator.serviceWorker.register("/obsidian-worker.js")
-        .then(() => navigator.serviceWorker.ready)
-        .catch((error: unknown) => { worker.current = null; throw error; });
       try {
-        const reg = await worker.current;
+        const reg = await ensureWorker();
         const sub = await reg.pushManager.getSubscription();
         const on = Notification.permission === "granted" && sub
           ? (await pushAction("status", sub)).subscribed === true : false;
@@ -69,7 +85,7 @@ export function PushBanner({ userId }: { userId: string }) {
     window.addEventListener("appinstalled", sync);
     window.addEventListener("focus", sync);
     return () => { live = false; controller.abort(); window.removeEventListener("appinstalled", sync); window.removeEventListener("focus", sync); };
-  }, []);
+  }, [ensureWorker]);
 
   async function install() {
     const prompt = installWindow().obsidianInstall;
@@ -89,16 +105,29 @@ export function PushBanner({ userId }: { userId: string }) {
       if (kind === "subscribe") {
         const allowed = Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;
         setPermission(allowed);
-        if (allowed !== "granted") return;
+        if (allowed === "denied") {
+          setFeedback("El permiso de notificaciones fue rechazado. Habilitalo desde los ajustes del navegador o del dispositivo.");
+          return;
+        }
+        if (allowed !== "granted") {
+          setFeedback("No se concedió el permiso de notificaciones. Podés volver a intentarlo cuando quieras.");
+          return;
+        }
       }
-      if (!worker.current) throw new Error("No worker");
       const registration = await Promise.race([
-        worker.current,
+        ensureWorker(),
         new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Worker timeout")), 7000)),
       ]);
       let subscription = await registration.pushManager.getSubscription();
       if (kind === "subscribe") {
-        const subscribe = () => registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(atob(key.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - key.length % 4) % 4)), char => char.charCodeAt(0)) });
+        const subscribe = () => registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: decodeBase64UrlKey(key),
+        });
+        if (subscription && !subscriptionMatchesKey(subscription, key)) {
+          await subscription.unsubscribe().catch(() => {});
+          subscription = null;
+        }
         subscription ??= await subscribe();
         try { await pushAction("subscribe", subscription); }
         catch (error) {
@@ -109,26 +138,23 @@ export function PushBanner({ userId }: { userId: string }) {
         }
         writePushOwner(userId);
         setActive(true);
-        setFeedback("Activaste las notificaciones en este dispositivo.");
+        setFeedback("Permiso concedido y dispositivo registrado. Enviá una prueba para confirmar la recepción.");
       } else if (kind === "unsubscribe") {
         await disconnectPushDevice(true);
         setActive(false);
         setFeedback("Desactivaste las notificaciones en este dispositivo.");
       } else if (subscription) {
         await pushAction("test", subscription);
-        setFeedback("Enviamos una notificación de prueba.");
+        setFeedback("Envío de prueba aceptado por el servicio de notificaciones. Si no aparece en unos segundos, revisá el modo No molestar y los permisos del sistema.");
+      } else {
+        setActive(false);
+        setFeedback("Este dispositivo no tiene una suscripción activa. Volvé a activar las notificaciones.");
       }
     } catch (error) {
-      if (kind === "test" && error instanceof PushActionError && error.status === 429) {
-        setFeedback("Esperá dos minutos antes de enviar otra prueba.");
-      } else if (kind === "test" && error instanceof PushActionError && (error.status === 409 || error.status === 410)) {
+      if (error instanceof PushActionError && (error.status === 409 || error.status === 410)) {
         setActive(false);
-        setFeedback("El registro de este dispositivo ya no está activo. Volvé a activar las notificaciones.");
-      } else if (kind === "test" && error instanceof DOMException && error.name === "TimeoutError") {
-        setFeedback("El envío tardó demasiado y no pudimos confirmarlo.");
-      } else {
-        setFeedback("No pudimos completar la acción. Intentá de nuevo.");
       }
+      setFeedback(describePushError(kind, error));
     } finally { setBusy(false); }
   }
 
@@ -141,9 +167,9 @@ export function PushBanner({ userId }: { userId: string }) {
   return (
     <Surface className="mb-5 grid gap-3 p-5 sm:p-6" aria-labelledby="mobile-push-title">
       <div>
-        <h2 id="mobile-push-title" className="text-lg">Recibí alertas en tu teléfono</h2>
+        <h2 id="mobile-push-title" className="text-lg">Recibí alertas en este dispositivo</h2>
         <p className="mt-1 text-sm text-[var(--muted)]">{active
-          ? "Las notificaciones están activadas en este dispositivo."
+          ? "Este dispositivo está registrado para recibir recordatorios de vencimientos."
           : "Recibí avisos de vencimientos aunque no tengas Obsidian abierto."}</p>
       </div>
       <div className="flex flex-wrap gap-2">

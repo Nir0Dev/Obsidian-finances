@@ -7,14 +7,17 @@ import { listFixedExpenses, localDay } from "@/features/planning/planning";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { summarizeCurrentAlerts } from "./current-alerts";
 
-export const alertDays = cache(() => {
-  const now = new Date();
+export function computeAlertDays(now: Date) {
   return { today: localDay(now), tomorrow: localDay(new Date(now.getTime() + 86_400_000)) };
+}
+
+export const alertDays = cache(async () => {
+  await connection();
+  return computeAlertDays(new Date());
 });
 
 export const loadCurrentAlerts = cache(async (userId: string) => {
-  await connection();
-  const { today, tomorrow } = alertDays();
+  const { today, tomorrow } = await alertDays();
   const client = createServerSupabaseClient();
   const [accounts, movements, fixed] = await Promise.all([
     listOwnAccounts(client, userId),
