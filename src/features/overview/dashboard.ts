@@ -20,6 +20,8 @@ export function summarizeDashboard(
     const byCurrency = new Map<string, CurrencySummary>();
 
     for (const account of accounts) {
+        // Credit belongs to the card ledger, not to the cash available on Inicio.
+        if (account.kind === "credit") continue;
         const balance = balances.get(account.id);
         if (balance === undefined) throw new Error("Falta el saldo de una cuenta");
 
