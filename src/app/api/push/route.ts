@@ -53,7 +53,10 @@ export async function POST(request: Request) {
   }
   if (action === "subscribe" || action === "test") {
     const { data, error } = await db.rpc("web_push_allow", { p_owner: userId, p_action: action });
-    if (error) return reply({ ok: false }, 503);
+    if (error) {
+      console.warn("web_push_rate_check_failed", { action, code: error.code });
+      return reply({ ok: false }, 503);
+    }
     if (!data) return reply({ ok: false }, 429);
   }
   if (action === "subscribe") {
@@ -64,7 +67,10 @@ export async function POST(request: Request) {
     return data ? reply({ ok: true, subscribed: true }) : reply({ ok: false }, 409);
   }
   const { data, error } = await get();
-  if (error) return reply({ ok: false }, 503);
+  if (error) {
+    console.warn("web_push_subscription_lookup_failed", { code: error.code });
+    return reply({ ok: false }, 503);
+  }
   if (action === "status") return reply({ ok: true, subscribed: Boolean(data) });
   if (!data) return reply({ ok: false }, 409);
   const result = await deliverPush(sub, "test", "obsidian-test");

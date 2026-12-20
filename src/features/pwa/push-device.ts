@@ -7,7 +7,7 @@ export class PushActionError extends Error {
 
 export async function pushAction(action: Action, subscription: PushSubscription) {
   const response = await fetch("/api/push", {
-    method: "POST", cache: "no-store", signal: AbortSignal.timeout(5500),
+    method: "POST", cache: "no-store", signal: AbortSignal.timeout(action === "test" ? 12_000 : 5500),
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ action, subscription: subscription.toJSON() }),
   });

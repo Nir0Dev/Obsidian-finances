@@ -26,6 +26,12 @@ export async function deliverPush(s: StoredSubscription, kind: "test" | "due", t
     return "sent";
   } catch (error) {
     const status = (error as {statusCode?: number}).statusCode;
+    // Never log the raw error: it can contain the endpoint and request credentials.
+    console.warn("web_push_delivery_failed", {
+      kind,
+      provider: new URL(s.endpoint).hostname,
+      status: typeof status === "number" ? status : null,
+    });
     if (status === 404 || status === 410) return "expired";
     return status && status !== 429 && status < 500 ? "failed" : "retry";
   }

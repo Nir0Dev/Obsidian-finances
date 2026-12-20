@@ -118,8 +118,17 @@ export function PushBanner({ userId }: { userId: string }) {
         await pushAction("test", subscription);
         setFeedback("Enviamos una notificación de prueba.");
       }
-    } catch {
-      setFeedback("No pudimos completar la acción. Intentá de nuevo.");
+    } catch (error) {
+      if (kind === "test" && error instanceof PushActionError && error.status === 429) {
+        setFeedback("Esperá dos minutos antes de enviar otra prueba.");
+      } else if (kind === "test" && error instanceof PushActionError && (error.status === 409 || error.status === 410)) {
+        setActive(false);
+        setFeedback("El registro de este dispositivo ya no está activo. Volvé a activar las notificaciones.");
+      } else if (kind === "test" && error instanceof DOMException && error.name === "TimeoutError") {
+        setFeedback("El envío tardó demasiado y no pudimos confirmarlo.");
+      } else {
+        setFeedback("No pudimos completar la acción. Intentá de nuevo.");
+      }
     } finally { setBusy(false); }
   }
 
