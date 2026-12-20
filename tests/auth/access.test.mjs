@@ -108,3 +108,16 @@ test("la PWA sirve su manifiesto e iconos y protege las rutas de notificaciones"
     assert.equal(result.status, 401, route + " no debe aceptar la solicitud anónima\n" + diagnostics());
   }
 });
+
+test("la portada anuncia el favicon de Obsidian y sirve ambos formatos sin sesión", async () => {
+  const page = await fetch(baseUrl);
+  const links = [...(await page.text()).matchAll(/<link\b[^>]*>/gi)].map(([tag]) => tag);
+  const icon = links.find(tag => tag.includes('rel="icon"') && tag.includes('href="/favicon.ico'));
+  assert.ok(icon, "La portada debe anunciar /favicon.ico");
+  const res = await fetch(new URL(icon.match(/href="([^"]+)"/)[1], baseUrl), { redirect: "manual" });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type"), /image\/(?:x-icon|vnd\.microsoft\.icon)/i);
+  const bytes = Buffer.from(await res.arrayBuffer());
+  assert.equal(bytes.readUInt16LE(2), 1);
+  assert.ok(bytes.readUInt16LE(4) >= 2);
+});

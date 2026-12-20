@@ -20,14 +20,25 @@ export async function GET(request: Request) {
   const out = (body: object, status = 200) =>
     Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
   if (!cronAuthorized(request)) return out({ ok: false }, 401);
-  if (!isPushEnabled()) return out({ ok: false }, 503);
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) return out({ ok: false }, 503);
   const db = pushDatabase();
-  const claims = await db.rpc("web_push_claim");
+  if (process.env.ALERT_INBOX_ENABLED === "0") {
+    if (!isPushEnabled()) return out({ ok: true });
+  } else {
+    const generated = await db.rpc("alert_inbox_generate");
+    if (generated.error) {
+      console.warn("alert_inbox_generation_failed", { code: generated.error.code });
+      return out({ ok: false }, 503);
+    }
+    if (!isPushEnabled()) return out({ ok: true, generated: generated.data, push: false });
+  }
+  const inbox = process.env.ALERT_INBOX_ENABLED !== "0";
+  const claims = await db.rpc(inbox ? "alert_inbox_claim" : "web_push_claim");
   if (claims.error) return out({ ok: false }, 503);
   const work = (claims.data ?? []) as Claim[];
   const clerk = work.length ? await clerkClient() : null;
   const workOne = async (job: Claim) => {
-    const ready = await db.rpc("web_push_recheck", { p_id: job.subscription_id, p_day: job.day, p_token: job.token });
+    const ready = await db.rpc(inbox ? "alert_inbox_recheck" : "web_push_recheck", { p_id: job.subscription_id, p_day: job.day, p_token: job.token });
     if (ready.error) return false;
     const sub = (ready.data as OwnedSubscription[] | null)?.[0];
     // If the browser signed out, do not deliver the former account's notifications.
@@ -38,7 +49,7 @@ export async function GET(request: Request) {
         if (session.status !== "active" || session.userId !== sub.owner_id) result = "expired";
         else {
           // Clerk can take time, so recheck obligation and the bound session again just before sending.
-          const current = await db.rpc("web_push_recheck", { p_id: job.subscription_id, p_day: job.day, p_token: job.token });
+          const current = await db.rpc(inbox ? "alert_inbox_recheck" : "web_push_recheck", { p_id: job.subscription_id, p_day: job.day, p_token: job.token });
           const active = (current.data as OwnedSubscription[] | null)?.[0];
           if (current.error) return false;
           if (active?.session_id === sub.session_id && active.owner_id === sub.owner_id)
