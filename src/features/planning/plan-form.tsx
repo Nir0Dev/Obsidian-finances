@@ -33,6 +33,7 @@ export function PlanForm({ plan, item, action, accounts, categories, month, paym
   const [result, submit, pending] = useActionState(planAction, {});
   const amountId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
+  const [formKey, setFormKey] = useState(0);
   const [goalFormOpen, setGoalFormOpen] = useState(false);
   const fixed = plan === "fixed";
   const editing = action === "create" || action === "edit";
@@ -49,7 +50,8 @@ export function PlanForm({ plan, item, action, accounts, categories, month, paym
   const [categoryId, setCategoryId] = useState(fixedItem?.category_id ?? "");
   const [frequency, setFrequency] = useState<Frequency>(fixedItem?.frequency ?? "monthly");
   const [dueMonth, setDueMonth] = useState(fixedItem?.due_month ?? 1);
-  const [dueDay, setDueDay] = useState(String(fixedItem?.due_day ?? 1));
+  const initialDay = String(fixedItem?.due_day ?? (today ? Number(today.slice(-2)) : 1));
+  const [dueDay, setDueDay] = useState(initialDay);
   const [startMonthOverride, setStartMonthOverride] = useState<string | null>(null);
   const suggestedStartMonth = today ? suggestedFixedExpenseStartMonth(today, frequency, Number(dueDay)) : "";
   const [estimateAmount, setEstimateAmount] = useState(item?.amount ?? "");
@@ -58,7 +60,7 @@ export function PlanForm({ plan, item, action, accounts, categories, month, paym
   const estimate = parsePositiveAmount(estimateAmount);
   const chooseCurrency = editing && (fixed || !item);
   const form = (
-    <form action={submit} className="mt-4 grid gap-4">
+    <form key={formKey} action={submit} className="mt-4 grid gap-4">
       <input type="hidden" name="plan" value={plan} />
       <input type="hidden" name="action" value={action} />
       {item && <input type="hidden" name="id" value={item.id} />}
@@ -159,6 +161,7 @@ export function PlanForm({ plan, item, action, accounts, categories, month, paym
       <button type="button" className={menuItem ? "block min-h-11 w-full rounded-lg px-3 py-2 text-left hover:bg-[var(--raised)]" + (action === "delete" ? " text-[var(--negative)]" : "") : button}
         onClick={() => {
           flushSync(() => {
+            setFormKey(current => current + 1);
             if (fixed) {
               setCurrency(fixedItem?.currency_code ?? "ARS");
               setEstimateAmount(fixedItem?.amount ?? "");
@@ -166,7 +169,7 @@ export function PlanForm({ plan, item, action, accounts, categories, month, paym
               setCategoryId(fixedItem?.category_id ?? "");
               setFrequency(fixedItem?.frequency ?? "monthly");
               setDueMonth(fixedItem?.due_month ?? 1);
-              setDueDay(String(fixedItem?.due_day ?? 1));
+              setDueDay(initialDay);
               setStartMonthOverride(null);
             } else {
               setAccountId(goal?.account_id ?? "");

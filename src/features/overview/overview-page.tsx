@@ -4,12 +4,14 @@ import { CurrencySwitch } from "@/components/currency-switch";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { Surface } from "@/components/surface";
+import { PaymentLogo } from "@/features/accounts/payment-logo";
 import { unassignedMovementsNet } from "@/features/accounts/patrimony";
 import { RetryLoad } from "@/components/retry-load";
 import {
   AccountDataError,
   accountErrorMessage,
   listOwnAccounts,
+  type Account,
 } from "@/features/accounts/accounts";
 import {
   CategoryDataError,
@@ -98,6 +100,7 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
   let categoryExpenses: CategoryExpense[] = [];
   let categoryIncomes: CategoryExpense[] = [];
   let recent: RecentEntry[] = [];
+  let visibleAccounts: (Account & { balance: bigint })[] = [];
   let hasAccounts = false;
   let loadError: string | null = null;
 
@@ -127,8 +130,11 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
       monthlyMovements,
       unassignedMovementsNet(balanceMovements),
     );
-    trendCurrency = profile.default_currency;
-    balanceCurrency = requestedCurrency ?? trendCurrency;
+    balanceCurrency = requestedCurrency ?? profile.default_currency;
+    trendCurrency = balanceCurrency;
+    visibleAccounts = accounts
+      .filter(account => account.kind !== "credit" && account.currency_code === balanceCurrency)
+      .map(account => ({ ...account, balance: balances.get(account.id) ?? 0n }));
     const needsBalanceQuote = summaries.some(summary => summary.currency !== balanceCurrency && summary.balance !== 0n);
     const needsTrendQuote = dailyMovements.some(movement => movement.currency_code !== trendCurrency);
     if (needsBalanceQuote || needsTrendQuote) {
@@ -147,7 +153,9 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
       categories.map((category) => [category.id, category.name]),
     );
 
-    recent = transactions.map((transaction) => ({
+    recent = transactions
+      .filter((transaction) => transaction.currency_code === balanceCurrency)
+      .map((transaction) => ({
       id: transaction.id,
       occurredAt: transaction.occurred_at,
       createdAt: transaction.created_at,
@@ -261,6 +269,21 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
               </Surface>
               <div className="overview-activity-planning">{planning}</div>
             </div>
+          </section>
+
+          <section aria-labelledby="overview-accounts" className="pt-6">
+            <Surface className="p-5 sm:p-6">
+              <h2 id="overview-accounts" className="text-lg font-medium">Tus cuentas</h2>
+              {!visibleAccounts.length && <p className="mt-3 text-sm text-[var(--muted)]">Sin cuentas en {balanceCurrency}.</p>}
+              <ul className="divide-y divide-[var(--line)]">
+                {visibleAccounts.map(account => (
+                  <li key={account.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                    <span className="min-w-0 [overflow-wrap:anywhere]"><PaymentLogo name={account.name} icon={account.icon} iconColor={account.icon_color} />{account.name}</span>
+                    <span className="tabular-nums">{formatMoney(account.balance, balanceCurrency)}</span>
+                  </li>
+                ))}
+              </ul>
+            </Surface>
           </section>
 
           <section aria-labelledby="recent-title" className="min-w-0 pt-6">

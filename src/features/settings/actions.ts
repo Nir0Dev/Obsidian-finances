@@ -62,7 +62,7 @@ export async function updateAccountMethodAction(
   try {
     await updateAccountMethod(createServerSupabaseClient(), userId, parsed.id!, parsed.value);
     revalidateMethods();
-    return { status: "success", message: "Método actualizado." };
+    return { status: "success", message: "Método actualizado.", method: { id: parsed.id!, ...parsed.value } };
   } catch (error) {
     return { ...idle, status: "error", message: accountMethodErrorMessage(error) };
   }

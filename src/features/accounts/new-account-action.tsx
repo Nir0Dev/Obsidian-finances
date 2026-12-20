@@ -224,25 +224,17 @@ function EditMethodForm({
   onCancel: () => void;
 }) {
   const [state, action] = useActionState(updateAccountMethodAction, initialMethodState);
-  const formRef = useRef<HTMLFormElement>(null);
   const handled = useRef(false);
 
   useEffect(() => {
-    if (state.status === "success" && !handled.current && formRef.current) {
+    if (state.status === "success" && state.method && !handled.current) {
       handled.current = true;
-      const data = new FormData(formRef.current);
-      onSaved({
-        ...method,
-        name: String(data.get("name") ?? method.name).trim(),
-        kind: (String(data.get("kind") ?? method.kind) as AccountMethod["kind"]),
-        icon: String(data.get("icon") ?? method.icon) as AccountMethod["icon"],
-        icon_color: String(data.get("icon_color") ?? method.icon_color),
-      });
+      onSaved(state.method);
     }
-  }, [state, method, onSaved]);
+  }, [state, onSaved]);
 
   return (
-    <form ref={formRef} action={action} className="space-y-4 rounded-md border border-[var(--line)] bg-[var(--canvas)] p-4">
+    <form action={action} className="space-y-4 rounded-md border border-[var(--line)] bg-[var(--canvas)] p-4">
       <p className="text-sm font-medium text-[var(--ink)]">Editar método</p>
       <input type="hidden" name="id" value={method.id} />
       <label className="block">

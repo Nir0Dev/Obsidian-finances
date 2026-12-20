@@ -138,7 +138,7 @@ export function PushBanner({ userId }: { userId: string }) {
         }
         writePushOwner(userId);
         setActive(true);
-        setFeedback("Permiso concedido y dispositivo registrado. Enviá una prueba para confirmar la recepción.");
+        setFeedback("Permiso concedido y dispositivo registrado para recibir recordatorios.");
       } else if (kind === "unsubscribe") {
         await disconnectPushDevice(true);
         setActive(false);
@@ -176,10 +176,9 @@ export function PushBanner({ userId }: { userId: string }) {
         {!standalone && !active && <button className="button-primary" type="button" onClick={install}>Instalar Obsidian</button>}
         {!installRequired && permission !== "unsupported" && permission !== "denied" && !active &&
           <button className={standalone ? "button-primary" : "button-secondary"} type="button" disabled={busy} onClick={() => action("subscribe")}>Activar notificaciones</button>}
-        {active && <>
-          <button className="button-secondary" type="button" disabled={busy} onClick={() => action("test")}>Enviar prueba</button>
+        {active && (
           <button className="button-secondary" type="button" disabled={busy} onClick={() => action("unsubscribe")}>Desactivar en este dispositivo</button>
-        </>}
+        )}
         {!standalone && !active && <button className="button-secondary" type="button" onClick={() => {
           try { sessionStorage.setItem("obsidian-install-reminder-dismissed", "1"); } catch {}
           setHidden(true);

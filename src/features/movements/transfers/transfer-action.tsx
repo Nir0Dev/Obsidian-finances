@@ -10,11 +10,13 @@ export function TransferAction({
   accounts,
   balances,
   initialRequestId,
+  label = "Mover saldo entre cuentas",
   quote,
 }: {
   accounts: Account[];
   balances: TransferBalances;
   initialRequestId: string;
+  label?: string;
   quote?: Quote | null;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -33,7 +35,7 @@ export function TransferAction({
           dialog.current?.showModal();
         }}
       >
-        Mover saldo entre cuentas
+        {label}
       </button>
       <dialog
         ref={dialog}

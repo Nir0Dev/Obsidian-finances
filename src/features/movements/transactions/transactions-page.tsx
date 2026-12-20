@@ -19,6 +19,11 @@ import {
   groupMovementFeedByDay,
 } from "@/features/movements/transactions/transactions";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { TransferAction } from "../transfers/transfer-action";
+import { derivePatrimonyAccounts } from "@/features/accounts/patrimony";
+import { getDollarType, getQuote, type Quote } from "@/features/exchange/exchange-server";
+import { listGoals } from "@/features/planning/planning";
+import { decimalToCents } from "@/lib/money";
 import { MovementCard } from "./movement-card";
 import { RetryLoad } from "@/components/retry-load";
 import { dashboardMonth, dashboardMonths } from "@/features/overview/dashboard-month";
@@ -66,15 +71,19 @@ async function TransactionsContent({
   let categories: Category[] = [];
   let history: [HistoryRow[], TransferReceipt[]] = [[], []];
   let cardLabels = new Map<string, CardMovementLabel>();
+  let quote: Quote | null = null;
+  let goals: Awaited<ReturnType<typeof listGoals>> = [];
   let loadError: string | null = null;
 
   try {
     const client = createServerSupabaseClient();
-    [accounts, categories, history, cardLabels] = await Promise.all([
+    [accounts, categories, history, cardLabels, goals, quote] = await Promise.all([
       listOwnAccounts(client, userId),
       listOwnCategories(client, userId),
       listMovementHistory(client, userId),
       listCardMovementLabels(client, userId),
+      listGoals(client, userId),
+      getDollarType(client, userId).then(getQuote).catch(() => null),
     ]);
   } catch (error) {
     loadError =
@@ -85,6 +94,12 @@ async function TransactionsContent({
           : transactionErrorMessage(error);
   }
 
+  const { accounts: transferAccounts, balances } = derivePatrimonyAccounts(accounts, history[0]);
+  const transferBalances = new Map([...balances].map(([id, total]) => [id, { total, reserved: 0n }]));
+  for (const goal of goals) {
+    const balance = goal.account_id && transferBalances.get(goal.account_id);
+    if (balance) balance.reserved += decimalToCents(goal.saved);
+  }
   const months = dashboardMonths(history[0], [dashboardMonth(undefined).value, ...(filters.month ? [filters.month] : [])]);
   const movements = filterMovementHistory(buildMovementHistory(...history, categories, cardLabels), filters, accounts, categories);
   const pageSize = 50;
@@ -95,10 +110,14 @@ async function TransactionsContent({
 
   return (
     <div className="mx-auto max-w-6xl">
-      <header className="border-b border-[var(--line)] pb-5 sm:pb-6">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] pb-5 sm:pb-6">
         <h1 className="text-2xl text-[var(--ink)] sm:text-3xl">
           Movimientos
         </h1>
+        {transferAccounts.length >= 2 && (
+          <TransferAction label="Transferir entre cuentas" accounts={transferAccounts}
+            balances={transferBalances} initialRequestId={crypto.randomUUID()} quote={quote} />
+        )}
       </header>
 
       <div className="pt-6">

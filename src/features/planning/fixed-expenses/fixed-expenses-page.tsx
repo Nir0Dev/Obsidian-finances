@@ -137,13 +137,8 @@ async function Expenses({ searchParams }: { searchParams: SearchParams }) {
               {payment && next ? <PlanForm key={next.month + payment.amount + (payment.quote?.rate ?? "")}
                 plan="fixed" action="pay" item={item} today={today} month={next.month} payment={payment} />
                 : next && <p className="text-sm text-[var(--muted)]">{!account || !category ? "Actualizá la cuenta o categoría" : "Cotización no disponible"}</p>}
-              <details className="relative">
-                <summary aria-label={"Acciones de " + item.name} className="grid size-11 cursor-pointer list-none place-items-center rounded-lg hover:bg-[var(--raised)]">⋯</summary>
-                <div className="absolute right-0 top-full z-40 mt-2 w-40">
-                  <PlanForm plan="fixed" action="edit" item={item} accounts={accountOptions} categories={categoryOptions} menuItem quote={quote} />
-                  <PlanForm plan="fixed" action="delete" item={item} menuItem />
-                </div>
-              </details>
+              <PlanForm plan="fixed" action="edit" item={item} accounts={accountOptions} categories={categoryOptions} quote={quote} />
+              <PlanForm plan="fixed" action="delete" item={item} />
             </div>
           </li>;
         })}

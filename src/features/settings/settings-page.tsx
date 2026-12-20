@@ -147,6 +147,7 @@ async function SettingsContent() {
             <div className="mt-3 flex flex-wrap gap-3">
               <CsvImportPreview />
               <a href="/dashboard/settings/data/template" className="button-secondary">Descargar plantilla Excel</a>
+              <a href="/dashboard/settings/data/template?format=csv" className="button-secondary">Descargar plantilla CSV</a>
             </div>
           </section>
           <section aria-labelledby="data-export-title" className="border-t border-[var(--line)] pt-5">
