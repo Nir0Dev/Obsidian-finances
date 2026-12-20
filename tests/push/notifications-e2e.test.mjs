@@ -219,6 +219,21 @@ test("deliverPush identifies known Apple HTTP 400 reasons, handles empty/unknown
   }, env);
 
   const sub = { endpoint: "https://web.push.apple.com/secret-token-12345", p256dh: "B" + "A".repeat(86), auth_secret: "A".repeat(22) };
+  const fcmSub = { endpoint: "https://fcm.googleapis.com/wp/token-fcm-1", p256dh: "B" + "A".repeat(86), auth_secret: "A".repeat(22) };
+
+  let appleOptions = null;
+  const appleOk = await exports.deliverPush(sub, "test", "obsidian-test", async (_s, _p, opts) => {
+    appleOptions = opts;
+  });
+  assert.equal(appleOk.outcome, "sent");
+  assert.equal("topic" in appleOptions, false);
+
+  let fcmOptions = null;
+  const fcmOk = await exports.deliverPush(fcmSub, "test", "obsidian-test", async (_s, _p, opts) => {
+    fcmOptions = opts;
+  });
+  assert.equal(fcmOk.outcome, "sent");
+  assert.equal(fcmOptions.topic, "obsidian-test");
 
   const badJwt = await exports.deliverPush(sub, "test", "obsidian-test", async () => {
     throw Object.assign(new Error("400"), { statusCode: 400, body: JSON.stringify({ reason: "BadJwtToken" }) });

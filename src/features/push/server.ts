@@ -122,6 +122,7 @@ export async function deliverPush(
     return { outcome: "failed", provider, providerStatus: null, reason: "misconfigured_vapid" };
   }
   try {
+    const isApplePush = provider === "web.push.apple.com";
     await send(
       { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth_secret } },
       JSON.stringify(kind === "test" ? {
@@ -131,7 +132,7 @@ export async function deliverPush(
       }),
       {
         TTL: kind === "test" ? 60 : 300,
-        topic,
+        ...(isApplePush ? {} : { topic }),
         timeout: 5000,
         urgency: kind === "test" ? "high" : "normal",
         contentEncoding: "aes128gcm",
