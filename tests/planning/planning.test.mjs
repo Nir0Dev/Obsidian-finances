@@ -289,7 +289,7 @@ test("endurece permisos heredados (TRUNCATE/p_activo) y acota fechas y carga en 
       [rentId],
     );
     await db.exec("reset role; create role service_role bypassrls; grant all on all tables in schema public to service_role");
-    await db.exec(await readFile(new URL("../../supabase/migrations/20261222184000_fixed_payment_integrity.sql", import.meta.url), "utf8"));
+    await db.exec(await readFile(new URL("../../supabase/migrations/20261222183938_fixed_payment_integrity.sql", import.meta.url), "utf8"));
     await db.exec("set role authenticated");
     await assert.rejects(db.query("update transactions set amount = amount + 1 where id = $1", [original.id]), { code: "23514" });
     await assert.rejects(db.query("select pay_fixed_expense($1,'2026-12-01','2026-12-10',1,$2,'ARS',null,null,null)", [rentId, acctId]), { code: "42501" });
