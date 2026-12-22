@@ -38,11 +38,14 @@ yarn-error.log*
 
 # vercel
 .vercel
-/.impeccable/live/
 
 # typescript
 *.tsbuildinfo
 next-env.d.ts
 
-# TestSprite failure artifacts
-.testsprite/
+# Local documentation and tooling
+/doc/
+/.agents/
+/.impeccable/
+/.playwright/
+/.testsprite/
