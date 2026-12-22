@@ -4,7 +4,7 @@ Organizá tus cuentas, registrá ingresos y gastos y planificá tus próximos pa
 
 **[Abrir Obsidian Finances →](https://obsidian-finances.com/)**
 
-La aplicación ya está publicada en **Vercel**. Para usarla, abrí el sitio e iniciá sesión. No hace falta clonar el repositorio, instalar dependencias ni hacer un despliegue propio.
+Para usar la aplicación publicada, abrí el sitio e iniciá sesión.
 
 ## Qué podés hacer
 
@@ -12,9 +12,11 @@ La aplicación ya está publicada en **Vercel**. Para usarla, abrí el sitio e i
 | --- | --- |
 | Inicio | Saldos y actividad con filtros por mes y moneda, más accesos al próximo gasto fijo y a los objetivos pendientes. |
 | Patrimonio | Cuentas con saldo actual, importe reservado para objetivos y dinero disponible. |
+| Tarjetas de crédito | Seguimiento del límite y del crédito disponible por tarjeta. |
 | Movimientos | Ingresos, gastos y transferencias entre cuentas de la misma moneda, con categorías propias. |
 | Gastos fijos | Vencimientos semanales, mensuales o anuales y registro de pagos como egresos. |
 | Objetivos | Metas independientes o vinculadas a una cuenta, aportes, avance y ahorro mensual sugerido. |
+| Alertas | Bandeja privada de avisos y notificaciones push en navegadores compatibles. |
 | Ajustes | Métodos de pago, categorías e importación de CSV o Excel con vista previa; también podés exportar tus datos. |
 
 Los aportes a objetivos se registran aparte de los movimientos bancarios. Cuando una meta reserva dinero de una cuenta, esa reserva se refleja en el disponible sin cambiar el saldo de la cuenta.
@@ -47,3 +49,10 @@ Abrí [localhost:3000](http://localhost:3000). Para comprobaciones locales podé
 | `src/components/` y `src/lib/` | Componentes y utilidades compartidas |
 | `supabase/migrations/` | Esquema y migraciones |
 | `tests/` | Pruebas por funcionalidad |
+
+## Despliegue e integraciones
+
+El proyecto de Vercel se llama `obsidian-finances`. El despliegue desde Git está desactivado en [`vercel.json`](vercel.json), por lo que cada publicación se inicia de forma explícita.
+
+- **Clerk.** El webhook `/api/clerk/webhook` recibe `user.created` para inicializar las categorías de las cuentas nuevas. Requiere `CLERK_WEBHOOK_SIGNING_SECRET` y `SUPABASE_SERVICE_ROLE_KEY` del entorno correspondiente.
+- **Tarea diaria.** Vercel invoca `/api/push/cron` a las 12:00 UTC para sincronizar períodos de gastos fijos y procesar avisos. La ruta requiere `CRON_SECRET`, la URL de Supabase y su clave de servicio.
