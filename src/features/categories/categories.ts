@@ -26,9 +26,6 @@ export function parseCategoryInput(form: FormData, edit = false): { value: Categ
 }
 
 export async function listOwnCategories(client: SupabaseClient, userId: string): Promise<Category[]> {
-  const { error: seedError } = await client.rpc("ensure_default_categories");
-  if (seedError && seedError.code !== "PGRST202") throw new CategoryDataError(seedError.code);
-
   const rows: Category[] = [];
   for (let start = 0; ; start += 500) {
     const result = await client.from("categories").select("id,name,kind,icon,icon_color,created_at").eq("user_id", userId).order("name").order("id").range(start, start + 499);

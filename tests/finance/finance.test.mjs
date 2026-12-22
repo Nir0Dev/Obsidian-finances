@@ -65,11 +65,6 @@ test("categorías: CRUD privado y conflicto al eliminar categoría usada", async
   const calls = [];
   await withMock(async request => {
     const url = new URL(request.url); calls.push([request.method, url.pathname]);
-    if (url.pathname.endsWith("/rpc/ensure_default_categories")) {
-      assert.equal(request.method, "POST");
-      assert.deepEqual(await request.json(), {});
-      return json(18);
-    }
     if (url.pathname.endsWith("/rpc/update_category_with_movements")) {
       assert.deepEqual(await request.json(), { p_category_id: CATEGORY, p_name: "Supermercado", p_kind: "expense", p_icon: "food", p_icon_color: "#1baf7a", p_confirm_type_change: false });
       return json(0);
@@ -85,15 +80,15 @@ test("categorías: CRUD privado y conflicto al eliminar categoría usada", async
     await updateOwnCategory(client, OWNER, CATEGORY, { name: "Supermercado", kind: "expense", icon: "food", icon_color: "#1baf7a" }, false);
     await assert.rejects(deleteOwnCategory(client, OWNER, CATEGORY), error => error instanceof CategoryDataError && error.code === "23503");
   });
-  assert.equal(calls.length, 5);
-  assert.ok(calls[0][1].endsWith("/rpc/ensure_default_categories"));
+  assert.equal(calls.length, 4);
+  assert.deepEqual(calls[0], ["GET", "/rest/v1/categories"]);
 });
 
-test("una inicialización fallida no se confunde con una lista vacía", async () => {
+test("una lectura fallida no se confunde con una lista vacía", async () => {
   let categoryReads = 0;
   await withMock(request => {
     const path = new URL(request.url).pathname;
-    if (path.endsWith("/rpc/ensure_default_categories")) {
+    if (path.endsWith("/categories")) {
       return json({ code: "42501", message: "private detail" }, 403);
     }
     categoryReads += 1;
@@ -108,9 +103,6 @@ test("una inicialización fallida no se confunde con una lista vacía", async ()
 test("las categorías existentes siguen disponibles antes de aplicar la migración", async () => {
   await withMock(request => {
     const url = new URL(request.url);
-    if (url.pathname.endsWith("/rpc/ensure_default_categories")) {
-      return json({ code: "PGRST202", message: "Function missing" }, 404);
-    }
     assert.equal(url.searchParams.get("user_id"), `eq.${OWNER}`);
     return json([{ id: CATEGORY, name: "Comida", kind: "expense" }]);
   }, async client => {

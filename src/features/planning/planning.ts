@@ -58,8 +58,6 @@ export function nextScheduledDue(plan: FixedExpense, from: string) {
 export type FixedPeriod = { expense_id: string; month: string; due_date: string; amount: string; currency_code: "ARS" | "USD" };
 
 export async function listFixedExpenses(client: SupabaseClient, user: string, today: string) {
-  const sync = await client.rpc("sync_fixed_expense_periods");
-  if (sync.error) throw sync.error;
   const [plans, periods, payments] = await Promise.all([
     client.from("fixed_expenses").select("id,name,currency_code,amount::text,due_day,start_month,account_id,category_id,frequency,due_weekday,due_month,schedule_from").eq("user_id", user).order("due_day").order("name"),
     listPeriods(client, user),

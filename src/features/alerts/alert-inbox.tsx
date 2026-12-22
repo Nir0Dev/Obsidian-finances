@@ -23,6 +23,7 @@ export function AlertInbox({ owner, today, tomorrow, live, enabled }: {
   const [busy, setBusy] = useState(false);
   const [reading, setReading] = useState<string | null>(null);
   const request = useRef<AbortController | null>(null);
+  const pageCount = useRef(1);
   const locallyRead = useRef(new Set<string>());
 
   const refresh = useCallback(async (after?: string) => {
@@ -32,18 +33,28 @@ export function AlertInbox({ owner, today, tomorrow, live, enabled }: {
     request.current = task;
     setBusy(true);
     try {
-      const url = after ? "/api/alerts/inbox?after=" + encodeURIComponent(after) : "/api/alerts/inbox";
-      const response = await fetch(url, { signal: task.signal, cache: "no-store" });
-      if (!response.ok) throw new Error("inbox");
-      const data = await response.json() as { owner: string; items: Notice[]; next: string | null };
-      if (task.signal.aborted || request.current !== task || data.owner !== owner) return;
+      const notices: Notice[] = [];
+      let cursor: string | null = after ?? null;
+      const pages = after ? 1 : pageCount.current;
+      let loaded = 0;
+      do {
+        const url = cursor ? "/api/alerts/inbox?after=" + encodeURIComponent(cursor) : "/api/alerts/inbox";
+        const response = await fetch(url, { signal: task.signal, cache: "no-store" });
+        if (!response.ok) throw new Error("inbox");
+        const data = await response.json() as { owner: string; items: Notice[]; next: string | null };
+        if (task.signal.aborted || request.current !== task || data.owner !== owner) return;
+        notices.push(...data.items);
+        cursor = data.next;
+        loaded++;
+      } while (cursor && loaded < pages);
       setItems(current => {
-        const unique = new Map((after ? current : []).map(item => [item.id, item]));
-        for (const item of data.items) unique.set(item.id, locallyRead.current.has(item.id)
+        const unique = new Map((after ? current : []).map(item => [item.occurrence_key, item]));
+        for (const item of notices) unique.set(item.occurrence_key, locallyRead.current.has(item.id)
           ? { ...item, read_at: item.read_at ?? "read" } : item);
         return [...unique.values()];
       });
-      setNext(data.next);
+      pageCount.current = after ? pageCount.current + 1 : loaded;
+      setNext(cursor);
       setError("");
     } catch {
       if (!task.signal.aborted) setError("No pudimos actualizar los avisos. Intentá de nuevo cuando tengas conexión.");

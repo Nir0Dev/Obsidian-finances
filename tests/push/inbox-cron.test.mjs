@@ -9,13 +9,13 @@ test("cron stores notices without VAPID and runs no sender after an inbox error"
   const code = await readFile(new URL("../../src/app/api/push/cron/route.ts", import.meta.url), "utf8");
   const compiled = ts.transpileModule(code, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
   const calls = [];
-  let error = null;
+  let failingRpc;
   const stub = {
     "@clerk/nextjs/server": { clerkClient() { assert.fail("no device job expected"); } },
     "@/features/push/config": { isPushEnabled: () => false },
     "@/features/push/server": {
       deliverPush() { assert.fail("no push expected"); },
-      pushDatabase: () => ({ rpc: async name => { calls.push(name); return { data: 1, error }; } }),
+      pushDatabase: () => ({ rpc: async name => { calls.push(name); return { data: 1, error: name === failingRpc ? { code: "synthetic" } : null }; } }),
     },
   };
   const env = { CRON_SECRET: "s".repeat(32), NEXT_PUBLIC_SUPABASE_URL: "https://example.invalid", SUPABASE_SERVICE_ROLE_KEY: "fake" };
@@ -29,7 +29,7 @@ test("cron stores notices without VAPID and runs no sender after an inbox error"
   const ok = await exports.GET(request());
   assert.equal(ok.status, 200);
   assert.deepEqual(await ok.json(), { ok: true, generated: 1, push: false });
-  error = { code: "synthetic" };
+  failingRpc = "alert_inbox_generate";
   assert.equal((await exports.GET(request())).status, 503);
-  assert.deepEqual(calls, ["alert_inbox_generate", "alert_inbox_generate"]);
+  assert.deepEqual(calls, ["sync_fixed_expense_periods_daily", "alert_inbox_generate", "sync_fixed_expense_periods_daily", "alert_inbox_generate"]);
 });

@@ -22,6 +22,8 @@ export async function GET(request: Request) {
   if (!cronAuthorized(request)) return out({ ok: false }, 401);
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) return out({ ok: false }, 503);
   const db = pushDatabase();
+  const periods = await db.rpc("sync_fixed_expense_periods_daily");
+  if (periods.error) return out({ ok: false }, 503);
   if (process.env.ALERT_INBOX_ENABLED === "0") {
     if (!isPushEnabled()) return out({ ok: true });
   } else {

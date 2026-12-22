@@ -14,10 +14,6 @@ export async function GET(request: Request) {
   if (cursor !== null && !uuid.test(cursor)) return reply({ ok: false }, 400);
   if (process.env.ALERT_INBOX_ENABLED === "0") return reply({ owner: userId, items: [], next: null });
   const db = createServerSupabaseClient();
-  if (!cursor) {
-    const { error } = await db.rpc("alert_inbox_refresh_own");
-    if (error) return reply({ ok: false }, 503);
-  }
   let query = db.from("alert_inbox")
     .select("id,occurrence_key,kind,due_date,title,read_at")
     .eq("owner_id", userId).is("resolved_at", null).order("id", { ascending: true }).limit(pageSize + 1);

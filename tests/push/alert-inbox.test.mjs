@@ -12,6 +12,22 @@ test("alert inbox migrations: no push config, owner isolation, dedup and payment
     for (const name of (await readdir(dir)).filter(n => n.endsWith(".sql")).sort()) {
       await db.exec(await readFile(new URL(name, dir), "utf8"));
     }
+    await db.exec("set role service_role");
+    assert.equal((await q("select seed_categories_for('new-user') as n"))[0].n, 18);
+    assert.equal((await q("select seed_categories_for('new-user') as n"))[0].n, 0);
+    await q("select sync_fixed_expense_periods_daily()");
+    await db.exec("reset role");
+    const [{id:currentExpense}] = await q("insert into fixed_expenses(user_id,name,amount,currency_code,due_day,start_month) values('new-user','Alquiler',20,'ARS',1,date_trunc('month', now() at time zone 'America/Argentina/Buenos_Aires')::date) returning id");
+    const periods = () => q("select month from fixed_expense_periods where expense_id=$1", [currentExpense]);
+    assert.equal((await periods()).length, 2);
+    await db.exec("set role service_role");
+    await q("select sync_fixed_expense_periods_daily()");
+    await db.exec("reset role");
+    assert.equal((await periods()).length, 2);
+    await q("update fixed_expenses set due_day = 15, schedule_from = (date_trunc('month', now() at time zone 'America/Argentina/Buenos_Aires') + interval '1 month')::date where id=$1", [currentExpense]);
+    const dates = await q("select extract(day from due_date)::int as day from fixed_expense_periods where expense_id=$1 order by month", [currentExpense]);
+    assert.deepEqual(dates, [{ day: 1 }, { day: 15 }]);
+    await q("delete from fixed_expenses where id=$1", [currentExpense]);
     const [{id:account}] = await q("insert into accounts(user_id,name,kind,currency_code) values('alice','Banco','bank','ARS') returning id");
     const [{id:cat}] = await q("insert into categories(user_id,name,kind) values('alice','Casa','expense') returning id");
     const [{id:expense}] = await q("insert into fixed_expenses(user_id,name,amount,currency_code,due_day,start_month,account_id,category_id) values('alice','Internet',20,'ARS',1,'2028-02-01',$1,$2) returning id",[account,cat]);
