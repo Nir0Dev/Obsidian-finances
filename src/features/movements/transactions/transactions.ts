@@ -11,7 +11,7 @@ export type FixedPaymentDetails = {
   dollar_type?: string | null;
   quote_at?: string | null;
 };
-export type Transaction = { id: string; kind: TransactionKind; amount: string; currency_code: string; account_id: string | null; category_id: string; note: string | null; occurred_at: string; created_at: string; fixed_payment_details?: FixedPaymentDetails | null };
+export type Transaction = { id: string; kind: TransactionKind; amount: string; currency_code: string; account_id: string | null; category_id: string; note: string | null; occurred_at: string; created_at: string; fixed_expense_id?: string | null; fixed_payment_details?: FixedPaymentDetails | null };
 export type TransactionInput = {
   kind: TransactionKind;
   amount: string;
@@ -162,7 +162,7 @@ export async function createOwnTransaction(
 
 export async function updateOwnTransaction(client: SupabaseClient, userId: string, id: string, input: TransactionInput): Promise<void> {
   const payload = await checkedPayload(client, userId, input);
-  const { data, error } = await client.from("transactions").update(payload).eq("currency_code", payload.currency_code).eq("id", id).eq("user_id", userId).in("kind", ["income", "expense"]).select("id").maybeSingle();
+  const { data, error } = await client.from("transactions").update(payload).eq("currency_code", payload.currency_code).is("fixed_expense_id", null).eq("id", id).eq("user_id", userId).in("kind", ["income", "expense"]).select("id").maybeSingle();
   if (error) throw new TransactionDataError(error.code);
   if (!data) throw new TransactionDataError("not_found");
 }
@@ -174,7 +174,7 @@ export async function deleteOwnTransaction(client: SupabaseClient, userId: strin
 }
 
 export async function listOwnTransactions(client: SupabaseClient, userId: string, period?: { from: string; to: string }, unassigned = false): Promise<Transaction[]> {
-  let query = client.from("transactions").select("id,kind,amount::text,currency_code,account_id,category_id,note,occurred_at,created_at,fixed_payment_details").eq("user_id", userId).in("kind", ["income", "expense"]);
+  let query = client.from("transactions").select("id,kind,amount::text,currency_code,account_id,category_id,note,occurred_at,created_at,fixed_expense_id,fixed_payment_details").eq("user_id", userId).in("kind", ["income", "expense"]);
   if (unassigned) query = query.is("account_id", null);
   if (period) query = query.gte("occurred_at", period.from).lt("occurred_at", period.to);
   const { data, error } = await query.order("occurred_at", { ascending: false }).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(100);

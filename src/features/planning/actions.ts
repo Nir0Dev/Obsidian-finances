@@ -8,6 +8,7 @@ import { centsToDecimal, decimalToCents, parsePositiveAmount } from "@/lib/money
 import { getDollarType, getQuote } from "@/features/exchange/exchange-server";
 import { localDay } from "@/features/planning/planning";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { createServiceSupabaseClient } from "@/lib/supabase/service";
 
 type Result = { error?: string; success?: string };
 
@@ -33,7 +34,9 @@ export async function planAction(_: Result, form: FormData): Promise<Result> {
       const date = form.get("paid_on");
       const validDate = (value: unknown): value is string => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
         && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
-      if (!validDate(month) || !validDate(date) || date > today || !amount) return { error: "Revisá el importe y la fecha de pago." };
+      const expectedDebit = parsePositiveAmount(form.get("expected_debit"));
+      if (!validDate(month) || !validDate(date) || date > today || !expectedDebit) return { error: "Revisá la fecha de pago y volvé a abrir el formulario." };
+      if (month.slice(0, 7) > today.slice(0, 7)) return { error: "Ese período todavía no está disponible para pagar." };
       const { data: plan, error } = await client.from("fixed_expenses")
         .select("account_id,category_id").eq("user_id", userId).eq("id", id).single();
       if (error) throw error;
@@ -53,8 +56,8 @@ export async function planAction(_: Result, form: FormData): Promise<Result> {
         revalidatePath("/dashboard/fixed-expenses");
         return { error: "Cambió la cotización. Volvé a abrir el pago para revisar el importe." };
       }
-      const payment = await client.rpc("pay_fixed_expense", {
-        p_id: id, p_month: month, p_date: date, p_amount: amount, p_account: plan.account_id,
+      const payment = await createServiceSupabaseClient().rpc("record_fixed_expense_payment", {
+        p_owner: userId, p_id: id, p_month: month, p_date: date, p_expected_debit: expectedDebit, p_account: plan.account_id,
         p_currency: account.data.currency_code, p_rate: quote?.rate ?? null,
         p_dollar_type: quote?.type ?? null, p_quote_at: quote?.updatedAt ?? null,
       });

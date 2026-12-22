@@ -111,7 +111,7 @@ async function Expenses({ searchParams }: { searchParams: SearchParams }) {
           const amount = decimalToCents(next?.amount ?? item.current.at(-1)?.amount ?? item.amount);
           const currency = next?.currency_code ?? item.current.at(-1)?.currency_code ?? item.currency_code;
           const needsRate = !!next && !!account && account.currency_code !== next.currency_code;
-          const payment = next && account && category && (!needsRate || quote) ? {
+          const payment = next && next.due_date.slice(0, 7) <= today.slice(0, 7) && account && category && (!needsRate || quote) ? {
             amount: centsToDecimal(convertCents(decimalToCents(next.amount), next.currency_code, account.currency_code, quote?.rate ?? "1")),
             original: formatMoney(decimalToCents(next.amount), next.currency_code) + " · Vence " + dateLabel(next.due_date),
             category: category.name, account: account.name, accountId: account.id,

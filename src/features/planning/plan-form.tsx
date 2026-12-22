@@ -68,13 +68,13 @@ export function PlanForm({ plan, item, action, accounts, categories, month, paym
         <label>Nombre<input name="name" required maxLength={100} defaultValue={item?.name} placeholder={fixed ? "Alquiler" : "Viaje"} className={field} /></label>
         {item && !fixed && <input type="hidden" name="currency_code" value={item.currency_code} />}
       </>}
-      {action !== "delete" && (
+      {action !== "delete" && action !== "pay" && (
         <div>
-          <label htmlFor={amountId}>{action === "contribute" ? "Aporte" : action === "pay" ? "Importe a debitar" : fixed ? "Importe" : "Meta"}</label>
+          <label htmlFor={amountId}>{action === "contribute" ? "Aporte" : fixed ? "Importe" : "Meta"}</label>
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
             <input id={amountId} name="amount" required inputMode="decimal" pattern={positiveAmountPattern} title={positiveAmountHelp}
               onChange={fixed && editing ? event => setEstimateAmount(event.target.value) : undefined}
-              defaultValue={action === "contribute" ? "" : payment?.amount ?? item?.amount} placeholder="0,00" className={field} />
+              defaultValue={action === "contribute" ? "" : item?.amount} placeholder="0,00" className={field} />
             {chooseCurrency ? (
               <select aria-label="Moneda" name="currency_code" className={field} value={currency}
                 onChange={event => {
@@ -139,12 +139,14 @@ export function PlanForm({ plan, item, action, accounts, categories, month, paym
       </>}
       {action === "pay" && payment && <>
         <input type="hidden" name="month" value={month} />
+        <input type="hidden" name="expected_debit" value={payment.amount} />
         <input type="hidden" name="account_id" value={payment.accountId} />
         <input type="hidden" name="debit_currency" value={payment.currency} />
         <input type="hidden" name="rate" value={payment.quote?.rate} />
         <input type="hidden" name="dollar_type" value={payment.quote?.type} />
         <p>{payment.category} · {payment.account} · {payment.currency}</p>
         <p>{payment.original}</p>
+        <p>Importe a debitar · {formatMoney(decimalToCents(payment.amount), payment.currency)}</p>
         {payment.quote && <p className="text-[var(--muted)]">{dollarTypes[payment.quote.type]} · Venta ARS {Number(payment.quote.rate).toLocaleString("es-AR")} por USD{payment.quote.stale && " · Cotización desactualizada"}</p>}
         <label>Fecha de pago<input className={field} name="paid_on" type="date" required defaultValue={today} max={today} /></label>
       </>}

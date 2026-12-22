@@ -6,7 +6,7 @@ import type { Category } from "@/features/categories/categories";
 import { decimalToCents, formatMoney } from "@/lib/money";
 import { closeDialogOnBackdropClick } from "@/lib/dialog";
 import { fixedPaymentReference, type MovementFeedItem } from "@/features/movements/transactions/transactions";
-import { DeleteTransaction, TransactionForm } from "./transaction-form";
+import { DeleteTransaction, FixedPaymentDateForm, TransactionForm } from "./transaction-form";
 import { PaymentLogo } from "@/features/accounts/payment-logo";
 
 type Panel = "edit" | "delete" | null;
@@ -28,6 +28,7 @@ export function MovementCard({
   const dialog = useRef<HTMLDialogElement>(null);
 
   const transaction = item.data;
+  const fixedPayment = Boolean(transaction.fixed_expense_id);
   const accountName = (id: string | null) =>
     accounts.find((account) => account.id === id)?.name ?? "Sin método";
   const categoryName =
@@ -99,14 +100,14 @@ export function MovementCard({
                 onClick={() => openPanel("edit")}
                 className="block w-full rounded px-3 py-2 text-left text-sm text-white hover:bg-white/[0.05]"
               >
-                Editar
+                {fixedPayment ? "Corregir fecha" : "Editar"}
               </button>
               <button
                 type="button"
                 onClick={() => openPanel("delete")}
                 className="block w-full rounded px-3 py-2 text-left text-sm text-[var(--negative)] hover:bg-white/[0.05]"
               >
-                Eliminar
+                {fixedPayment ? "Anular pago" : "Eliminar"}
               </button>
             </div>
           </details>}
@@ -125,7 +126,9 @@ export function MovementCard({
       >
         <div className="mb-6 flex items-start justify-between gap-4">
           <h2 id={modalTitleId} className="text-xl font-medium text-white">
-            {panel === "edit" ? "Editar movimiento" : "Eliminar movimiento"}
+            {fixedPayment
+              ? (panel === "edit" ? "Corregir fecha de pago" : "Anular pago")
+              : (panel === "edit" ? "Editar movimiento" : "Eliminar movimiento")}
           </h2>
           <button
             type="button"
@@ -140,11 +143,11 @@ export function MovementCard({
         {panel === "edit" && (
           <>
             {reference && <p className="mb-4 text-sm text-[var(--muted)] [overflow-wrap:anywhere]">{reference}</p>}
-            <TransactionForm
+            {fixedPayment ? <FixedPaymentDateForm transaction={transaction} /> : <TransactionForm
               transaction={transaction}
               accounts={accounts}
               categories={categories}
-            />
+            />}
           </>
         )}
 

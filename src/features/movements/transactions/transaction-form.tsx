@@ -15,7 +15,7 @@ import type { Transaction, TransactionKind, TransactionState } from "@/features/
 import { decimalToCents, formatMoney, parsePositiveAmount } from "@/lib/money";
 import { clearValidControl, FormFeedback, markInvalidControl, positiveAmountHelp, positiveAmountPattern } from "@/components/form-feedback";
 import { CategoryForm } from "../../categories/category-form";
-import { createTransactionAction, deleteTransactionAction, updateTransactionAction } from "./actions";
+import { createTransactionAction, deleteTransactionAction, updateFixedPaymentDateAction, updateTransactionAction } from "./actions";
 import { CategoryPicker } from "./category-picker";
 
 const initial: TransactionState = { status: "idle", message: "" };
@@ -264,9 +264,11 @@ export function DeleteTransaction({ transaction, accountName, categoryName, onCa
         {transaction.note && <div><dt className="text-[var(--muted)]">Descripción</dt><dd>{transaction.note}</dd></div>}
       </dl>
       <p className="text-sm text-[var(--muted)]">
-        Esta eliminación no se puede deshacer. El saldo de la cuenta se recalculará.
+        {transaction.fixed_expense_id
+          ? "El vencimiento volverá a quedar pendiente y el saldo se recalculará."
+          : "Esta eliminación no se puede deshacer. El saldo de la cuenta se recalculará."}
       </p>
-      <Submit label="Confirmar eliminación" />
+      <Submit label={transaction.fixed_expense_id ? "Anular pago" : "Confirmar eliminación"} />
       {onCancel && <button type="button" className="button-secondary ml-3" onClick={onCancel}>Cancelar</button>}
       <p
         role="status"
@@ -275,6 +277,22 @@ export function DeleteTransaction({ transaction, accountName, categoryName, onCa
       >
         {state.message}
       </p>
+    </form>
+  );
+}
+
+export function FixedPaymentDateForm({ transaction }: { transaction: Transaction }) {
+  const [state, action] = useActionState(updateFixedPaymentDateAction, initial);
+  return (
+    <form action={action} className="space-y-4">
+      <DialogSuccess state={state} />
+      <input type="hidden" name="id" value={transaction.id} />
+      <label>Fecha de pago
+        <input name="occurred_at" type="date" required className={control}
+          defaultValue={dateInArgentina(new Date(transaction.occurred_at))} max={dateInArgentina(new Date())} />
+      </label>
+      <Submit label="Guardar fecha" />
+      <p role="status" className="text-sm">{state.message}</p>
     </form>
   );
 }

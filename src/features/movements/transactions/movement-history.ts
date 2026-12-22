@@ -114,7 +114,7 @@ export async function listMovementHistory(client: SupabaseClient, userId: string
     const rows: HistoryRow[] = [];
     for (let start = 0; ; start += pageSize) {
       const query = client.from("transactions")
-        .select("id,kind,amount::text,currency_code,account_id,transfer_account_id,category_id,note,occurred_at,created_at,fixed_payment_details")
+        .select("id,kind,amount::text,currency_code,account_id,transfer_account_id,category_id,note,occurred_at,created_at,fixed_expense_id,fixed_payment_details")
         .eq("user_id", userId).in("kind", ["income", "expense", "transfer"]);
       const { data, error } = await query.order("id").range(start, start + pageSize - 1);
       if (error) throw new TransactionDataError(error.code);

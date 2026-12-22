@@ -283,6 +283,29 @@ test("endurece permisos heredados (TRUNCATE/p_activo) y acota fechas y carga en 
     assert.equal(nov?.currency_code, "USD", "el período ya pagado conserva su moneda original");
     assert.equal(dec?.currency_code, "ARS", "el período pendiente refleja el cambio de USD a ARS");
     assert.equal(dec?.amount, "100000.00");
+
+    const { rows: [original] } = await db.query(
+      "select id, user_id, amount::text, currency_code, fixed_payment_details from transactions where fixed_expense_id = $1",
+      [rentId],
+    );
+    await db.exec("reset role; create role service_role bypassrls; grant all on all tables in schema public to service_role");
+    await db.exec(await readFile(new URL("../../supabase/migrations/20261222184000_fixed_payment_integrity.sql", import.meta.url), "utf8"));
+    await db.exec("set role authenticated");
+    await assert.rejects(db.query("update transactions set amount = amount + 1 where id = $1", [original.id]), { code: "23514" });
+    await assert.rejects(db.query("select pay_fixed_expense($1,'2026-12-01','2026-12-10',1,$2,'ARS',null,null,null)", [rentId, acctId]), { code: "42501" });
+    const { rows: [edited] } = await db.query(
+      "update transactions set occurred_at = '2026-11-11T12:00:00-03:00' where id = $1 returning id, user_id, amount::text, currency_code, fixed_payment_details",
+      [original.id],
+    );
+    assert.deepEqual(edited, original);
+    await db.query("delete from transactions where id = $1", [original.id]);
+    await db.exec("set role service_role");
+
+    const novPayment = "select record_fixed_expense_payment($1,$2,'2026-11-01','2026-11-11',$3,$4,'ARS',1500,'oficial',now())";
+    const payArgs = [original.user_id, rentId, 150000000, acctId];
+    await assert.rejects(db.query(novPayment, [original.user_id, rentId, 1, acctId]), { code: "P0001" });
+    await db.query(novPayment, payArgs);
+    await assert.rejects(db.query(novPayment, payArgs), { code: "P0001" });
   } finally {
     await db.close();
   }
