@@ -7,6 +7,7 @@ const nextConfig: NextConfig = {
     "/*": ["./src/features/data-portability/finance-file-parser.mjs", "./node_modules/xlsx/**/*"],
   },
   /* config options here */
+  agentRules: false,
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {
