@@ -154,7 +154,7 @@ async function TransactionsContent({
                       {day.items.map((item) => (
                         item.type === "transfer"
                           ? <TransferHistoryCard key={`transfer-${item.data.id}`} item={item} accounts={accounts} categories={categories} />
-                          : <MovementCard key={`transaction-${item.data.id}`} item={item} cardLabel={item.cardLabel} accounts={accounts} categories={categories} />
+                          : <MovementCard key={`transaction-${item.data.id}`} item={item} cardLabel={item.cardLabel} accounts={accounts} categories={categories} balances={balances} />
                       ))}
                     </ul>
                   </Surface>

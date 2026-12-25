@@ -2,7 +2,7 @@ import type { Category } from "@/features/categories/categories";
 export type Unit = "ARS" | "USD";
 export type CardNetwork = "visa" | "mastercard" | "amex" | "other";
 export const brands = {visa:"Visa",mastercard:"Mastercard",amex:"Amex",other:"Otra / No sé"} as const;
-export type Source = {id:string;name:string;kind:string;currency:Unit;icon?:string|null;icon_color?:string|null};
+export type Source = {id:string;name:string;kind:string;currency:Unit;icon?:string|null;icon_color?:string|null;balanceCents:number};
 export type CardView = {id:string;name:string;currency:Unit;bank:string;network:CardNetwork;lastFour:string|null;limitCents:number|null;debtCents:number;ledgerCents:number;trackingFrom:string;closingDay:number|null;dueDay:number|null};
 export type StatementView = {id:string;accountId:string;start?:string;close:string;due:string;recorded:number;official:number|null;adjustment:number;paid:number;confirmedAvailable:number|null;confirmedAt:string|null};
 export type Entry = {id:string;accountId:string;date:string;title:string;kind:string;cents:number;paymentId?:string;statementId?:string;reversed?:boolean};

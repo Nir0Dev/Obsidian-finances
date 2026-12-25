@@ -167,7 +167,7 @@ test("movimientos: cuenta o categoría ajena impide escritura", async () => {
 test("movimientos: consulta, edición y borrado filtran propietario y excluyen transferencias", async () => {
   await withMock(async request => {
     const url = new URL(request.url);
-    if (url.pathname.endsWith("/accounts")) return json({ id: ACCOUNT, currency_code: "ARS" });
+    if (url.pathname.endsWith("/accounts")) return json({ id: ACCOUNT, kind: "bank", currency_code: "ARS", opening_balance: "0.00" });
     if (url.pathname.endsWith("/categories")) return json({ id: CATEGORY });
     assert.equal(url.searchParams.get("user_id"), `eq.${OWNER}`);
     assert.equal(url.searchParams.get("kind"), url.searchParams.get("select")?.includes("transfer_account_id") ? "in.(income,expense,transfer)" : "in.(income,expense)");
@@ -180,6 +180,34 @@ test("movimientos: consulta, edición y borrado filtran propietario y excluyen t
     await updateOwnTransaction(client, OWNER, TX, input);
     await deleteOwnTransaction(client, OWNER, TX);
   });
+});
+
+test("editar un gasto respeta el saldo sin contar el movimiento original", async () => {
+  const OTHER = "44444444-4444-4444-8444-444444444444";
+  const attempt = async (amount, { opening = "20.00", previous = { kind: "expense", amount: "15.00", account_id: ACCOUNT }, kind = "bank" } = {}) => {
+    let writes = 0;
+    let error = null;
+    await withMock(request => {
+      const url = new URL(request.url);
+      if (url.pathname.endsWith("/accounts")) return json({ id: ACCOUNT, kind, currency_code: "ARS", opening_balance: opening });
+      if (url.pathname.endsWith("/categories")) return json({ id: CATEGORY });
+      if (request.method === "PATCH") { writes++; return json({ id: TX }); }
+      assert.equal(url.searchParams.get("user_id"), `eq.${OWNER}`);
+      if (url.searchParams.get("id") === `eq.${TX}`) return json(previous);
+      return json(previous.account_id === ACCOUNT ? [{ ...previous, transfer_account_id: null, currency_code: "ARS" }] : []);
+    }, client => updateOwnTransaction(client, OWNER, TX, { ...input, amount }).catch(reason => { error = reason; }));
+    return error ? error.code : writes;
+  };
+  assert.equal(await attempt("20.00"), 1);
+  assert.equal(await attempt("20.01"), "insufficient_balance");
+  // Cuenta ya en negativo: mantener o reducir el gasto sigue permitido, aumentarlo no.
+  assert.equal(await attempt("15.00", { opening: "5.00" }), 1);
+  assert.equal(await attempt("15.01", { opening: "5.00" }), "insufficient_balance");
+  // Un ingreso convertido en gasto deja de sumar al saldo.
+  assert.equal(await attempt("20.01", { previous: { kind: "income", amount: "15.00", account_id: ACCOUNT } }), "insufficient_balance");
+  // Al mover el gasto desde otra cuenta se compara con el saldo de la nueva.
+  assert.equal(await attempt("15.00", { opening: "14.99", previous: { kind: "expense", amount: "15.00", account_id: OTHER } }), "insufficient_balance");
+  assert.equal(await attempt("99.00", { kind: "credit" }), 1);
 });
 
 test("ingreso usa categoría de ingreso y al editar un movimiento ajeno no se modifica nada", async () => {

@@ -11,7 +11,7 @@ import type { Account, AccountCurrency } from "@/features/accounts/accounts";
 import type { Category } from "@/features/categories/categories";
 import { convertCents, dollarTypes } from "@/features/exchange/exchange";
 import type { Quote } from "@/features/exchange/exchange-server";
-import type { Transaction, TransactionKind, TransactionState } from "@/features/movements/transactions/transactions";
+import { expenseExceedsBalance, expenseLimit, type Transaction, type TransactionKind, type TransactionState } from "@/features/movements/transactions/transactions";
 import { decimalToCents, formatMoney, parsePositiveAmount } from "@/lib/money";
 import { clearValidControl, FormFeedback, markInvalidControl, positiveAmountHelp, positiveAmountPattern } from "@/components/form-feedback";
 import { CategoryForm } from "../../categories/category-form";
@@ -72,8 +72,10 @@ export function TransactionForm({
 
   const accountBalance = selectedAccount ? balances?.get(selectedAccount.id) : undefined;
   const debitCents = needsConversion ? convertedCents : parsedAmount ? decimalToCents(parsedAmount) : null;
-  const exceedsBalance = !transaction && kind === "expense" && selectedAccount?.kind !== "credit"
-    && accountBalance !== undefined && debitCents !== null && debitCents > accountBalance;
+  const limited = kind === "expense" && selectedAccount !== undefined && selectedAccount.kind !== "credit" && accountBalance !== undefined;
+  const exceedsBalance = limited && debitCents !== null
+    && expenseExceedsBalance(debitCents, accountBalance, selectedAccount.id, transaction);
+  const editLimit = limited && transaction ? expenseLimit(accountBalance, selectedAccount.id, transaction) : null;
 
   const available = categories.filter(category => category.kind === kind);
   const selectedCategory =
@@ -184,6 +186,11 @@ export function TransactionForm({
           {selectedAccount && accountBalance !== undefined && (
             <p aria-live="polite" className="mt-2 text-xs font-medium tabular-nums text-[var(--ink)] [overflow-wrap:anywhere]">
               Saldo total: {formatMoney(accountBalance, selectedAccount.currency_code)}
+            </p>
+          )}
+          {selectedAccount && editLimit !== null && editLimit !== accountBalance && (
+            <p className="mt-1 text-xs tabular-nums text-[var(--muted)] [overflow-wrap:anywhere]">
+              Disponible sin contar este movimiento: {formatMoney(editLimit, selectedAccount.currency_code)}
             </p>
           )}
           {exceedsBalance && (

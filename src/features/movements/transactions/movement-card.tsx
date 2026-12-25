@@ -15,11 +15,13 @@ export function MovementCard({
   item,
   accounts,
   categories,
+  balances,
   cardLabel,
 }: {
   item: MovementFeedItem;
   accounts: Account[];
   categories: Category[];
+  balances?: ReadonlyMap<string, bigint>;
   cardLabel?: string;
 }) {
   const [panel, setPanel] = useState<Panel>(null);
@@ -147,6 +149,7 @@ export function MovementCard({
               transaction={transaction}
               accounts={accounts}
               categories={categories}
+              balances={balances}
             />}
           </>
         )}

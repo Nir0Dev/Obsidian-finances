@@ -4,7 +4,9 @@ import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { parseAccountId } from "../accounts/accounts";
-import type { CardActionState } from "./repository";
+import { parsePositiveAmount } from "@/lib/money";
+import { TransactionDataError, transactionErrorMessage } from "../movements/transactions/transactions";
+import { cardPaymentExceedsBalance, type CardActionState } from "./repository";
 
 const fields = {
   configure: "account_id name bank network last_four currency_code credit_limit closing_day due_day tracking_from opening_debt effective_on",
@@ -20,7 +22,7 @@ const money = new Set(["amount", "official_total", "credit_limit", "confirmed_av
 const labels = {configure: "Tarjeta guardada.", close: "Resumen cerrado.", reconcile: "Resumen conciliado.", purchase: "Consumo registrado.", refund: "Devolución registrada.", charge: "Cargo registrado.", payment: "Pago registrado.", reverse: "Pago revertido."};
 
 export async function runCardAction(_previous: CardActionState, form: FormData): Promise<CardActionState> {
-  await auth.protect();
+  const { userId } = await auth.protect();
   const operation = form.get("operation");
   const requestId = parseAccountId(form.get("request_id"));
   if (typeof operation !== "string" || !Object.hasOwn(fields, operation) || !requestId) return { status: "error", message: "Solicitud inválida. Volvé a abrir el formulario." };
@@ -36,7 +38,16 @@ export async function runCardAction(_previous: CardActionState, form: FormData):
     if (value !== "") payload[name] = value;
   }
   try {
-    const { error } = await createServerSupabaseClient().rpc("credit_card_command", {p_operation: key, p_request_id: requestId, p_payload: payload});
+    const client = createServerSupabaseClient();
+    if (key === "payment") {
+      const sourceId = parseAccountId(payload.source_account_id ?? null);
+      const amount = parsePositiveAmount(payload.amount);
+      if (!sourceId || !amount) return { status: "error", message: "Elegí una cuenta de origen y un importe válidos." };
+      if (await cardPaymentExceedsBalance(client, userId, requestId, sourceId, amount)) {
+        return { status: "error", message: "El importe supera el saldo de la cuenta de origen." };
+      }
+    }
+    const { error } = await client.rpc("credit_card_command", {p_operation: key, p_request_id: requestId, p_payload: payload});
     if (error) {
       if (error.code === "42501") return { status: "error", message: "La tarjeta, la cuenta o la categoría no está disponible para esta operación." };
       if (error.code === "23505") return { status: "error", message: "Ya existe un registro para esos datos. Revisá el resumen antes de volver a intentar." };
@@ -46,5 +57,8 @@ export async function runCardAction(_previous: CardActionState, form: FormData):
     }
     revalidatePath("/dashboard", "layout");
     return { status: "success", message: labels[key] };
-  } catch { return { status: "error", message: "No se pudo conectar. Podés reintentar sin duplicar la operación." }; }
+  } catch (error) {
+    if (error instanceof TransactionDataError) return { status: "error", message: transactionErrorMessage(error) };
+    return { status: "error", message: "No se pudo conectar. Podés reintentar sin duplicar la operación." };
+  }
 }

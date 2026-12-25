@@ -149,6 +149,21 @@ async function checkedPayload(
   };
 }
 
+type PreviousMovement = { kind: string; amount: string; account_id: string | null };
+
+// Al editar, el saldo ya incluye el movimiento original: se descuenta su efecto antes de comparar.
+export function expenseLimit(balance: bigint, accountId: string, previous?: PreviousMovement | null): bigint {
+  if (!previous || previous.account_id !== accountId) return balance;
+  const amount = decimalToCents(previous.amount);
+  return previous.kind === "expense" ? balance + amount : balance - amount;
+}
+
+export function expenseExceedsBalance(amount: bigint, balance: bigint, accountId: string, previous?: PreviousMovement | null): boolean {
+  // Mantener o reducir un gasto nunca empeora la cuenta, aunque ya esté en negativo.
+  if (previous?.kind === "expense" && previous.account_id === accountId && amount <= decimalToCents(previous.amount)) return false;
+  return amount > expenseLimit(balance, accountId, previous);
+}
+
 // Saldo disponible para egresos. Devuelve null en cuentas de crédito, donde gastar aumenta la deuda.
 export async function spendableBalance(client: SupabaseClient, userId: string, accountId: string): Promise<bigint | null> {
   const account = await client.from("accounts").select("id,kind,currency_code,opening_balance::text")
@@ -184,7 +199,7 @@ export async function createOwnTransaction(
   const payload = await checkedPayload(client, userId, input, resolveQuote);
   if (payload.kind === "expense") {
     const balance = await spendableBalance(client, userId, payload.account_id);
-    if (balance !== null && decimalToCents(payload.amount) > balance) throw new TransactionDataError("insufficient_balance");
+    if (balance !== null && expenseExceedsBalance(decimalToCents(payload.amount), balance, payload.account_id)) throw new TransactionDataError("insufficient_balance");
   }
   const { error } = await client.from("transactions").insert(payload);
   if (error) throw new TransactionDataError(error.code);
@@ -192,6 +207,16 @@ export async function createOwnTransaction(
 
 export async function updateOwnTransaction(client: SupabaseClient, userId: string, id: string, input: TransactionInput): Promise<void> {
   const payload = await checkedPayload(client, userId, input);
+  if (payload.kind === "expense") {
+    const previous = await client.from("transactions").select("kind,amount::text,account_id")
+      .eq("id", id).eq("user_id", userId).in("kind", ["income", "expense"]).maybeSingle();
+    if (previous.error) throw new TransactionDataError(previous.error.code);
+    if (!previous.data) throw new TransactionDataError("not_found");
+    const balance = await spendableBalance(client, userId, payload.account_id);
+    if (balance !== null && expenseExceedsBalance(decimalToCents(payload.amount), balance, payload.account_id, previous.data)) {
+      throw new TransactionDataError("insufficient_balance");
+    }
+  }
   const { data, error } = await client.from("transactions").update(payload).eq("currency_code", payload.currency_code).is("fixed_expense_id", null).eq("id", id).eq("user_id", userId).in("kind", ["income", "expense"]).select("id").maybeSingle();
   if (error) throw new TransactionDataError(error.code);
   if (!data) throw new TransactionDataError("not_found");

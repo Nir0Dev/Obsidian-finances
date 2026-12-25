@@ -1,4 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { decimalToCents } from "../../lib/money.ts";
+import { spendableBalance } from "../movements/transactions/transactions.ts";
 
 export type CreditCardConfig = {
   account_id: string; currency_code: "ARS" | "USD"; bank: string; network: "visa" | "mastercard" | "amex" | "other";
@@ -22,6 +24,17 @@ export type CardActionState = { status: "idle" | "success" | "error"; message: s
 export class CreditCardDataError extends Error {
   readonly code: string;
   constructor(code: string) { super("No se pudieron cargar las tarjetas."); this.code = code; }
+}
+
+export async function cardPaymentExceedsBalance(
+  client: SupabaseClient, userId: string, requestId: string, sourceId: string, amount: string,
+): Promise<boolean> {
+  // Un reintento ya registrado debe llegar a la RPC aunque el saldo haya bajado.
+  const { data, error } = await client.from("credit_card_payments").select("id").eq("user_id", userId).eq("id", requestId).maybeSingle();
+  if (error) throw new CreditCardDataError(error.code);
+  if (data) return false;
+  const balance = await spendableBalance(client, userId, sourceId);
+  return balance !== null && decimalToCents(amount) > balance;
 }
 
 // Deterministic pagination keeps reconciliation totals exact even on long histories.

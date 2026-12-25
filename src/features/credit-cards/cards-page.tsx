@@ -7,7 +7,7 @@ import { getOwnProfile } from "@/features/profile/profile";
 import { dollarTypes } from "@/features/exchange/exchange";
 import { getQuote } from "@/features/exchange/exchange-server";
 import { buildMovementHistory, listMovementHistory } from "@/features/movements/transactions/movement-history";
-import { calculateBalances, decimalToCents } from "@/lib/money";
+import { calculateBalances, centsToDecimal, decimalToCents } from "@/lib/money";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { RetryLoad } from "@/components/retry-load";
 import { listCreditCardData } from "./repository";
@@ -36,7 +36,7 @@ async function Content(){
       return [{id:a.id,name:a.name,currency:a.currency_code,bank:config.bank??"",network:config.network,lastFour:config.last_four,limitCents:config.credit_limit===null?null:cents(config.credit_limit),debtCents:Math.max(0,ledgerCents),ledgerCents,trackingFrom:config.tracking_from,closingDay:config.closing_day,dueDay:config.due_day}];
     });
     const ids=new Set(cards.map(c=>c.id));
-    const sources:Source[]=accounts.map(a=>({id:a.id,name:a.name,currency:a.currency_code,kind:a.kind,icon:a.icon,icon_color:a.icon_color}));
+    const sources:Source[]=accounts.map(a=>({id:a.id,name:a.name,currency:a.currency_code,kind:a.kind,icon:a.icon,icon_color:a.icon_color,balanceCents:cents(centsToDecimal(balances.get(a.id)??0n))}));
     const statements:StatementView[]=bundle.statements.map(s=>({id:s.id,accountId:s.account_id,start:s.cycle_start,close:s.closing_date,due:s.due_date,recorded:cents(s.recorded_total),official:s.official_total==null?null:cents(s.official_total),adjustment:cents(s.adjustment_total),paid:cents(s.paid_total),confirmedAt:s.confirmed_at,confirmedAvailable:s.confirmed_available==null?null:cents(s.confirmed_available)})).sort((a,b)=>b.close.localeCompare(a.close));
     const payments=new Set(bundle.payments.flatMap(p=>[p.income_id,p.expense_id,p.reverse_income_id,p.reverse_expense_id]));
     const adjustments=new Map(bundle.adjustments.map(a=>[a.transaction_id,a]));

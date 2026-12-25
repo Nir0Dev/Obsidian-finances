@@ -4,13 +4,14 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { useRouter } from "next/navigation";
 import { FinanceSelect, accountOption, categoryOption } from "@/components/finance-select";
 import { closeDialogOnBackdropClick } from "@/lib/dialog";
+import { decimalToCents, parsePositiveAmount } from "@/lib/money";
 import { statementDatesFor, statementReconciliation } from "./domain";
 import { brands, money, shortDate, type CardNetwork, type CardSubmit, type CardsViewData, type DialogState, type Operation, type StatementView, type Unit } from "./cards-ui-types";
 
 type Props={data:CardsViewData;dialog:DialogState;open:(op:Operation,cardId?:string,statementId?:string,paymentId?:string)=>void;onDismiss:(message?:string)=>void;onAction:CardSubmit};
 function Field({label,children}:{label:string;children:ReactNode}){return <label className="cc-field"><span>{label}</span>{children}</label>;}
-function Num({name,label,defaultValue="",required=false,nonnegative=false}:{name:string;label:string;defaultValue?:string;required?:boolean;nonnegative?:boolean}){
-  return <Field label={label}><input type="number" inputMode="decimal" name={name} defaultValue={defaultValue} min={nonnegative?0:0.01} step="0.01" required={required}/></Field>;
+function Num({name,label,defaultValue="",required=false,nonnegative=false,onValue,describedBy}:{name:string;label:string;defaultValue?:string;required?:boolean;nonnegative?:boolean;onValue?:(value:string)=>void;describedBy?:string}){
+  return <Field label={label}><input type="number" inputMode="decimal" name={name} defaultValue={defaultValue} min={nonnegative?0:0.01} step="0.01" required={required} onChange={onValue&&(e=>onValue(e.target.value))} aria-describedby={describedBy}/></Field>;
 }
 function DateField({name,label,initial,required=true,min,max}:{name:string;label:string;initial?:string;required?:boolean;min?:string;max?:string}){
   return <Field label={label}><input type="date" name={name} defaultValue={initial} required={required} min={min} max={max}/></Field>;
@@ -23,6 +24,7 @@ export function CardDialog({data,dialog,open,onDismiss,onAction}:Props){
   const card=data.cards.find(c=>c.id===dialog.cardId),legacy=data.legacy.find(c=>c.id===dialog.cardId);
   const currency=card?.currency??legacy?.currency??data.currency;
   const [newCurrency,setNewCurrency]=useState<Unit>(currency),[usualClose,setUsualClose]=useState(card?.closingDay?.toString()??""),[usualDue,setUsualDue]=useState(card?.dueDay?.toString()??"");
+  const [sourceId,setSourceId]=useState(""),[typedAmount,setTypedAmount]=useState<string|null>(null);
   const [showAllCycles,setShowAllCycles]=useState(false);
   const statements=data.statements.filter(s=>s.accountId===card?.id);
   const [chosen,setChosen]=useState(dialog.statementId??statements.find(s=>rec(s).pendingCents>0)?.id??statements[0]?.id??"");
@@ -36,6 +38,10 @@ export function CardDialog({data,dialog,open,onDismiss,onAction}:Props){
   const controls=op==="create"||op==="edit";
   const creditOps=op==="purchase"||op==="refund"||op==="charge";
   const optional=(n:number|null|undefined)=>n==null?"":(n/100).toFixed(2);
+  const paySource=op==="payment"?data.sources.find(s=>s.id===sourceId):undefined;
+  const pendingAmount=amounts&&amounts.pendingCents>0?optional(amounts.pendingCents):"";
+  const payAmount=parsePositiveAmount(typedAmount??pendingAmount);
+  const exceedsBalance=Boolean(paySource&&payAmount&&decimalToCents(payAmount)>BigInt(paySource.balanceCents));
   const matchedPayment=data.history.find(h=>h.paymentId===dialog.paymentId);
   useEffect(()=>{const d=ref.current;if(d&&!d.open)d.showModal();return()=>{d?.close();};},[]);
   async function submit(e:FormEvent<HTMLFormElement>){
@@ -80,9 +86,9 @@ export function CardDialog({data,dialog,open,onDismiss,onAction}:Props){
         <Field label="Día habitual de vencimiento"><input type="number" name="due_day" min={1} max={31} value={usualDue} onChange={e=>setUsualDue(e.target.value)} placeholder="Opcional"/></Field>
       </div>{anticipated.closeDate&&<p className="cc-foot">Próximo cierre estimado: {shortDate(anticipated.closeDate)}{anticipated.dueDate&&" · Vence "+shortDate(anticipated.dueDate)}</p>}{legacy&&<p className="cc-foot">Se conservan el saldo y los movimientos existentes.</p>}</>:
       op==="close"?<><p className="cc-foot">Guardá el estado del ciclo al cierre. Esto no registra un pago.</p><div className="cc-form-grid"><DateField name="closing_date" label="Fecha de cierre efectiva" initial={data.today} min={card?.trackingFrom} max={data.today}/><DateField name="due_date" label="Vencimiento del resumen" initial={anticipated.dueDate??undefined}/></div></>:
-      op==="payment"?<>{!cycle?<><p>Cerrá un ciclo antes de registrar su pago.</p><button type="button" className="cc-link" onClick={()=>openFor("close")}>Cerrar ciclo</button></>:<><Field label="Resumen"><select name="statement_id" value={chosen} onChange={e=>setChosen(e.target.value)}>{statements.map(s=><option key={s.id} value={s.id}>{shortDate(s.close)} · {money(rec(s).pendingCents,currency)} pendiente</option>)}</select></Field>
-      {sourceOptions.length?<FinanceSelect label="Cuenta de origen" name="source_account_id" options={sourceOptions} required placeholder="Elegí una cuenta"/>:<p role="alert">Necesitás una cuenta propia en {currency} para registrar este pago.</p>}
-      <div className="cc-form-grid"><Num key={chosen} name="amount" label={"Pago acreditado ("+currency+")"} required defaultValue={amounts&&amounts.pendingCents>0?optional(amounts.pendingCents):""}/><DateField name="paid_on" label="Fecha de acreditación" initial={data.today} min={cycle.close} max={data.today}/></div><p className="cc-foot">Registra un pago ya acreditado. No envía dinero ni suma un gasto.</p></>}</>:
+      op==="payment"?<>{!cycle?<><p>Cerrá un ciclo antes de registrar su pago.</p><button type="button" className="cc-link" onClick={()=>openFor("close")}>Cerrar ciclo</button></>:<><Field label="Resumen"><select name="statement_id" value={chosen} onChange={e=>{setChosen(e.target.value);setTypedAmount(null);}}>{statements.map(s=><option key={s.id} value={s.id}>{shortDate(s.close)} · {money(rec(s).pendingCents,currency)} pendiente</option>)}</select></Field>
+      {sourceOptions.length?<div><FinanceSelect label="Cuenta de origen" name="source_account_id" options={sourceOptions} value={sourceId} onChange={setSourceId} required placeholder="Elegí una cuenta"/>{paySource&&<p className="cc-foot" aria-live="polite">Saldo total: {money(paySource.balanceCents,currency)}</p>}</div>:<p role="alert">Necesitás una cuenta propia en {currency} para registrar este pago.</p>}
+      <div className="cc-form-grid"><Num key={chosen} name="amount" label={"Pago acreditado ("+currency+")"} required defaultValue={pendingAmount} onValue={setTypedAmount} describedBy={exceedsBalance?"cc-balance-error":undefined}/><DateField name="paid_on" label="Fecha de acreditación" initial={data.today} min={cycle.close} max={data.today}/></div>{exceedsBalance&&<p id="cc-balance-error" role="alert" className="cc-form-error">El importe supera el saldo de la cuenta de origen.</p>}<p className="cc-foot">Registra un pago ya acreditado. No envía dinero ni suma un gasto.</p></>}</>:
       op==="reconcile"&&cycle?<><input type="hidden" name="statement_id" value={cycle.id}/><p className="cc-foot">Compará el mismo cierre y moneda. Una diferencia no genera gastos automáticamente.</p><div className="cc-form-grid"><Num name="official_total" nonnegative required label={"Total oficial ("+currency+")"} defaultValue={optional(cycle.official)}/><Num name="confirmed_available" nonnegative label="Disponible informado (opcional)" defaultValue={optional(cycle.confirmedAvailable)}/><DateField name="closing_date" label="Cierre del emisor" initial={cycle.close} max={data.today}/><DateField name="due_date" label="Vencimiento del emisor" initial={cycle.due}/><Field label="Referencia del disponible (hora argentina)"><input name="confirmed_at" type="datetime-local" defaultValue={cycle.confirmedAt?new Date(Date.parse(cycle.confirmedAt)-3*60*60*1000).toISOString().slice(0,16):undefined}/></Field></div></>:
       creditOps?<>{cycle&&op==="charge"&&<input type="hidden" name="statement_id" value={cycle.id}/>}<div className="cc-form-grid"><Num name="amount" label={"Importe ("+currency+")"} required/><DateField name="posted_on" label="Fecha de registro" initial={op==="charge"?cycle?.close:data.today} min={op==="charge"?cycle?.start:card?.trackingFrom} max={op==="charge"?cycle?.close:data.today}/></div>
         {op==="charge"&&<Field label="Tipo de cargo"><select name="kind"><option value="interest">Interés</option><option value="tax">Impuesto</option><option value="fee">Comisión</option></select></Field>}
@@ -90,7 +96,7 @@ export function CardDialog({data,dialog,open,onDismiss,onAction}:Props){
         <Field label="Concepto (opcional)"><input name="note" maxLength={240}/></Field></>:
       op==="reverse"&&matchedPayment?<><input type="hidden" name="payment_id" value={matchedPayment.paymentId}/><p>¿Revertir el pago de {money(matchedPayment.cents,currency)} del {shortDate(matchedPayment.date)}? Se corrigen ambos saldos y el importe pendiente del resumen.</p></>:null}
       {error&&<p role="alert" className="cc-form-error">{error}</p>}
-      <div className="cc-modal-footer"><button type="button" onClick={()=>onDismiss()} disabled={pending}>Cancelar</button>{!blocked&&<button type="submit" className="button-primary" disabled={pending}>{pending?"Guardando…":op==="reverse"?"Confirmar reversión":op==="payment"?"Confirmar pago":op==="close"?"Confirmar cierre":op==="reconcile"?"Guardar conciliación":"Guardar"}</button>}</div>
+      <div className="cc-modal-footer"><button type="button" onClick={()=>onDismiss()} disabled={pending}>Cancelar</button>{!blocked&&<button type="submit" className="button-primary" disabled={pending||exceedsBalance}>{pending?"Guardando…":op==="reverse"?"Confirmar reversión":op==="payment"?"Confirmar pago":op==="close"?"Confirmar cierre":op==="reconcile"?"Guardar conciliación":"Guardar"}</button>}</div>
     </form>}
   </dialog>;
 }
