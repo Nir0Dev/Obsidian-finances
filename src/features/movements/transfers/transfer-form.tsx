@@ -41,20 +41,27 @@ export function TransferForm({
   fixedSourceId?: string;
   quote?: Quote | null;
 }) {
-  const [state, action] = useActionState(createTransferAction, initial);
   const feedbackId = useId();
   const amountHelpId = useId();
+  const balanceErrorId = useId();
   const amountId = useId();
   const amountInput = useRef<HTMLInputElement>(null);
   const [sourceId, setSourceId] = useState(fixedSourceId ?? accounts[0]?.id ?? "");
   const [targetId, setTargetId] = useState("");
   const [sourceAmount, setSourceAmount] = useState("");
+  const [state, action] = useActionState(async (previous: TransferState, form: FormData) => {
+    const result = await createTransferAction(previous, form);
+    if (result.status === "success") setSourceAmount("");
+    return result;
+  }, initial);
   const requestId = useRef<HTMLInputElement>(null);
   const note = useRef<HTMLInputElement>(null);
 
   const source = accounts.find(account => account.id === sourceId);
   const sourceBalance = source ? balances.get(source.id) : undefined;
   const fullAmount = sourceBalance ? parsePositiveAmount(centsToDecimal(sourceBalance.total)) : null;
+  const parsedAmount = parsePositiveAmount(sourceAmount);
+  const exceedsBalance = Boolean(sourceBalance && parsedAmount && decimalToCents(parsedAmount) > sourceBalance.total);
   const sourceHeading = (
     <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs">
       <span className="text-[var(--muted)]">Desde (egreso)</span>
@@ -74,7 +81,7 @@ export function TransferForm({
     ? convertedTransferAmount(sourceAmount, source.currency_code, target.currency_code, quote?.rate ?? null)
     : null;
   const hasDestinations = Boolean(source && target);
-  const canSave = hasDestinations && (!crossCurrency || destinationAmount !== null);
+  const canSave = hasDestinations && !exceedsBalance && (!crossCurrency || destinationAmount !== null);
 
   useEffect(() => {
     if (state.status === "success") {
@@ -135,7 +142,7 @@ export function TransferForm({
             required
             pattern={positiveAmountPattern}
             title={positiveAmountHelp}
-            aria-describedby={amountHelpId}
+            aria-describedby={exceedsBalance ? `${amountHelpId} ${balanceErrorId}` : amountHelpId}
             placeholder="0,00"
           />
           <button type="button" disabled={fullAmount === null}
@@ -152,6 +159,11 @@ export function TransferForm({
         <p id={amountHelpId} className="mt-2 text-xs text-[var(--subtle)]">
           Mayor que cero, hasta dos decimales y sin separadores de miles.
         </p>
+        {exceedsBalance && (
+          <p id={balanceErrorId} role="alert" className="mt-2 text-xs text-[var(--negative)]">
+            El importe supera el saldo de la cuenta de origen.
+          </p>
+        )}
       </div>
 
       <label className="block">

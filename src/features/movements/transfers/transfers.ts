@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseAccountId } from "../../accounts/accounts.ts";
 import { convertCents } from "../../exchange/exchange.ts";
+import { spendableBalance } from "../transactions/transactions.ts";
 import { centsToDecimal, decimalToCents, parsePositiveAmount } from "../../../lib/money.ts";
 
 export type TransferInput = {
@@ -68,9 +69,18 @@ export function parseTransferInput(form: FormData): { value: TransferInput } | {
 
 export async function createOwnTransfer(
   client: SupabaseClient,
-  _userId: string,
+  userId: string,
   input: TransferInput,
 ): Promise<"created" | "already_saved"> {
+  // Un reintento ya registrado debe llegar a la RPC aunque el saldo haya bajado.
+  const receipt = await client.from("account_balance_moves").select("request_id")
+    .eq("user_id", userId).eq("request_id", input.id).maybeSingle();
+  if (receipt.error) throw new TransferDataError(receipt.error.code);
+  if (!receipt.data) {
+    const balance = await spendableBalance(client, userId, input.account_id);
+    if (balance !== null && decimalToCents(input.amount) > balance) throw new TransferDataError("insufficient_balance");
+  }
+
   const { data, error } = await client.rpc("move_account_balance", {
     p_request_id: input.id,
     p_source_account_id: input.account_id,
@@ -101,6 +111,7 @@ export function transferErrorMessage(error: unknown): string {
   if (!(error instanceof TransferDataError)) return "No pudimos conectar con Supabase. Intentá nuevamente.";
   if (error.code === "PGRST202") return "Falta aplicar la migración de movimiento de saldos.";
   if (error.code === "account_missing") return "Una cuenta no existe o no tenés permiso para usarla.";
+  if (error.code === "insufficient_balance") return "El importe supera el saldo de la cuenta de origen.";
   if (error.code === "currency_mismatch") return "Indicá el importe acreditado para mover saldo entre distintas monedas.";
   if (error.code === "conflict") return "Esta solicitud ya se usó para otro movimiento. Recargá la página.";
   if (error.code === "23503" || error.code === "23514") return "El movimiento de saldo no cumple las restricciones de cuentas o importe.";

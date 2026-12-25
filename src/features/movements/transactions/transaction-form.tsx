@@ -30,11 +30,13 @@ export function TransactionForm({
   accounts,
   categories,
   transaction,
+  balances,
   quote,
 }: {
   accounts: Account[];
   categories: Category[];
   transaction?: Transaction;
+  balances?: ReadonlyMap<string, bigint>;
   quote?: Quote | null;
 }) {
   const [state, action] = useActionState(transaction ? updateTransactionAction : createTransactionAction, initial);
@@ -47,6 +49,7 @@ export function TransactionForm({
   const router = useRouter();
   const feedbackId = useId();
   const amountHelpId = useId();
+  const balanceErrorId = useId();
   const form = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
@@ -67,12 +70,17 @@ export function TransactionForm({
     ? convertCents(decimalToCents(parsedAmount), movementCurrency, selectedAccount.currency_code, quote.rate)
     : null;
 
+  const accountBalance = selectedAccount ? balances?.get(selectedAccount.id) : undefined;
+  const debitCents = needsConversion ? convertedCents : parsedAmount ? decimalToCents(parsedAmount) : null;
+  const exceedsBalance = !transaction && kind === "expense" && selectedAccount?.kind !== "credit"
+    && accountBalance !== undefined && debitCents !== null && debitCents > accountBalance;
+
   const available = categories.filter(category => category.kind === kind);
   const selectedCategory =
     available.find(category => category.id === categoryId)
     ?? (transaction?.kind === kind ? available.find(category => category.id === transaction.category_id) : undefined)
     ?? available[0];
-  const canSave = accounts.length > 0 && available.length > 0 && (!needsConversion || Boolean(quote));
+  const canSave = accounts.length > 0 && available.length > 0 && !exceedsBalance && (!needsConversion || Boolean(quote));
 
   return (
     <>
@@ -128,7 +136,7 @@ export function TransactionForm({
             required
             pattern={positiveAmountPattern}
             title={positiveAmountHelp}
-            aria-describedby={amountHelpId}
+            aria-describedby={exceedsBalance ? `${amountHelpId} ${balanceErrorId}` : amountHelpId}
             value={rawAmount}
             onChange={event => setRawAmount(event.target.value)}
             placeholder="0,00"
@@ -170,8 +178,20 @@ export function TransactionForm({
           </div>
         )}
 
-        <FinanceSelect label="Cuenta" name="account_id" options={selectableAccounts.map(item => accountOption(item))}
-          value={selectedAccount?.id ?? ""} onChange={setAccountId} required />
+        <div className="min-w-0">
+          <FinanceSelect label="Cuenta" name="account_id" options={selectableAccounts.map(item => accountOption(item))}
+            value={selectedAccount?.id ?? ""} onChange={setAccountId} required />
+          {selectedAccount && accountBalance !== undefined && (
+            <p aria-live="polite" className="mt-2 text-xs font-medium tabular-nums text-[var(--ink)] [overflow-wrap:anywhere]">
+              Saldo total: {formatMoney(accountBalance, selectedAccount.currency_code)}
+            </p>
+          )}
+          {exceedsBalance && (
+            <p id={balanceErrorId} role="alert" className="mt-2 text-xs text-[var(--negative)]">
+              El importe supera el saldo de la cuenta seleccionada.
+            </p>
+          )}
+        </div>
 
         <CategoryPicker
           key={kind}

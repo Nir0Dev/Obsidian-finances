@@ -28,7 +28,7 @@ export function NewMovementActions({
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
-  const [options, setOptions] = useState<{ accounts: Account[]; categories: Category[]; quote: Quote | null } | null>(null);
+  const [options, setOptions] = useState<{ accounts: Account[]; categories: Category[]; balances: Map<string, bigint>; quote: Quote | null } | null>(null);
 
   async function loadOptions() {
     const currentRequest = ++request.current;
@@ -95,7 +95,7 @@ export function NewMovementActions({
               Primero creá una cuenta
             </Link>
           ) : (
-            <TransactionForm accounts={availableAccounts} categories={availableCategories} quote={activeQuote} />
+            <TransactionForm accounts={availableAccounts} categories={availableCategories} balances={options?.balances} quote={activeQuote} />
           )
         )}
       </dialog>

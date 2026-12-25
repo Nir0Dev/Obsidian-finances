@@ -114,13 +114,42 @@ test("movimientos: valida pertenencia, tipo y moneda derivada antes de escribir"
   const seen = [];
   await withMock(async request => {
     const url = new URL(request.url); seen.push([request.method, url.pathname]);
-    if (url.pathname.endsWith("/accounts")) { assert.equal(url.searchParams.get("user_id"), `eq.${OWNER}`); assert.equal(url.searchParams.get("id"), `eq.${ACCOUNT}`); return json({ id: ACCOUNT, currency_code: "ARS" }); }
+    if (url.pathname.endsWith("/accounts")) { assert.equal(url.searchParams.get("user_id"), `eq.${OWNER}`); assert.equal(url.searchParams.get("id"), `eq.${ACCOUNT}`); return json({ id: ACCOUNT, kind: "bank", currency_code: "ARS", opening_balance: "12.50" }); }
     if (url.pathname.endsWith("/categories")) { assert.equal(url.searchParams.get("user_id"), `eq.${OWNER}`); assert.equal(url.searchParams.get("kind"), "eq.expense"); return json({ id: CATEGORY }); }
+    if (request.method === "GET") return json([]);
     assert.equal(request.method, "POST");
     assert.deepEqual(await request.json(), { ...input, currency_code: "ARS" });
     return new Response(null, { status: 201 });
   }, client => createOwnTransaction(client, OWNER, input));
-  assert.equal(seen.length, 3);
+  assert.equal(seen.filter(([method]) => method === "POST").length, 1);
+});
+
+test("movimientos: un gasto no puede superar el saldo, salvo en cuentas de crédito", async () => {
+  const OTHER = "44444444-4444-4444-8444-444444444444";
+  const movements = [
+    { account_id: ACCOUNT, transfer_account_id: null, currency_code: "ARS", kind: "expense", amount: "5.00" },
+    { account_id: OTHER, transfer_account_id: ACCOUNT, currency_code: "ARS", kind: "transfer", amount: "2.50" },
+  ];
+  const attempt = async (value, kind = "bank") => {
+    let writes = 0;
+    let error = null;
+    await withMock(request => {
+      const url = new URL(request.url);
+      if (url.pathname.endsWith("/accounts")) return json({ id: ACCOUNT, kind, currency_code: "ARS", opening_balance: "10.00" });
+      if (url.pathname.endsWith("/categories")) return json({ id: CATEGORY });
+      if (request.method === "GET") {
+        assert.equal(url.searchParams.get("user_id"), `eq.${OWNER}`);
+        return json(movements);
+      }
+      writes++;
+      return new Response(null, { status: 201 });
+    }, client => createOwnTransaction(client, OWNER, value).catch(reason => { error = reason; }));
+    return { writes, code: error?.code };
+  };
+  assert.deepEqual(await attempt({ ...input, amount: "7.50" }), { writes: 1, code: undefined });
+  assert.deepEqual(await attempt({ ...input, amount: "7.51" }), { writes: 0, code: "insufficient_balance" });
+  assert.deepEqual(await attempt({ ...input, kind: "income", amount: "99.00" }), { writes: 1, code: undefined });
+  assert.deepEqual(await attempt({ ...input, amount: "99.00" }, "credit"), { writes: 1, code: undefined });
 });
 
 test("movimientos: cuenta o categoría ajena impide escritura", async () => {

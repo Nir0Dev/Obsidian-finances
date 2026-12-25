@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseAccountId } from "../../accounts/accounts.ts";
-import { centsToDecimal, decimalToCents, formatMoney, parsePositiveAmount, type BalanceMovement } from "../../../lib/money.ts";
+import { calculateBalances, centsToDecimal, decimalToCents, formatMoney, parsePositiveAmount, type BalanceMovement } from "../../../lib/money.ts";
 import { convertCents, dollarTypes, type DollarType } from "../../exchange/exchange.ts";
 
 export type TransactionKind = "income" | "expense";
@@ -149,6 +149,32 @@ async function checkedPayload(
   };
 }
 
+// Saldo disponible para egresos. Devuelve null en cuentas de crédito, donde gastar aumenta la deuda.
+export async function spendableBalance(client: SupabaseClient, userId: string, accountId: string): Promise<bigint | null> {
+  const account = await client.from("accounts").select("id,kind,currency_code,opening_balance::text")
+    .eq("id", accountId).eq("user_id", userId).maybeSingle();
+  if (account.error) throw new TransactionDataError(account.error.code);
+  if (!account.data) throw new TransactionDataError("account_missing");
+  if (account.data.kind === "credit") return null;
+  const movements: BalanceMovement[] = [];
+  for (let start = 0; ; start += 500) {
+    const { data, error } = await client.from("transactions")
+      .select("account_id,transfer_account_id,currency_code,kind,amount::text")
+      .eq("user_id", userId).in("kind", ["income", "expense", "transfer"])
+      .or(`account_id.eq.${accountId},transfer_account_id.eq.${accountId}`)
+      .order("id").range(start, start + 499);
+    if (error) throw new TransactionDataError(error.code);
+    // La otra punta de una transferencia no afecta el saldo de esta cuenta.
+    movements.push(...((data ?? []) as BalanceMovement[]).map(movement => ({
+      ...movement,
+      account_id: movement.account_id === accountId ? accountId : null,
+      transfer_account_id: movement.transfer_account_id === accountId ? accountId : null,
+    })));
+    if (!data || data.length < 500) break;
+  }
+  return calculateBalances([account.data], movements).get(accountId) ?? 0n;
+}
+
 export async function createOwnTransaction(
   client: SupabaseClient,
   userId: string,
@@ -156,6 +182,10 @@ export async function createOwnTransaction(
   resolveQuote?: () => Promise<ConversionQuote | null>,
 ): Promise<void> {
   const payload = await checkedPayload(client, userId, input, resolveQuote);
+  if (payload.kind === "expense") {
+    const balance = await spendableBalance(client, userId, payload.account_id);
+    if (balance !== null && decimalToCents(payload.amount) > balance) throw new TransactionDataError("insufficient_balance");
+  }
   const { error } = await client.from("transactions").insert(payload);
   if (error) throw new TransactionDataError(error.code);
 }
@@ -220,6 +250,7 @@ export function transactionErrorMessage(error: unknown): string {
   if (!(error instanceof TransactionDataError)) return "No pudimos conectar con Supabase. Intentá nuevamente.";
   if (error.code === "not_found") return "El movimiento no existe o no tenés permiso.";
   if (error.code === "account_missing") return "La cuenta no existe o no tenés permiso.";
+  if (error.code === "insufficient_balance") return "El importe supera el saldo de la cuenta seleccionada.";
   if (error.code === "currency_mismatch") return "Elegí una cuenta de la moneda original del movimiento.";
   if (error.code === "category_missing") return "La categoría no coincide con el tipo o no tenés permiso.";
   if (error.code === "quote_unavailable") return "No pudimos obtener la cotización para convertir entre ARS y USD. Intentá nuevamente.";

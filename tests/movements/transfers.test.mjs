@@ -62,6 +62,10 @@ test("valida el movimiento de saldo antes de tocar la base (incluyendo target_am
 test("createOwnTransfer invoca la RPC move_account_balance con token Clerk e idempotencia", async () => {
   let calls = 0;
   await withMock(async request => {
+    const { pathname } = new URL(request.url);
+    if (pathname.endsWith("/account_balance_moves")) return json(calls ? { request_id: ID } : null);
+    if (pathname.endsWith("/accounts")) return json({ id: SOURCE, kind: "bank", currency_code: "ARS", opening_balance: calls ? "0.00" : "15000.00" });
+    if (pathname.endsWith("/transactions")) return json([]);
     calls++;
     assert.equal(request.method, "POST");
     assert.match(new URL(request.url).pathname, /\/rpc\/move_account_balance$/);
@@ -79,9 +83,19 @@ test("createOwnTransfer invoca la RPC move_account_balance con token Clerk e ide
   assert.equal(calls, 2);
 
   await withMock(
-    () => json({ code: "23505", message: "Move request conflict" }, 409),
+    request => request.method === "GET" ? json({ request_id: ID }) : json({ code: "23505", message: "Move request conflict" }, 409),
     client => assert.rejects(createOwnTransfer(client, OWNER, input), err => err instanceof TransferDataError && err.code === "conflict"),
   );
+});
+
+test("createOwnTransfer rechaza un importe mayor al saldo de origen sin llamar a la RPC", async () => {
+  await withMock(request => {
+    const { pathname } = new URL(request.url);
+    assert.equal(request.method, "GET");
+    if (pathname.endsWith("/account_balance_moves")) return json(null);
+    if (pathname.endsWith("/accounts")) return json({ id: SOURCE, kind: "bank", currency_code: "ARS", opening_balance: "14999.99" });
+    return json([]);
+  }, client => assert.rejects(createOwnTransfer(client, OWNER, input), err => err instanceof TransferDataError && err.code === "insufficient_balance"));
 });
 
 test("SQL: move_account_balance crea par atómico expense + income idempotente, soporta ARS->USD y desdobla históricos transfer", async () => {
