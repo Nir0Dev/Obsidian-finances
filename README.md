@@ -17,8 +17,9 @@ Para usar la aplicación publicada, abrí el sitio e iniciá sesión.
 | Gastos fijos | Vencimientos semanales, mensuales o anuales y registro de pagos como egresos. |
 | Objetivos | Metas independientes o vinculadas a una cuenta, aportes, avance y ahorro mensual sugerido. |
 | Alertas | Bandeja privada de avisos y notificaciones push en navegadores compatibles. |
-| Asistente (piloto) | Chat privado para registrar movimientos y consultar tus finanzas con mensajes comunes. Solo lo ven las cuentas habilitadas. |
+| Asistente (piloto) | Chat privado para registrar movimientos y consultar tus finanzas con mensajes escritos o por voz, desde su página o el botón flotante. Solo lo ven las cuentas habilitadas. |
 | Ajustes | Métodos de pago, categorías e importación de CSV o Excel con vista previa; también podés exportar tus datos. |
+| Legal | Términos, privacidad, cookies y uso de inteligencia artificial, disponibles sin iniciar sesión. |
 
 Los aportes a objetivos se registran aparte de los movimientos bancarios. Cuando una meta reserva dinero de una cuenta, esa reserva se refleja en el disponible sin cambiar el saldo de la cuenta.
 
@@ -61,7 +62,7 @@ Está apagado por defecto. Para probarlo hace falta:
 2. `ASSISTANT_ENABLED=1`, `OPENROUTER_API_KEY` y `SUPABASE_SERVICE_ROLE_KEY` en el entorno.
 3. Una fila en `assistant_participants` con el `user_id` de Clerk de la cuenta habilitada.
 
-Cada persona acepta el consentimiento antes de usarlo y tiene un cupo mensual de USD 1. El historial del chat se borra a las 24 horas. Las preferencias que la persona acepta guardar (categoría por comercio, cuenta habitual y qué incluye un concepto) se conservan hasta que las borre desde **Lo que recuerdo**. Solo el servidor escribe los mensajes del chat.
+Cada persona acepta el consentimiento antes de usarlo y tiene un cupo mensual de USD 1. El historial del chat se borra a las 24 horas. Las preferencias que la persona acepta guardar (categoría por comercio, cuenta habitual y qué incluye un concepto) se conservan hasta que las borre desde **Lo que recuerdo**. Solo el servidor escribe los mensajes del chat. Los audios se transcriben para revisarlos antes de enviar y no se guardan; el micrófono requiere HTTPS o `localhost`.
 
 `tests/assistant/benchmark-models.mjs` y `benchmark-semantic.mjs` miden los modelos reales: gastan crédito, usan `OPENROUTER_TEST_API_KEY` y no se ejecutan con `pnpm test`.
 
@@ -69,6 +70,7 @@ Cada persona acepta el consentimiento antes de usarlo y tiene un cupo mensual de
 
 El proyecto de Vercel se llama `obsidian-finances`. El despliegue desde Git está desactivado en [`vercel.json`](vercel.json), por lo que cada publicación se inicia de forma explícita.
 
-- **Clerk.** El webhook `/api/clerk/webhook` recibe `user.created` para inicializar las categorías de las cuentas nuevas. Requiere `CLERK_WEBHOOK_SIGNING_SECRET` y `SUPABASE_SERVICE_ROLE_KEY` del entorno correspondiente.
+- **Clerk.** El webhook `/api/clerk/webhook` recibe `user.created` para inicializar las categorías de las cuentas nuevas y `user.deleted` para borrar los datos de las cuentas eliminadas. Requiere `CLERK_WEBHOOK_SIGNING_SECRET` y `SUPABASE_SERVICE_ROLE_KEY` del entorno correspondiente.
 - **Asistente.** Requiere `ASSISTANT_ENABLED`, `OPENROUTER_API_KEY` y `SUPABASE_SERVICE_ROLE_KEY`. Sin `ASSISTANT_ENABLED`, `/dashboard/assistant` responde 404.
+- **Legal.** Las páginas de `/legal` muestran los datos del responsable definidos en `NEXT_PUBLIC_LEGAL_CONTROLLER_NAME`, `NEXT_PUBLIC_LEGAL_CONTROLLER_ADDRESS` y `NEXT_PUBLIC_LEGAL_PRIVACY_EMAIL`. Se cargan antes de compilar.
 - **Tarea diaria.** Vercel invoca `/api/push/cron` a las 12:00 UTC para sincronizar períodos de gastos fijos y procesar avisos. La ruta requiere `CRON_SECRET`, la URL de Supabase y su clave de servicio.
