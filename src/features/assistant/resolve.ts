@@ -88,6 +88,37 @@ export function mentionsUnmatchedAccount(userText: string): boolean {
   return /(?:^|\s)(?:con|desde)\s+(?:(?:la|el|mi)\s+)?\p{Lu}/u.test(userText);
 }
 
+/** Sounds written differently by voice dictation: "ARC" and "ARQ", "Velo" and "Belo". */
+function phonetic(folded: string): string {
+  return folded
+    .replace(/qu(?=[ei])|q/g, "k")
+    .replace(/c(?=[ei])|z/g, "s")
+    .replace(/c(?!h)/g, "k")
+    .replace(/v/g, "b")
+    .replace(/(^|[^cs])h/g, "$1");
+}
+
+/** An account that only sounds like the text counts when the sentence places it as an account. */
+function soundsLikeNamed(foldedText: string, account: Account): boolean {
+  const name = phonetic(foldText(account.name)).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (name.length < 3) return false;
+  return new RegExp(
+    `(?:\\b(?:kon|desde|kuenta(?: de)?) ${name}(?=$|[^a-z0-9]))|(?:(?:^|[^a-z0-9])${name} \\(?(?:en )?(?:usd|dolar(?:es)?|ars|pesos?)\\b)`,
+  ).test(phonetic(foldedText));
+}
+
+/** Currency attached to the account itself, as in "ARQ usd" or "la cuenta en dólares"; not the one of the amount. */
+export function currencyOfNamedAccount(foldedText: string, candidates: Account[]): "ARS" | "USD" | null {
+  const names = [...new Set(candidates.flatMap((a) => aliasesForAccount(a.name)))]
+    .map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .sort((a, b) => b.length - a.length);
+  const match = new RegExp(
+    `(?:(?:^|[^a-z0-9])(?:${names.join("|")})|\\bcuenta)\\s*\\(?(?:(?:en|de)\\s+)?(usd|u\\$s|us\\$|dolar(?:es)?|ars|pesos?)(?=$|[^a-z0-9])`,
+  ).exec(foldedText);
+  if (!match) return null;
+  return /^(?:ars|peso)/.test(match[1]) ? "ARS" : "USD";
+}
+
 export type AccountResolution =
   | { status: "resolved"; account: Account }
   | { status: "missing"; accounts: Account[] }
@@ -126,18 +157,22 @@ export function resolveAccount(
     return { status: "resolved", account: exactMatches[0] };
   }
   if (exactMatches.length > 1) {
-    // Check if currency disambiguates (e.g. "Brubank" ARS vs "Brubank" USD when user said "USD")
-    if (preferredCurrency) {
-      const byCurrency = exactMatches.filter((a) => a.currency_code === preferredCurrency);
+    // Check if currency disambiguates (e.g. "Brubank" ARS vs "Brubank" USD when user said "USD").
+    // In "72104 pesos en ARQ usd" the account is the one in dollars, whatever the amount's currency.
+    const currency = currencyOfNamedAccount(foldedUserText, exactMatches) ?? preferredCurrency;
+    if (currency) {
+      const byCurrency = exactMatches.filter((a) => a.currency_code === currency);
       if (byCurrency.length === 1) return { status: "resolved", account: byCurrency[0] };
     }
     return { status: "ambiguous", candidates: exactMatches };
   }
 
   // Step 2: alias / distinctive-word matches in user's own text.
-  const byAlias = accounts.filter((acc) =>
+  let byAlias = accounts.filter((acc) =>
     aliasesForAccount(acc.name).some((alias) => containsWholePhrase(foldedUserText, alias)),
   );
+  const heard = byAlias.length === 0;
+  if (heard) byAlias = accounts.filter((acc) => soundsLikeNamed(foldedUserText, acc));
   // "naranja master" names one more word of "NaranjaX Master" than of "NaranjaX".
   const namedWords = (acc: Account) =>
     foldText(acc.name).split(/[^a-z0-9]+/).filter((word) => word.length >= 3 && containsWholePhrase(foldedUserText, word)).length;
@@ -150,8 +185,15 @@ export function resolveAccount(
 
   if (aliasMatches.length > 1) {
     // If modelHint matches one of the aliasMatches AND that hint's currency or distinguishing word is in user text
-    if (preferredCurrency) {
-      const byCurrency = aliasMatches.filter((a) => a.currency_code === preferredCurrency);
+    const namedCurrency = heard
+      ? currencyOfNamedAccount(
+          phonetic(foldedUserText),
+          aliasMatches.map((a) => ({ ...a, name: phonetic(foldText(a.name)) })),
+        )
+      : currencyOfNamedAccount(foldedUserText, aliasMatches);
+    const currency = namedCurrency ?? preferredCurrency;
+    if (currency) {
+      const byCurrency = aliasMatches.filter((a) => a.currency_code === currency);
       if (byCurrency.length === 1) return { status: "resolved", account: byCurrency[0] };
     }
     if (modelHint) {

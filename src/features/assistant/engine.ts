@@ -1,5 +1,5 @@
 import { keepRequestedCalls } from "./requested-calls.ts";
-import { askForAccount, readPendingAnswer } from "./pending-registration.ts";
+import { askForAccount, readPendingAnswer, readStatedKind } from "./pending-registration.ts";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { listOwnAccounts } from "../accounts/accounts.ts";
@@ -7,6 +7,7 @@ import { listOwnCategories } from "../categories/categories.ts";
 import type { ConversionQuote } from "../movements/transactions/transactions.ts";
 import { localDay } from "../planning/planning.ts";
 import { decimalToCents } from "../../lib/money.ts";
+import { extractAmountsFromText, readRemainingBalance } from "./amounts.ts";
 import { toCardDecimal, type AssistantCard } from "./cards.ts";
 import {
   listAssistantMemories,
@@ -34,6 +35,7 @@ import {
   executeAssistantTool,
   finalizeRegistration,
   finalizeUndo,
+  registerFromRemaining,
   runConfirmedAggregate,
   runSuggestedQuery,
   type AssistantOperationRecord,
@@ -142,11 +144,14 @@ function buildSystemPrompt(params: {
     "   - Pasá el importe numérico exacto que escribió el usuario en el mensaje actual (sin símbolo de moneda).",
     "   - Pasá 'cuenta' SOLO si el usuario la nombró explícitamente en el mensaje actual; si no la nombró, omití 'cuenta' (el código usará su cuenta habitual o le preguntará). Si nombró una cuenta o banco que no figura en la lista, llamá igual a la función con ese nombre: el código le preguntará cuál usar.",
     "   - Si informa un gasto o ingreso sin decir de cuánto fue, llamá igual a la función con importe 0: el código le pide el importe y conserva el resto.",
+    "   - Si no dice el importe pero sí cuánto le quedó en la cuenta ('gasté en ropa y me quedaron 4500', 'un gasto en Temu y queda el saldo en 4500 pesos'), llamá igual a la función con importe 0, sin consultar saldos ni hacer la resta: el código calcula el gasto.",
+    "   - Si se refiere a 'esa cuenta' o 'la misma cuenta', llamá igual a la función y omití 'cuenta': el código sabe cuál es.",
     "   - Si el mensaje menciona más de un gasto/ingreso, NO llames a registrar_movimiento; pedí que los envíe de a uno.",
     "   - Elegí una categoría existente del tipo correcto.",
     "   - Si informa un gasto o ingreso igual a uno anterior, llamá igual a registrar_movimiento, sin buscarlo antes: el código detecta el duplicado y pide confirmación.",
     "   - Los mensajes anteriores ya fueron procesados y sus movimientos ya están guardados: no los registres ni los busques de nuevo. Llamá a registrar_movimiento una sola vez, solo con lo que informa el mensaje actual.",
     "   - Si el usuario pide cuotas o pagar un gasto fijo, explicá que todavía no está disponible en el asistente y NO llames a registrar_movimiento.",
+    "   - Si aclara que el último movimiento era un ingreso o un gasto, llamá a corregir_movimiento con 'tipo'.",
     "   - Al llamar a corregir_movimiento para cambiar una categoría, pasá 'comercio' si el movimiento o mensajes recientes nombran un comercio o lugar.",
     "3. Al llamar a calcular:",
     "   - Si pide una categoría existente (ej. Comida, Supermercado), pasala en 'categorias' y NO en 'concepto'.",
@@ -549,25 +554,43 @@ export async function procesarMensaje(
       const options = candidates.length > 0 ? candidates : accounts;
       const tapped = candidates.find((a) => a.id === contexto.selectedAccountId);
       const answer = readPendingAnswer(trimmed, accounts);
-      const newAmount = !tapped && answer.isBare && answer.amounts.length === 1 ? answer.amounts[0] : null;
+      // Only set when the movement was understood but could not be saved in that account.
+      const known = accounts.find((a) => a.id === d.accountId) ?? null;
+      const saidRemaining = !tapped && !answer.isQuestion && answer.isBare && answer.isRemaining ? readRemainingBalance(trimmed) : null;
+      const saidKind = tapped || answer.isQuestion ? null : readStatedKind(trimmed, true);
+      const newAmount = !tapped && !saidRemaining && answer.isBare && answer.amounts.length === 1 ? answer.amounts[0] : null;
       const amount = newAmount?.decimal ?? d.amount.trim();
-      const currency = newAmount?.currency ?? d.currency ?? null;
+      // After "¿cuántos dólares te descontó?" a bare number is in the account's currency.
+      const currency = newAmount
+        ? (newAmount.currency ?? answer.currency ?? known?.currency_code ?? d.currency ?? null)
+        : (d.currency ?? null);
+      const sameAmount = newAmount !== null && !d.isRemaining && newAmount.decimal === d.amount.trim();
+      const changesKind = saidKind !== null && saidKind !== d.kind;
+      const kind = changesKind ? saidKind : d.kind;
+      const left = saidRemaining ?? (d.isRemaining && !newAmount ? { decimal: amount, currency } : null);
       // A question, or an amount with its own description, is a new request and not the answer.
-      const isAnswer = Boolean(tapped) || (!answer.isQuestion && (answer.amounts.length === 0 || newAmount !== null));
+      const isAnswer =
+        Boolean(tapped) ||
+        (!answer.isQuestion &&
+          (answer.amounts.length === 0 || saidRemaining !== null || (newAmount !== null && (!changesKind || sameAmount))));
       let accRes: ReturnType<typeof resolveAccount> = { status: "missing", accounts: options };
       if (tapped) {
         accRes = { status: "resolved", account: tapped };
       } else if (isAnswer) {
         accRes = resolveAccount([trimmed], options, null, answer.currency ?? currency);
         if (accRes.status === "missing") accRes = resolveAccount([trimmed], accounts, null, answer.currency ?? currency);
+        // "es un ingreso", "43 usd" or "me quedaron 4500" fix the movement without naming the account again.
+        if (accRes.status === "missing" && known && (newAmount || saidRemaining || changesKind) && !mentionsUnmatchedAccount(trimmed)) {
+          accRes = { status: "resolved", account: known };
+        }
       }
       if (accRes.status === "resolved") {
         const note = sanitizePendingNote(d.note);
         const originalUserText = typeof d.originalUserText === "string" ? d.originalUserText : "";
         const catRes = resolveCategory(
-          d.kind,
+          kind,
           categories,
-          typeof d.categoryHint === "string" ? d.categoryHint : null,
+          typeof d.categoryHint === "string" && !changesKind ? d.categoryHint : null,
           note ?? originalUserText,
           null,
           categoryRules,
@@ -578,26 +601,23 @@ export async function procesarMensaje(
             pendingAction: null,
           });
         }
-        const res = await finalizeRegistration(
-          {
-            client: contexto.client,
-            userId: contexto.userId,
-            requestId: contexto.requestId,
-            now: contexto.now,
-            userTexts: [trimmed],
-            resolveQuote: contexto.resolveQuote,
-            recordOperation: contexto.recordOperation,
-          },
-          {
-            kind: d.kind,
-            amount,
-            account: accRes.account,
-            category: catRes.category,
-            dateISO: d.dateISO.trim(),
-            note,
-            currency: currency ?? accRes.account.currency_code,
-          },
-        );
+        const toolContext = {
+          client: contexto.client,
+          userId: contexto.userId,
+          requestId: contexto.requestId,
+          now: contexto.now,
+          userTexts: [trimmed],
+          resolveQuote: contexto.resolveQuote,
+          recordOperation: contexto.recordOperation,
+        };
+        const draft = { kind, account: accRes.account, category: catRes.category, dateISO: d.dateISO.trim(), note };
+        const res = left
+          ? await registerFromRemaining(toolContext, draft, left)
+          : await finalizeRegistration(toolContext, {
+              ...draft,
+              amount,
+              currency: currency ?? accRes.account.currency_code,
+            });
         return emptyUsageResponse(res.reply, {
           toolCalled: "registrar_movimiento",
           ...(res.cards?.length ? { cards: res.cards } : {}),
@@ -607,12 +627,13 @@ export async function procesarMensaje(
         });
       }
       const askAgain = (choices: typeof accounts, question?: string) => {
-        const ask = askForAccount({ kind: d.kind, amount, currency }, choices, question);
+        const isRemaining = Boolean(d.isRemaining) && !newAmount;
+        const ask = askForAccount({ kind, amount, currency, isRemaining }, choices, question);
         return emptyUsageResponse(ask.reply, {
           cards: ask.cards,
           pendingAction: {
             ...pending,
-            draft: { ...d, amount, currency },
+            draft: { ...d, kind, amount, currency, isRemaining },
             candidateAccountIds: choices.map((a) => a.id),
           },
         });
@@ -620,7 +641,7 @@ export async function procesarMensaje(
       if (accRes.status === "ambiguous") {
         return askAgain(accRes.candidates, "¿Con cuál de estas cuentas lo registro?");
       }
-      if (isAnswer && newAmount && !mentionsUnmatchedAccount(trimmed)) return askAgain(options);
+      if (isAnswer && (newAmount || changesKind) && !mentionsUnmatchedAccount(trimmed)) return askAgain(options);
       if (isAnswer && mentionsUnmatchedAccount(trimmed)) {
         return askAgain(accounts, "No encontré esa cuenta entre las tuyas. ¿Con cuál lo registro?");
       }
@@ -641,13 +662,17 @@ export async function procesarMensaje(
       typeof pending.originalUserText === "string"
     ) {
       // The tool validates everything again, now with both messages as the user's own words.
+      // An amount that was not clear leaves the first message, or it would count as a second one.
+      let firstText = pending.originalUserText;
+      for (const unclear of extractAmountsFromText(firstText)) firstText = foldText(firstText).replace(unclear.raw, " ");
       const res = await executeAssistantTool(
         {
           client: contexto.client,
           userId: contexto.userId,
           requestId: contexto.requestId,
           now: contexto.now,
-          userTexts: [`${pending.originalUserText} . ${trimmed}`],
+          userTexts: [`${firstText} . ${trimmed}`],
+          recentUserTexts: (contexto.history ?? []).slice(-6).filter((m) => m.role === "user").map((m) => m.content),
           resolveQuote: contexto.resolveQuote,
           recordOperation: contexto.recordOperation,
           findOperation: contexto.findOperation,

@@ -1,15 +1,16 @@
-import { askForAccount } from "./pending-registration.ts";
+import { askForAccount, readStatedKind } from "./pending-registration.ts";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { listOwnAccounts, type Account } from "../accounts/accounts.ts";
 import { listOwnCategories, type Category } from "../categories/categories.ts";
 import { cardUsage } from "../credit-cards/domain.ts";
 import { listCreditCardData } from "../credit-cards/repository.ts";
-import { dollarTypes } from "../exchange/exchange.ts";
+import { convertCents, dollarTypes } from "../exchange/exchange.ts";
 import {
   convertMovementAmount,
   createOwnTransaction,
   deleteOwnTransaction,
+  spendableBalance,
   TransactionDataError,
   transactionErrorMessage,
   updateOwnTransaction,
@@ -22,8 +23,8 @@ import {
 } from "../movements/transactions/movement-history.ts";
 import { dashboardMonth } from "../overview/dashboard-month.ts";
 import { listFixedExpenses, listGoals, localDay } from "../planning/planning.ts";
-import { decimalToCents } from "../../lib/money.ts";
-import { extractAmountsFromText, verifyModelAmount } from "./amounts.ts";
+import { centsToDecimal, decimalToCents } from "../../lib/money.ts";
+import { extractAmountsFromText, readRemainingBalance, verifyModelAmount } from "./amounts.ts";
 import {
   toCardDecimal,
   type AggregateCard,
@@ -70,6 +71,7 @@ import {
 } from "./replies.ts";
 import {
   containsWholePhrase,
+  currencyOfNamedAccount,
   findPotentialDuplicate,
   foldText,
   isWithin24Hours,
@@ -137,6 +139,10 @@ export type PendingAssistantAction =
         dateISO: string;
         note: string | null;
         originalUserText: string;
+        /** Account already settled when only the amount, the kind or another account can fix the movement. */
+        accountId?: string;
+        /** `amount` is what was left in the account, not what was spent. */
+        isRemaining?: boolean;
       };
       candidateAccountIds: string[];
     }
@@ -377,12 +383,12 @@ export const ASSISTANT_TOOLS: ToolDefinition[] = [
         type: "object",
         properties: {
           tipo: { type: "string", enum: ["expense", "income"] },
-          importe: { type: "string", description: "Importe numérico exacto mencionado por el usuario, sin símbolo de moneda." },
+          importe: { type: "string", description: "Importe numérico exacto mencionado por el usuario, sin símbolo de moneda. Pasá 0 si no lo dijo o si solo dijo cuánto le quedó en la cuenta." },
           cuenta: { type: "string", description: "Nombre de la cuenta solo si el usuario la mencionó explícitamente." },
           categoria: { type: "string", description: "Nombre de una categoría existente del usuario." },
           moneda: { type: "string", enum: ["ARS", "USD"] },
           fecha: { type: "string", description: "Fecha YYYY-MM-DD si el usuario mencionó una fecha (si no, omitir para usar hoy)." },
-          nota: { type: "string", description: "Descripción breve del movimiento." },
+          nota: { type: "string", description: "Descripción breve del movimiento, sin importes ni saldos." },
         },
         required: ["tipo", "importe"],
         additionalProperties: false,
@@ -394,11 +400,12 @@ export const ASSISTANT_TOOLS: ToolDefinition[] = [
     function: {
       name: "corregir_movimiento",
       description:
-        "Corrige un movimiento creado por el asistente en las últimas 24 horas (importe, moneda, cuenta, categoría, fecha o nota).",
+        "Corrige un movimiento creado por el asistente en las últimas 24 horas (gasto o ingreso, importe, moneda, cuenta, categoría, fecha o nota).",
       parameters: {
         type: "object",
         properties: {
           transaction_id: { type: "string", description: "UUID opcional del movimiento. Si se omite, usa el último creado por el asistente." },
+          tipo: { type: "string", enum: ["expense", "income"], description: "Solo si el usuario aclara que era un gasto o un ingreso." },
           importe: { type: "string" },
           moneda: { type: "string", enum: ["ARS", "USD"] },
           cuenta: { type: "string" },
@@ -930,6 +937,8 @@ export async function finalizeRegistration(
     dateISO: string;
     note: string | null;
     currency?: "ARS" | "USD";
+    /** Same account name in the other currency, used when this one cannot cover the expense. */
+    sibling?: Account;
   },
   skipDuplicateCheck = false,
 ): Promise<ToolExecutionResult> {
@@ -1086,10 +1095,170 @@ export async function finalizeRegistration(
       };
       return { reply, dataText: reply, cards: [movementCard], createdTransactionId: ctx.requestId, pendingAction: null };
     }
+    if (error instanceof TransactionDataError && error.code === "insufficient_balance") {
+      if (draft.sibling) {
+        return finalizeRegistration(ctx, { ...draft, account: draft.sibling, sibling: undefined, currency: inputCurrency });
+      }
+      return insufficientBalanceResult(ctx, draft, effectiveAmount, conversionInfo);
+    }
     const msg = transactionErrorMessage(error);
     return { reply: msg, dataText: msg, pendingAction: null };
   }
 }
+
+type RegistrationDraft = Parameters<typeof finalizeRegistration>[1];
+
+/** Explains why the balance is not enough and keeps the movement, so the next message only fixes what failed. */
+async function insufficientBalanceResult(
+  ctx: ToolExecutionContext,
+  draft: RegistrationDraft,
+  amount: string,
+  conversion: { originalAmount: string; originalCurrency: string; rate: string; dollarType: string } | null,
+): Promise<ToolExecutionResult> {
+  const { account } = draft;
+  const [balance, accounts, balances] = await Promise.all([
+    spendableBalance(ctx.client, ctx.userId, account.id).catch(() => null),
+    listOwnAccounts(ctx.client, ctx.userId),
+    ctx.client.rpc("assistant_balances"),
+  ]);
+  const needed = decimalToCents(amount);
+  const balanceOf = new Map(((balances.data ?? []) as BalanceRow[]).map((row) => [row.account_id, row.balance]));
+  const enough = accounts.filter(
+    (a) =>
+      a.id !== account.id &&
+      a.currency_code === account.currency_code &&
+      (a.kind === "credit" || (balanceOf.has(a.id) && decimalToCents(String(balanceOf.get(a.id))) >= needed)),
+  );
+  const has = balance === null ? "" : `, que tiene ${formatChatMoney(balance, account.currency_code)}`;
+  const money = formatChatMoney(needed, account.currency_code);
+  let reply: string;
+  let cards: AssistantCard[] | undefined;
+  if (conversion) {
+    const original = formatChatMoney(decimalToCents(conversion.originalAmount), conversion.originalCurrency);
+    const unit = account.currency_code === "USD" ? "Cuántos dólares" : "Cuántos pesos";
+    reply = `${original} son ${money} con el dólar ${conversion.dollarType} a ${formatChatMoney(decimalToCents(Number(conversion.rate).toFixed(2)), "ARS")}, y eso supera el saldo de ${account.name}${has}. ¿${unit} te descontó, o cuánto te quedó?`;
+  } else {
+    reply = `El gasto de ${money} supera el saldo de ${account.name}${has}. ${enough.length ? "¿Lo registro en otra cuenta?" : "¿Me confirmás el importe?"}`;
+    if (enough.length) cards = askForAccount({ kind: draft.kind, amount, currency: account.currency_code }, enough).cards;
+  }
+  return {
+    reply,
+    dataText: reply,
+    ...(cards ? { cards } : {}),
+    pendingAction: {
+      type: "complete_registration",
+      actionId: randomUUID(),
+      draft: {
+        kind: draft.kind,
+        amount: draft.amount,
+        currency: draft.currency ?? account.currency_code,
+        categoryHint: draft.category.name,
+        dateISO: draft.dateISO,
+        note: draft.note,
+        originalUserText: "",
+        accountId: account.id,
+      },
+      candidateAccountIds: accounts.map((a) => a.id),
+    },
+  };
+}
+
+/** Registers a movement known only by the balance it left: the code subtracts, never the model. */
+export async function registerFromRemaining(
+  ctx: ToolExecutionContext,
+  draft: Omit<RegistrationDraft, "amount" | "currency">,
+  remaining: { decimal: string; currency: "ARS" | "USD" | null },
+): Promise<ToolExecutionResult> {
+  const { account, kind } = draft;
+  const label = kind === "income" ? "ingreso" : "gasto";
+  const show = (cents: bigint) => formatChatMoney(cents, account.currency_code);
+  const askAmount = (reason: string): ToolExecutionResult => {
+    const reply = `${reason} ¿De cuánto fue el ${label}?`;
+    return {
+      reply,
+      dataText: reply,
+      pendingAction: {
+        type: "complete_registration",
+        actionId: randomUUID(),
+        draft: {
+          kind,
+          amount: remaining.decimal,
+          currency: remaining.currency,
+          categoryHint: draft.category.name,
+          dateISO: draft.dateISO,
+          note: draft.note,
+          originalUserText: "",
+          accountId: account.id,
+          isRemaining: true,
+        },
+        candidateAccountIds: [account.id],
+      },
+    };
+  };
+
+  let balance: bigint | null;
+  try {
+    balance = await spendableBalance(ctx.client, ctx.userId, account.id);
+  } catch (error) {
+    const msg = transactionErrorMessage(error);
+    return { reply: msg, dataText: msg, pendingAction: null };
+  }
+  if (balance === null) return askAmount(`En ${account.name} no puedo calcularlo por el saldo, porque es de crédito.`);
+
+  const said = decimalToCents(remaining.decimal);
+  const fits = (left: bigint) => (kind === "expense" ? left < balance : left > balance);
+  let left = said;
+  let how = "";
+  // Without a stated currency it is the account's, unless only pesos can explain a dollar account.
+  const inPesos =
+    remaining.currency === null && account.currency_code === "USD" && kind === "expense" && !fits(said);
+  const currency = inPesos ? "ARS" : (remaining.currency ?? account.currency_code);
+  if (currency !== account.currency_code) {
+    const quote = ctx.resolveQuote ? await ctx.resolveQuote() : null;
+    if (!quote) {
+      const msg = transactionErrorMessage(new TransactionDataError("quote_unavailable"));
+      return askAmount(msg);
+    }
+    left = convertCents(said, currency, account.currency_code, quote.rate);
+    how = ` (${formatChatMoney(said, currency)} con el dólar ${dollarTypes[quote.type] ?? quote.type} a ${formatChatMoney(decimalToCents(Number(quote.rate).toFixed(2)), "ARS")})`;
+  }
+  if (!fits(left)) {
+    return askAmount(`En ${account.name} figuran ${show(balance)}, así que con un ${label} no pueden quedar ${show(left)}.`);
+  }
+
+  const amount = kind === "expense" ? balance - left : left - balance;
+  const result = await finalizeRegistration(ctx, {
+    ...draft,
+    amount: centsToDecimal(amount),
+    currency: account.currency_code,
+  });
+  const reply = `${result.reply}\nLo calculé así: tenías ${show(balance)} y te quedaron ${show(left)}${how}.`;
+  return { ...result, reply, dataText: reply };
+}
+
+/** Account meant by "esa cuenta": the last one the user named, or the one of the last registered movement. */
+async function accountFromContext(ctx: ToolExecutionContext, accounts: Account[]): Promise<Account | null> {
+  const operation = ctx.findOperation ? await ctx.findOperation() : null;
+  let used: Account | undefined;
+  if (operation) {
+    const { data } = await ctx.client
+      .from("transactions")
+      .select("account_id")
+      .eq("user_id", ctx.userId)
+      .eq("id", operation.transaction_id)
+      .maybeSingle();
+    used = accounts.find((a) => a.id === (data as { account_id?: string } | null)?.account_id);
+  }
+  for (const text of [...(ctx.recentUserTexts ?? [])].reverse()) {
+    const currencies = new Set(extractAmountsFromText(text).map((c) => c.currency));
+    const named = resolveAccount([text], accounts, null, currencies.size === 1 ? [...currencies][0] : null);
+    if (named.status === "resolved") return named.account;
+    if (named.status === "ambiguous") return named.candidates.find((a) => a.id === used?.id) ?? null;
+  }
+  return used ?? null;
+}
+
+const SAME_ACCOUNT = /\b(?:esa|esta|la misma|misma)\s+(?:cuenta|billetera|tarjeta)\b|\b(?:con|desde|en)\s+la\s+misma\b/;
 
 export async function finalizeUndo(
   ctx: ToolExecutionContext,
@@ -1748,7 +1917,8 @@ export async function executeAssistantTool(
     }
 
     case "registrar_movimiento": {
-      const kind = rawArgs.tipo;
+      // What the user wrote wins over the model: "Ingreso de 43.85 dólares" is never an expense.
+      const kind = readStatedKind(ctx.userTexts[ctx.userTexts.length - 1] ?? "") ?? rawArgs.tipo;
       if (kind !== "expense" && kind !== "income") {
         const msg = "Decime si se trata de un gasto o un ingreso.";
         return { reply: msg, dataText: msg };
@@ -1756,7 +1926,9 @@ export async function executeAssistantTool(
 
       // Item 3: Never silently save only one movement if the user message has multiple distinct amounts!
       const currentText = ctx.userTexts[ctx.userTexts.length - 1] ?? "";
-      const extracted = extractAmountsFromText(currentText);
+      // "gasté 5000 y me quedaron 20000": only the first one is the movement.
+      const remaining = readRemainingBalance(currentText);
+      const extracted = extractAmountsFromText(remaining?.rest ?? currentText);
       const distinctCents = new Set(extracted.map((c) => c.cents));
       if (distinctCents.size > 1) {
         const msg = "Detecté más de un importe en tu mensaje. Enviame los movimientos de a uno para registrarlos sin errores.";
@@ -1764,33 +1936,38 @@ export async function executeAssistantTool(
       }
 
       // Item 2: Amount MUST come from the CURRENT message only.
-      const amountCheck = verifyModelAmount([currentText], rawArgs.importe as string | number);
+      const amountCheck = remaining
+        ? {
+            ok: true as const,
+            decimal: extracted[0]?.decimal ?? remaining.decimal,
+            currency: extracted.length ? extracted[0].currency : remaining.currency,
+          }
+        : verifyModelAmount([currentText], rawArgs.importe as string | number);
+      const onlyRemaining = remaining !== null && extracted.length === 0;
       if (!amountCheck.ok) {
-        if (amountCheck.candidates.length === 0) {
-          // Keep what is already known, so the next message only needs the amount.
-          const text = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim().slice(0, 240) : undefined);
-          const day = parseStrictDateISO(text(rawArgs.fecha) ?? null, ctx.now);
-          const msg = kind === "income" ? "¿De cuánto fue el ingreso?" : "¿De cuánto fue el gasto?";
-          return {
-            reply: msg,
-            dataText: msg,
-            pendingAction: {
-              type: "complete_amount",
-              actionId: randomUUID(),
-              args: {
-                tipo: kind,
-                categoria: text(rawArgs.categoria),
-                cuenta: text(rawArgs.cuenta),
-                moneda: text(rawArgs.moneda),
-                fecha: day.ok ? day.dateISO : text(rawArgs.fecha),
-                nota: text(rawArgs.nota),
-              },
-              originalUserText: currentText,
+        // Keep what is already known, so the next message only needs the amount.
+        const text = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim().slice(0, 240) : undefined);
+        const day = parseStrictDateISO(text(rawArgs.fecha) ?? null, ctx.now);
+        const msg = amountCheck.candidates.length > 0
+          ? "No me quedó claro el importe exacto. ¿Me confirmás de cuánto fue el movimiento?"
+          : kind === "income" ? "¿De cuánto fue el ingreso?" : "¿De cuánto fue el gasto?";
+        return {
+          reply: msg,
+          dataText: msg,
+          pendingAction: {
+            type: "complete_amount",
+            actionId: randomUUID(),
+            args: {
+              tipo: kind,
+              categoria: text(rawArgs.categoria),
+              cuenta: text(rawArgs.cuenta),
+              moneda: text(rawArgs.moneda),
+              fecha: day.ok ? day.dateISO : text(rawArgs.fecha),
+              nota: text(rawArgs.nota),
             },
-          };
-        }
-        const msg = "No me quedó claro el importe exacto. ¿Me confirmás de cuánto fue el movimiento?";
-        return { reply: msg, dataText: msg };
+            originalUserText: currentText,
+          },
+        };
       }
 
       const dateCheck = parseStrictDateISO(typeof rawArgs.fecha === "string" ? rawArgs.fecha : null, ctx.now);
@@ -1809,7 +1986,7 @@ export async function executeAssistantTool(
 
       const detectedCurrency =
         amountCheck.currency ??
-        (rawArgs.moneda === "ARS" || rawArgs.moneda === "USD" ? rawArgs.moneda : null);
+        (!onlyRemaining && (rawArgs.moneda === "ARS" || rawArgs.moneda === "USD") ? rawArgs.moneda : null);
 
       const note =
         typeof rawArgs.nota === "string" && rawArgs.nota.trim()
@@ -1826,8 +2003,10 @@ export async function executeAssistantTool(
 
       let chosenAccount: Account | null = accountRes.status === "resolved" ? accountRes.account : null;
       let usedDefaultAccount = false;
+      const sameAccount = accountRes.status === "missing" && SAME_ACCOUNT.test(foldText(currentText));
+      if (sameAccount) chosenAccount = await accountFromContext(ctx, accounts);
 
-      if (accountRes.status === "missing") {
+      if (accountRes.status === "missing" && !sameAccount) {
         // Guard: if the user explicitly mentioned an account that doesn't exist (e.g. "con Ualá"),
         // NEVER replace it with the default account — ask as usual.
         const namedUnknownAccount =
@@ -1851,7 +2030,10 @@ export async function executeAssistantTool(
           const msg = "Todavía no tenés cuentas creadas. Creá una cuenta en Patrimonio antes de registrar movimientos.";
           return { reply: msg, dataText: msg };
         }
-        const ask = askForAccount({ kind, amount: amountCheck.decimal, currency: detectedCurrency }, accounts);
+        const ask = askForAccount(
+          { kind, amount: amountCheck.decimal, currency: detectedCurrency, isRemaining: onlyRemaining },
+          accounts,
+        );
         return {
           reply: ask.reply,
           cards: ask.cards,
@@ -1867,6 +2049,7 @@ export async function executeAssistantTool(
               dateISO: dateCheck.dateISO,
               note,
               originalUserText: currentText,
+              ...(onlyRemaining ? { isRemaining: true } : {}),
             },
             candidateAccountIds: accounts.map((a) => a.id),
           },
@@ -1875,7 +2058,7 @@ export async function executeAssistantTool(
 
       if (!chosenAccount && accountRes.status === "ambiguous") {
         const ask = askForAccount(
-          { kind, amount: amountCheck.decimal, currency: detectedCurrency },
+          { kind, amount: amountCheck.decimal, currency: detectedCurrency, isRemaining: onlyRemaining },
           accountRes.candidates,
           "¿Con cuál de estas cuentas lo registro?",
         );
@@ -1894,6 +2077,7 @@ export async function executeAssistantTool(
               dateISO: dateCheck.dateISO,
               note,
               originalUserText: currentText,
+              ...(onlyRemaining ? { isRemaining: true } : {}),
             },
             candidateAccountIds: accountRes.candidates.map((a) => a.id),
           },
@@ -1914,6 +2098,22 @@ export async function executeAssistantTool(
         return { reply: msg, dataText: msg };
       }
 
+      if (onlyRemaining) {
+        return registerFromRemaining(
+          ctx,
+          { kind, account: chosenAccount!, usedDefaultAccount, category: categoryRes.category, dateISO: dateCheck.dateISO, note },
+          remaining,
+        );
+      }
+
+      // "72104 pesos en ARQ" with ARQ in both currencies: if the one in pesos is empty, pay from the one in dollars.
+      const twins = accounts.filter((a) => a.id !== chosenAccount!.id && foldText(a.name) === foldText(chosenAccount!.name));
+      const sibling =
+        twins.length === 1 && twins[0].currency_code !== chosenAccount!.currency_code &&
+        !currencyOfNamedAccount(foldText(currentText), [chosenAccount!])
+          ? twins[0]
+          : undefined;
+
       return finalizeRegistration(ctx, {
         kind,
         amount: amountCheck.decimal,
@@ -1923,6 +2123,7 @@ export async function executeAssistantTool(
         dateISO: dateCheck.dateISO,
         note,
         currency: detectedCurrency ?? chosenAccount!.currency_code,
+        sibling,
       });
     }
 
@@ -2040,11 +2241,17 @@ export async function executeAssistantTool(
       }
 
       // Item 1: If category was explicitly requested to change and doesn't exist, refuse instead of silently ignoring!
+      const nextKind = rawArgs.tipo === "income" || rawArgs.tipo === "expense" ? rawArgs.tipo : tx.kind;
       let nextCategory = categories.find((c) => c.id === tx.category_id);
+      if (nextKind !== tx.kind) {
+        // An expense category cannot hold an income: pick the best one of the new kind.
+        const byKind = resolveCategory(nextKind, categories, null, tx.note);
+        nextCategory = byKind.status === "resolved" ? byKind.category : undefined;
+      }
       if (typeof rawArgs.categoria === "string" && rawArgs.categoria.trim()) {
         const requestedCat = rawArgs.categoria.trim();
         const catMatch = matchAllByName(
-          categories.filter((c) => c.kind === tx.kind),
+          categories.filter((c) => c.kind === nextKind),
           [requestedCat],
         );
         if (catMatch.missing.length > 0) {
@@ -2075,7 +2282,7 @@ export async function executeAssistantTool(
 
       try {
         await updateOwnTransaction(ctx.client, ctx.userId, tx.id, {
-          kind: tx.kind,
+          kind: nextKind,
           amount: nextAmount,
           account_id: nextAccount.id,
           category_id: nextCategory.id,
@@ -2085,7 +2292,7 @@ export async function executeAssistantTool(
         });
         let reply = formatTransactionUpdatedReply({
           now: ctx.now,
-          kind: tx.kind,
+          kind: nextKind,
           amount: nextAmount,
           currency: nextAccount.currency_code,
           accountName: nextAccount.name,
@@ -2115,7 +2322,7 @@ export async function executeAssistantTool(
                 memory: {
                   kind: "category_rule",
                   merchantLabel,
-                  txKind: tx.kind,
+                  txKind: nextKind,
                   categoryId: nextCategory.id,
                   categoryName: nextCategory.name,
                 },
@@ -2127,7 +2334,7 @@ export async function executeAssistantTool(
         const movementCard: MovementCard = {
           type: "movement",
           transactionId: tx.id,
-          kind: tx.kind,
+          kind: nextKind,
           amount: toCardDecimal(nextAmount),
           currency: nextAccount.currency_code as "ARS" | "USD",
           accountId: nextAccount.id,

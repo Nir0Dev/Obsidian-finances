@@ -234,7 +234,8 @@ test("regresión 2 y 13: cuenta e importe salen SOLO del mensaje actual; no here
     "Gasté 900000 en ropa en efectivo",
   );
   assert.equal(env.transactions.length, 0);
-  assert.equal(r2.pendingAction, null);
+  // The movement is kept so the next message only has to fix it; its account is still Efectivo.
+  assert.equal(r2.pendingAction?.draft.accountId, "22222222-2222-4222-8222-222222222222");
   assert.match(r2.reply, /supera el saldo/);
 });
 

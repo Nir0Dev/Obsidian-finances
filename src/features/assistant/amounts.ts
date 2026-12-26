@@ -53,6 +53,10 @@ const WORD_NUMBERS: Record<string, number> = {
   trescientos: 300,
   cuatrocientos: 400,
   quinientos: 500,
+  seiscientos: 600,
+  setecientos: 700,
+  ochocientos: 800,
+  novecientos: 900,
 };
 
 const TENS_WORDS: Record<string, number> = {
@@ -157,6 +161,34 @@ function parseCentsSuffix(
   }
 
   return null;
+}
+
+/** Reads "tres mil quinientos", "treinta y cinco mil" or "mil doscientos cincuenta"; null when the words do not form one number. */
+function parseNumberWords(words: string[]): number | null {
+  let total = 0;
+  let group = 0;
+  let limit = 1000;
+  let sawThousand = false;
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i];
+    if (word === "mil") {
+      if (sawThousand) return null;
+      total = (group || 1) * 1000;
+      group = 0;
+      limit = 1000;
+      sawThousand = true;
+    } else if (word === "y") {
+      if (!(words[i - 1] in TENS_WORDS) || !(words[i + 1] in UNIT_WORDS)) return null;
+    } else {
+      const value = WORD_NUMBERS[word];
+      if (!value || value >= limit) return null;
+      if (limit === 10 && words[i - 1] !== "y") return null;
+      group += value;
+      // After "quinientos" only something below 100 fits; after "treinta", only "y" and a unit.
+      limit = value >= 100 ? 100 : value in { 30: 1, 40: 1, 50: 1, 60: 1, 70: 1, 80: 1, 90: 1 } ? 10 : 0;
+    }
+  }
+  return total + group;
 }
 
 function stripAccents(value: string): string {
@@ -321,6 +353,30 @@ export function extractAmountsFromText(text: string): ParsedAmountCandidate[] {
     add(folded.slice(start, finalEnd).trim(), totalCents, currency);
   }
 
+  // 2b. Whole numbers in words: "tres mil quinientos", "treinta y cinco mil", "quinientos pesos"
+  const numberWord = `(?:${Object.keys(WORD_NUMBERS).join("|")}|mil)`;
+  for (const match of folded.matchAll(new RegExp(`\\b${numberWord}(?:\\s+(?:y\\s+)?${numberWord})*\\b`, "g"))) {
+    const start = match.index ?? 0;
+    const end = start + match[0].length;
+    const after = folded.slice(end, end + 16);
+    if (overlapsConsumed(start, end) || /[\d.,]\s*$/.test(folded.slice(0, start))) continue;
+    if (/^\s+(?:k|lucas?|palos?|por\s+ciento|centavos?|y\s+medi[ao])\b/.test(after)) continue;
+    const value = parseNumberWords(match[0].split(/\s+/));
+    if (value === null) continue;
+    let currency = detectCurrencyNear(folded.slice(Math.max(0, start - 16), start), after);
+    if (value < 100 && !currency) continue;
+    let cents = BigInt(value) * 100n;
+    let finalEnd = end;
+    const centsSuffix = parseCentsSuffix(folded.slice(end), Boolean(currency));
+    if (centsSuffix) {
+      cents += centsSuffix.cents;
+      finalEnd = end + centsSuffix.consumedLen;
+      currency = currency ?? centsSuffix.currency;
+    }
+    consumedRanges.push([start, finalEnd]);
+    add(folded.slice(start, finalEnd).trim(), cents, currency);
+  }
+
   // 3. Word number + multiplier: "cinco mil", "dos lucas", "un palo", "diez lucas y media"
   const wordKeys = Object.keys(WORD_NUMBERS).join("|");
   const wordMultRegex = new RegExp(
@@ -419,6 +475,35 @@ export function extractAmountsFromText(text: string): ParsedAmountCandidate[] {
   }
 
   return results;
+}
+
+export type RemainingBalance = {
+  decimal: string;
+  cents: bigint;
+  currency: "ARS" | "USD" | null;
+  /** The message without that figure: any amount left there is the movement's own. */
+  rest: string;
+};
+
+/**
+ * Finds the balance left in the account, as in "me quedaron 4.519,19" or "queda el saldo en 4.500".
+ * "La cena quedó en 5000" is a price and does not count.
+ */
+export function readRemainingBalance(text: string): RemainingBalance | null {
+  const folded = stripAccents(text);
+  const marker =
+    /\bqued\w*\s+(?:(?:el|un|con|de|como|mi)\s+)*saldo\b|\bsaldo\b[^.;,]{0,40}?\bqued\w*|\b(?:me|nos)\s+qued(?:o|aron|a|an)\b(?!\s+(?:en|por|a|debiendo|faltando)\b)/.exec(folded);
+  if (!marker) return null;
+  const from = marker.index + marker[0].length;
+  const after = folded.slice(from);
+  const found = extractAmountsFromText(after)
+    .map((candidate) => ({ candidate, at: after.indexOf(candidate.raw) }))
+    .filter((item) => item.at >= 0)
+    .sort((a, b) => a.at - b.at)[0];
+  if (!found || /^\s*(?:cuotas?|dias?|meses)\b/.test(after.slice(found.at + found.candidate.raw.length))) return null;
+  const { decimal, cents, currency, raw } = found.candidate;
+  const start = from + found.at;
+  return { decimal, cents, currency, rest: `${folded.slice(0, start)} ${folded.slice(start + raw.length)}` };
 }
 
 export type AmountVerification =
