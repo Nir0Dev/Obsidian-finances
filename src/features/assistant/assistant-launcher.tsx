@@ -1,8 +1,7 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { loadAssistantSessionAction, type AssistantSessionLoadResult } from "./actions";
 import { AssistantLogo } from "./assistant-logo";
 import {
@@ -12,10 +11,11 @@ import {
   type LauncherHistoryState,
 } from "./quick-box-history";
 
-const AssistantOverlay = dynamic(
-  () => import("./assistant-overlay").then((mod) => mod.AssistantOverlay),
-  { ssr: false },
-);
+const importOverlay = () => import("./assistant-overlay");
+
+function preloadOverlay() {
+  void importOverlay().catch(() => {});
+}
 
 export const ASSISTANT_CONSENT_REVOKED_EVENT = "obsidian:assistant-consent-revoked";
 
@@ -26,16 +26,23 @@ export function AssistantLauncher() {
   const [historyState, setHistoryState] = useState<LauncherHistoryState>(INITIAL_LAUNCHER_HISTORY_STATE);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
+  const [Overlay, setOverlay] = useState<Awaited<ReturnType<typeof importOverlay>>["AssistantOverlay"] | null>(null);
   const [session, setSession] = useState<LoadedSession | null>(null);
   const [sessionStartIndex, setSessionStartIndex] = useState(0);
 
   const historyRef = useRef<LauncherHistoryState>(INITIAL_LAUNCHER_HISTORY_STATE);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const loadSeqRef = useRef(0);
+  const loadingRef = useRef(false);
 
-  const isAssistantPage =
-    pathname === "/dashboard/assistant" || pathname.startsWith("/dashboard/assistant/");
-  const activeMode = isAssistantPage ? "closed" : historyState.mode;
+  const activeMode = historyState.mode;
+
+  const cancelLoad = useCallback(() => {
+    loadSeqRef.current += 1;
+    loadingRef.current = false;
+    setLoading(false);
+  }, []);
 
   const dispatchHistory = useCallback((event: LauncherHistoryEvent) => {
     const prev = historyRef.current;
@@ -59,46 +66,59 @@ export function AssistantLauncher() {
     }
 
     if (prev.mode !== "closed" && next.mode === "closed") {
-      loadSeqRef.current += 1;
+      cancelLoad();
       setSession(null);
       setLoadError(null);
-      setLoading(false);
       if (event.type !== "navigate_away") {
         requestAnimationFrame(() => {
           triggerRef.current?.focus();
         });
       }
     }
-  }, []);
+  }, [cancelLoad]);
 
-  const fetchSession = useCallback(async () => {
+  const fetchSession = useCallback(async (opening = false) => {
+    if (loadingRef.current) return;
     const seq = ++loadSeqRef.current;
+    loadingRef.current = true;
     setLoading(true);
-    setLoadError(null);
+    setImportError(null);
     try {
-      const res = await loadAssistantSessionAction();
+      const [res, overlayModule] = await Promise.all([
+        loadAssistantSessionAction().catch((): AssistantSessionLoadResult => ({
+          ok: false,
+          error: "No pudimos cargar el asistente. Intentá nuevamente.",
+        })),
+        opening ? importOverlay() : null,
+      ]);
       if (seq !== loadSeqRef.current) return;
-      if (!res.ok) {
+      if (res.ok) {
+        setSession(res);
+        setSessionStartIndex(res.messages.length);
+        setLoadError(null);
+      } else {
         setLoadError(res.error);
-        return;
       }
-      setSession(res);
-      setSessionStartIndex(res.messages.length);
+      if (overlayModule) {
+        // Commit the loaded component and session together with the mode change.
+        setOverlay(() => overlayModule.AssistantOverlay);
+        dispatchHistory({ type: "open_mini" });
+      }
     } catch {
       if (seq !== loadSeqRef.current) return;
-      setLoadError("No pudimos cargar el asistente. Intentá nuevamente.");
+      setImportError("No pudimos abrir el asistente. Tocá el botón para reintentar.");
     } finally {
       if (seq === loadSeqRef.current) {
+        loadingRef.current = false;
         setLoading(false);
       }
     }
-  }, []);
+  }, [dispatchHistory]);
 
   const openQuickBox = useCallback(() => {
     if (historyRef.current.mode !== "closed") return;
-    dispatchHistory({ type: "open_mini" });
-    void fetchSession();
-  }, [dispatchHistory, fetchSession]);
+    void fetchSession(true);
+  }, [fetchSession]);
 
   const expandToPanel = useCallback(() => {
     dispatchHistory({ type: "expand_panel" });
@@ -112,7 +132,7 @@ export function AssistantLauncher() {
     dispatchHistory({ type: "close_ui" });
   }, [dispatchHistory]);
 
-  const handleNavigateToPage = useCallback(() => {
+  const handleNavigateToOptions = useCallback(() => {
     dispatchHistory({ type: "navigate_away" });
   }, [dispatchHistory]);
 
@@ -127,9 +147,15 @@ export function AssistantLauncher() {
 
   // Escape steps back one level: panel -> mini -> closed.
   useEffect(() => {
-    if (activeMode === "closed") return;
     function onKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
+      if (historyRef.current.mode === "closed") {
+        if (loadingRef.current) {
+          event.preventDefault();
+          cancelLoad();
+        }
+        return;
+      }
       event.preventDefault();
       if (historyRef.current.mode === "panel") {
         dispatchHistory({ type: "collapse_mini" });
@@ -139,22 +165,16 @@ export function AssistantLauncher() {
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeMode, dispatchHistory]);
+  }, [cancelLoad, dispatchHistory]);
 
-  // When navigating to /dashboard/assistant (e.g., from sidebar), reset mode so returning never reopens the box.
-  useEffect(() => {
-    if (isAssistantPage && historyRef.current.mode !== "closed") {
-      const id = requestAnimationFrame(() => {
-        dispatchHistory({ type: "navigate_away" });
-      });
-      return () => cancelAnimationFrame(id);
-    }
-  }, [isAssistantPage, dispatchHistory]);
+  useLayoutEffect(() => {
+    if (historyRef.current.mode === "closed" && loadingRef.current) cancelLoad();
+  }, [pathname, cancelLoad]);
 
   // Immediately clear open quick-box / panel if consent is revoked from Settings.
   useEffect(() => {
     function onConsentRevoked() {
-      loadSeqRef.current += 1;
+      cancelLoad();
       setSession((prev) =>
         prev
           ? {
@@ -169,11 +189,7 @@ export function AssistantLauncher() {
     }
     window.addEventListener(ASSISTANT_CONSENT_REVOKED_EVENT, onConsentRevoked);
     return () => window.removeEventListener(ASSISTANT_CONSENT_REVOKED_EVENT, onConsentRevoked);
-  }, []);
-
-  if (isAssistantPage) {
-    return null;
-  }
+  }, [cancelLoad]);
 
   return (
     <>
@@ -182,7 +198,11 @@ export function AssistantLauncher() {
           ref={triggerRef}
           type="button"
           onClick={openQuickBox}
-          aria-label="Abrir asistente financiero"
+          onPointerEnter={preloadOverlay}
+          onFocus={preloadOverlay}
+          aria-label={loading ? "Abriendo asistente" : "Abrir asistente financiero"}
+          aria-busy={loading || undefined}
+          data-loading={loading || undefined}
           aria-expanded={false}
           aria-controls="assistant-quick-box"
           className="assistant-launcher-btn button-primary fixed bottom-[calc(var(--dashboard-nav-height,86px)+8px)] right-3.5 z-40 !h-12 !min-h-12 !w-12 !min-w-12 gap-2 !p-0 shadow-xl sm:!w-auto sm:!px-4 lg:bottom-6 lg:right-6"
@@ -192,8 +212,17 @@ export function AssistantLauncher() {
         </button>
       )}
 
-      {activeMode !== "closed" && (
-        <AssistantOverlay
+      {activeMode === "closed" && importError && (
+        <p
+          role="alert"
+          className="fixed bottom-[calc(var(--dashboard-nav-height,86px)+64px)] right-3.5 z-40 max-w-64 rounded-xl border border-[var(--line)] bg-[var(--panel)] px-3 py-2 text-xs text-[var(--negative)] shadow-lg lg:bottom-20 lg:right-6"
+        >
+          {importError}
+        </p>
+      )}
+
+      {activeMode !== "closed" && Overlay && (
+        <Overlay
           mode={activeMode}
           loading={loading}
           loadError={loadError}
@@ -203,7 +232,7 @@ export function AssistantLauncher() {
           onExpand={expandToPanel}
           onCollapseToMini={collapseToMini}
           onClose={closeAll}
-          onNavigateToPage={handleNavigateToPage}
+          onNavigateToOptions={handleNavigateToOptions}
           onConsentAccepted={() => void fetchSession()}
         />
       )}

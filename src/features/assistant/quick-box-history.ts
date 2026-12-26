@@ -28,7 +28,7 @@ export const INITIAL_LAUNCHER_HISTORY_STATE: LauncherHistoryState = {
 /**
  * Pure state machine coordinating quick-box / panel modes with browser history entries.
  * - Keeps pendingHistoryPops accurate across close + reopen cycles so Back always works.
- * - navigate_away (e.g. clicking "Abrir página" or navigating to /dashboard/assistant)
+ * - navigate_away (e.g. clicking "Opciones" to open assistant settings)
  *   closes without calling history.go so it never races with Next.js navigation.
  */
 export function reduceLauncherHistory(

@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useLayoutEffect, useRef } from "react";
-import { AssistantLogo } from "@/features/assistant/assistant-logo";
 import { NewMovementActions } from "@/features/movements/transactions/new-movement-actions";
 
 const primaryLinks = [
@@ -19,12 +18,6 @@ const moreLinks = [
   { href: "/dashboard/categories", label: "Categorías", icon: "M3 4h7l10 10-6 6L4 10zM7 8h.01" },
 ];
 
-const assistantLink = {
-  href: "/dashboard/assistant",
-  label: "Asistente",
-  icon: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z",
-};
-
 function isCurrent(pathname: string, href: string) {
   return pathname === href || (href !== "/dashboard" && pathname.startsWith(href + "/"));
 }
@@ -37,26 +30,21 @@ function DashboardLink({ item, currentHref }: {
     <Link href={item.href} title={item.label}
       aria-current={item.href === currentHref ? "page" : undefined}
       className="dashboard-navigation-link">
-      {item.href === "/dashboard/assistant" ? (
-        <AssistantLogo size={20} />
-      ) : (
-        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
-          <path d={item.icon} />
-        </svg>
-      )}
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
+        <path d={item.icon} />
+      </svg>
       <span>{item.label}</span>
     </Link>
   );
 }
 
-export function DashboardNav({ showAssistant = false }: { showAssistant?: boolean }) {
+export function DashboardNav() {
   const pathname = usePathname();
   const navigationRef = useRef<HTMLElement>(null);
   const indicatorRef = useRef<HTMLSpanElement>(null);
-  const secondaryLinks = showAssistant ? [...moreLinks, assistantLink] : moreLinks;
-  const currentHref = [...primaryLinks, ...secondaryLinks].reduce<string | undefined>((current, { href }) =>
+  const currentHref = [...primaryLinks, ...moreLinks].reduce<string | undefined>((current, { href }) =>
     isCurrent(pathname, href) && (!current || href.length > current.length) ? href : current, undefined);
-  const moreIsCurrent = secondaryLinks.some(({ href }) => href === currentHref);
+  const moreIsCurrent = moreLinks.some(({ href }) => href === currentHref);
 
   useLayoutEffect(() => {
     const navigation = navigationRef.current;
@@ -103,7 +91,7 @@ export function DashboardNav({ showAssistant = false }: { showAssistant?: boolea
         {primaryLinks.map(item => <DashboardLink key={item.href} item={item} currentHref={currentHref} />)}
       </div>
       <div className="dashboard-navigation-secondary">
-        {secondaryLinks.map(item => <DashboardLink key={item.href} item={item} currentHref={currentHref} />)}
+        {moreLinks.map(item => <DashboardLink key={item.href} item={item} currentHref={currentHref} />)}
       </div>
       <details key={pathname} className="dashboard-navigation-more" data-current={moreIsCurrent || undefined}>
         <summary className="dashboard-navigation-trigger list-none" title="Más funciones">
@@ -115,7 +103,7 @@ export function DashboardNav({ showAssistant = false }: { showAssistant?: boolea
         <div className="dashboard-navigation-panel absolute">
           <p>Más funciones</p>
           <NewMovementActions loadOnOpen className="dashboard-navigation-link dashboard-navigation-create button-create" />
-          {secondaryLinks.map(item => <DashboardLink key={item.href} item={item} currentHref={currentHref} />)}
+          {moreLinks.map(item => <DashboardLink key={item.href} item={item} currentHref={currentHref} />)}
         </div>
       </details>
     </nav>

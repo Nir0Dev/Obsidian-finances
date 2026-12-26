@@ -17,7 +17,7 @@ Para usar la aplicación publicada, abrí el sitio e iniciá sesión.
 | Gastos fijos | Vencimientos semanales, mensuales o anuales y registro de pagos como egresos. |
 | Objetivos | Metas independientes o vinculadas a una cuenta, aportes, avance y ahorro mensual sugerido. |
 | Alertas | Bandeja privada de avisos y notificaciones push en navegadores compatibles. |
-| Asistente (piloto) | Chat privado para registrar movimientos y consultar tus finanzas con mensajes escritos o por voz, desde su página o el botón flotante. Convierte entre pesos y dólares según la cuenta, y puede calcular el gasto a partir del saldo que quedó. Solo lo ven las cuentas habilitadas. |
+| Asistente (piloto) | Chat privado para registrar movimientos y consultar tus finanzas con mensajes escritos o por voz desde el botón flotante. Convierte entre pesos y dólares según la cuenta, y puede calcular el gasto a partir del saldo que quedó. Solo lo ven las cuentas habilitadas. |
 | Ajustes | Métodos de pago, categorías e importación de CSV o Excel con vista previa; también podés exportar tus datos. |
 | Legal | Términos, privacidad, cookies y uso de inteligencia artificial, disponibles sin iniciar sesión. |
 
@@ -71,6 +71,6 @@ Cada persona acepta el consentimiento antes de usarlo y tiene un cupo mensual de
 El proyecto de Vercel se llama `obsidian-finances`. El despliegue desde Git está desactivado en [`vercel.json`](vercel.json), por lo que cada publicación se inicia de forma explícita.
 
 - **Clerk.** El webhook `/api/clerk/webhook` recibe `user.created` para inicializar las categorías de las cuentas nuevas y `user.deleted` para borrar los datos de las cuentas eliminadas. Requiere `CLERK_WEBHOOK_SIGNING_SECRET` y `SUPABASE_SERVICE_ROLE_KEY` del entorno correspondiente.
-- **Asistente.** Requiere `ASSISTANT_ENABLED`, `OPENROUTER_API_KEY` y `SUPABASE_SERVICE_ROLE_KEY`. Sin `ASSISTANT_ENABLED`, `/dashboard/assistant` responde 404.
+- **Asistente.** Requiere `ASSISTANT_ENABLED`, `OPENROUTER_API_KEY` y `SUPABASE_SERVICE_ROLE_KEY`. La dirección anterior `/dashboard/assistant` redirige a Inicio.
 - **Legal.** Las páginas de `/legal` muestran los datos del responsable definidos en `NEXT_PUBLIC_LEGAL_CONTROLLER_NAME`, `NEXT_PUBLIC_LEGAL_CONTROLLER_ADDRESS` y `NEXT_PUBLIC_LEGAL_PRIVACY_EMAIL`. Se cargan antes de compilar.
 - **Tarea diaria.** Vercel invoca `/api/push/cron` a las 12:00 UTC para sincronizar períodos de gastos fijos y procesar avisos. La ruta requiere `CRON_SECRET`, la URL de Supabase y su clave de servicio.

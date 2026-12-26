@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Surface } from "@/components/surface";
@@ -93,9 +92,6 @@ export function AssistantSettingsSection({
             Administrá tus recuerdos, el consumo mensual y la privacidad del asistente financiero.
           </p>
         </div>
-        <Link href="/dashboard/assistant" className="button-secondary">
-          Ir al asistente
-        </Link>
       </div>
 
       <div className="grid gap-5">

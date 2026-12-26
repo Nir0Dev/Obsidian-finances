@@ -29,7 +29,7 @@ function animateReply(entry: Element) {
  * Animates what appears inside the conversation: messages, cards, options, typing and recording.
  * Everything is visible without it, so reduced motion simply skips the hook's work.
  */
-export function useAssistantMotion(rootRef: RefObject<HTMLElement | null>, variant: "page" | "panel" | "mini", ready: boolean) {
+export function useAssistantMotion(rootRef: RefObject<HTMLElement | null>, variant: "panel" | "mini", ready: boolean) {
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root || !ready) return;
@@ -78,10 +78,9 @@ export function useAssistantMotion(rootRef: RefObject<HTMLElement | null>, varia
       const intro = root.querySelectorAll("[data-assistant-intro]");
       if (intro.length > 0) gsap.from(intro, {
         y: 12,
-        // The page is already painted by the server: moving it is fine, blanking it would flicker.
-        ...(variant === "page" ? {} : { opacity: 0 }),
+        opacity: 0,
         duration: 0.32,
-        delay: variant === "page" ? 0 : 0.08,
+        delay: 0.08,
         stagger: 0.05,
         ease: "power2.out",
         clearProps: "transform,opacity",

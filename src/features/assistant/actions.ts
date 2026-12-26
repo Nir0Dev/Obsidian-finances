@@ -63,7 +63,6 @@ function revalidateFinancialAndAssistantPages() {
   revalidatePath("/dashboard/accounts");
   revalidatePath("/dashboard");
   revalidatePath("/dashboard", "layout");
-  revalidatePath("/dashboard/assistant");
   revalidatePath("/dashboard/settings");
 }
 
@@ -191,7 +190,6 @@ export async function acceptAssistantConsentAction(): Promise<{ ok: boolean; err
     // Embeddings will sync lazily on first semantic search.
   }
 
-  revalidatePath("/dashboard/assistant");
   revalidatePath("/dashboard/settings");
   return { ok: true };
 }
@@ -232,7 +230,6 @@ export async function revokeAssistantConsentAction(): Promise<{ ok: boolean; err
     };
   }
 
-  revalidatePath("/dashboard/assistant");
   revalidatePath("/dashboard/settings");
   return { ok: true };
 }
@@ -467,8 +464,6 @@ export async function sendAssistantMessageAction(
 
   if (response.didMutate) {
     revalidateFinancialAndAssistantPages();
-  } else {
-    revalidatePath("/dashboard/assistant");
   }
 
   const [messages, usage, memories] = await Promise.all([
@@ -652,7 +647,6 @@ export async function forgetAssistantMemoryAction(
   const client = createServerSupabaseClient();
   const res = await forgetAssistantMemory(client, access.userId, trimmed);
   if (!res.ok) return res;
-  revalidatePath("/dashboard/assistant");
   revalidatePath("/dashboard/settings");
   return { ok: true, memories: await getAssistantMemorySummary(access.userId) };
 }
@@ -668,7 +662,6 @@ export async function forgetAssistantConceptAction(
   const client = createServerSupabaseClient();
   const res = await forgetConceptMemories(client, access.userId, conceptKey);
   if (!res.ok) return res;
-  revalidatePath("/dashboard/assistant");
   revalidatePath("/dashboard/settings");
   return { ok: true, memories: await getAssistantMemorySummary(access.userId) };
 }
@@ -683,7 +676,6 @@ export async function forgetAllAssistantMemoriesAction(): Promise<{
   const client = createServerSupabaseClient();
   const res = await forgetAllAssistantMemories(client, access.userId);
   if (!res.ok) return res;
-  revalidatePath("/dashboard/assistant");
   revalidatePath("/dashboard/settings");
   return { ok: true, memories: await getAssistantMemorySummary(access.userId) };
 }

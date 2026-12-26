@@ -96,9 +96,9 @@ export function SettingsLegalSection({
               <>
                 {" "}
                 y en{" "}
-                <Link href="/dashboard/assistant" className="text-[var(--action)] underline">
+                <a href="#asistente" className="text-[var(--action)] underline">
                   Asistente financiero (consentimiento y recuerdos de IA)
-                </Link>
+                </a>
               </>
             ) : null}
             , descargar tu respaldo financiero en{" "}

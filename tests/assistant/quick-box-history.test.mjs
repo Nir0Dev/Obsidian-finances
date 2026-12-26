@@ -47,7 +47,7 @@ test("panel -> Atrás vuelve al recuadro -> Atrás cierra todo", () => {
   assert.equal(step.state.historyDepth, 0);
 });
 
-test("navigate_away (Abrir página o ir a /dashboard/assistant) cierra sin llamar history.go", () => {
+test("navigate_away (Opciones del asistente) cierra sin llamar history.go", () => {
   let step = reduceLauncherHistory(INITIAL_LAUNCHER_HISTORY_STATE, { type: "open_mini" });
   step = reduceLauncherHistory(step.state, { type: "expand_panel" });
 

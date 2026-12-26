@@ -22,7 +22,7 @@ type AssistantOverlayProps = {
   onExpand: () => void;
   onCollapseToMini: () => void;
   onClose: () => void;
-  onNavigateToPage: () => void;
+  onNavigateToOptions: () => void;
   onConsentAccepted: () => void;
 };
 
@@ -36,7 +36,7 @@ export function AssistantOverlay({
   onExpand,
   onCollapseToMini,
   onClose,
-  onNavigateToPage,
+  onNavigateToOptions,
   onConsentAccepted,
 }: AssistantOverlayProps) {
   const surfaceRef = useRef<HTMLDivElement>(null);
@@ -199,11 +199,12 @@ export function AssistantOverlay({
                   Recuadro
                 </button>
                 <Link
-                  href="/dashboard/assistant"
-                  onClick={onNavigateToPage}
+                  href="/dashboard/settings#asistente"
+                  onClick={onNavigateToOptions}
+                  aria-label="Opciones y privacidad del asistente"
                   className="inline-flex min-h-11 items-center rounded-xl px-2.5 text-xs font-medium text-[var(--muted)] transition-colors hover:bg-[var(--raised)] hover:text-[var(--ink)]"
                 >
-                  Abrir página
+                  Opciones
                 </Link>
               </>
             ) : (
@@ -245,17 +246,13 @@ export function AssistantOverlay({
         </header>
 
         <div className={isPanel ? "flex min-h-0 flex-1 flex-col" : "flex min-h-0 flex-col"}>
-          {loading && !session ? (
-            <div className="flex flex-1 items-center justify-center p-5 text-xs text-[var(--muted)]">
-              Cargando asistente…
-            </div>
-          ) : loadError && !session ? (
+          {loadError && !session ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-3 p-5 text-center">
               <p role="alert" className="text-xs text-[var(--negative)]">
                 {loadError}
               </p>
-              <button type="button" onClick={onRetryLoad} className="button-secondary min-h-11 text-xs">
-                Reintentar
+              <button type="button" onClick={onRetryLoad} aria-busy={loading || undefined} className="button-secondary min-h-11 text-xs">
+                {loading ? "Reintentando…" : "Reintentar"}
               </button>
             </div>
           ) : session ? (

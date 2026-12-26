@@ -67,7 +67,7 @@ export type AssistantChatProps = {
   initialMessages: StoredAssistantMessage[];
   initialUsage: AssistantUsageSummary;
   initialChatOptions?: AssistantChatOptions;
-  variant?: "page" | "panel" | "mini";
+  variant: "panel" | "mini";
   sessionStartIndex?: number;
   onRequestExpand?: () => void;
   onConsentAccepted?: () => void;
@@ -78,7 +78,7 @@ export function AssistantChat({
   initialMessages,
   initialUsage,
   initialChatOptions,
-  variant = "page",
+  variant,
   sessionStartIndex = 0,
   onRequestExpand,
   onConsentAccepted,
@@ -372,8 +372,8 @@ export function AssistantChat({
       );
     }
     return (
-      <div className={variant === "panel" ? "assistant-scroll min-h-0 flex-1 overflow-y-auto p-4" : ""}>
-        <Surface className={variant === "page" ? "mt-4 max-w-2xl p-5 sm:p-6" : "p-5"}>
+      <div className="assistant-scroll min-h-0 flex-1 overflow-y-auto p-4">
+        <Surface className="p-5">
           <h2 className="text-lg font-semibold text-[var(--ink)]">Activación y privacidad del asistente</h2>
           <p className="mt-2.5 text-sm leading-relaxed text-[var(--muted)]">
             El asistente interpreta tus mensajes para registrar gastos e ingresos y consultar tus saldos, movimientos,
@@ -408,12 +408,9 @@ export function AssistantChat({
     ? selectQuickBoxView(messages, sessionStartIndex, optimisticMsg)
     : null;
 
-  const containerClass =
-    variant === "page"
-      ? "flex h-[calc(100dvh-var(--dashboard-nav-height,92px)-10.5rem)] min-h-[340px] flex-col overflow-hidden rounded-[18px] border border-[var(--line)] bg-[var(--panel)] shadow-[0_4px_18px_rgb(0_0_0/.055)] lg:h-[calc(100dvh-8.5rem)]"
-      : variant === "mini"
-        ? "flex max-h-[min(60dvh,420px)] flex-col overflow-hidden bg-[var(--panel)]"
-        : "flex h-full min-h-0 flex-col overflow-hidden bg-[var(--panel)]";
+  const containerClass = isMini
+    ? "flex max-h-[min(60dvh,420px)] flex-col overflow-hidden bg-[var(--panel)]"
+    : "flex h-full min-h-0 flex-col overflow-hidden bg-[var(--panel)]";
 
   return (
     <div ref={rootRef} className={containerClass}>

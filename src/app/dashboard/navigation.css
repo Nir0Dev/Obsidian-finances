@@ -214,10 +214,17 @@
   .assistant-launcher-btn:active { scale: .92; }
   .assistant-launcher-btn .assistant-logo-orbit { transition: transform .7s cubic-bezier(.22, 1, .36, 1); }
   .assistant-launcher-btn:is(:hover, :focus-visible) .assistant-logo-orbit { transform: rotate(360deg); }
+  .assistant-launcher-btn[data-loading] .assistant-logo-orbit { animation: assistant-orbit 1.3s linear infinite; }
   [data-assistant-root]:has([data-assistant-typing]) .assistant-logo-orbit { animation: assistant-orbit 1.3s linear infinite; }
 }
+@media (prefers-reduced-motion: reduce) {
+  .assistant-launcher-btn[data-loading] { opacity: .65; }
+}
 @keyframes assistant-launcher-in { from { opacity: 0; scale: .5; } }
-@keyframes assistant-orbit { to { transform: rotate(360deg); } }
+@keyframes assistant-orbit {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
 /* Still scrolls with wheel, touch and keyboard; only the bar is hidden. */
 .assistant-scroll { scrollbar-width: none; }
 .assistant-scroll::-webkit-scrollbar { display: none; }

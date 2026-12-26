@@ -33,6 +33,11 @@ const nextConfig: NextConfig = {
         destination: "/sign-in/:path*",
         permanent: false,
       },
+      {
+        source: "/dashboard/assistant/:path*",
+        destination: "/dashboard",
+        permanent: false,
+      },
     ];
   },
 };

@@ -75,7 +75,7 @@ async function PrivateDashboardLayout({ children }: Readonly<{ children: React.R
             <div className="lg:hidden"><AuthControls /></div>
           </div>
         </div>
-        <DashboardNav showAssistant={showAssistant} />
+        <DashboardNav />
         <div className="account-menu-position dashboard-desktop-account hidden lg:block">
           <AuthControls />
         </div>
