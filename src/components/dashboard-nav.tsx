@@ -18,6 +18,12 @@ const moreLinks = [
   { href: "/dashboard/categories", label: "Categorías", icon: "M3 4h7l10 10-6 6L4 10zM7 8h.01" },
 ];
 
+const assistantLink = {
+  href: "/dashboard/assistant",
+  label: "Asistente",
+  icon: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z",
+};
+
 function isCurrent(pathname: string, href: string) {
   return pathname === href || (href !== "/dashboard" && pathname.startsWith(href + "/"));
 }
@@ -38,13 +44,14 @@ function DashboardLink({ item, currentHref }: {
   );
 }
 
-export function DashboardNav() {
+export function DashboardNav({ showAssistant = false }: { showAssistant?: boolean }) {
   const pathname = usePathname();
   const navigationRef = useRef<HTMLElement>(null);
   const indicatorRef = useRef<HTMLSpanElement>(null);
-  const currentHref = [...primaryLinks, ...moreLinks].reduce<string | undefined>((current, { href }) =>
+  const secondaryLinks = showAssistant ? [...moreLinks, assistantLink] : moreLinks;
+  const currentHref = [...primaryLinks, ...secondaryLinks].reduce<string | undefined>((current, { href }) =>
     isCurrent(pathname, href) && (!current || href.length > current.length) ? href : current, undefined);
-  const moreIsCurrent = moreLinks.some(({ href }) => href === currentHref);
+  const moreIsCurrent = secondaryLinks.some(({ href }) => href === currentHref);
 
   useLayoutEffect(() => {
     const navigation = navigationRef.current;
@@ -91,7 +98,7 @@ export function DashboardNav() {
         {primaryLinks.map(item => <DashboardLink key={item.href} item={item} currentHref={currentHref} />)}
       </div>
       <div className="dashboard-navigation-secondary">
-        {moreLinks.map(item => <DashboardLink key={item.href} item={item} currentHref={currentHref} />)}
+        {secondaryLinks.map(item => <DashboardLink key={item.href} item={item} currentHref={currentHref} />)}
       </div>
       <details key={pathname} className="dashboard-navigation-more" data-current={moreIsCurrent || undefined}>
         <summary className="dashboard-navigation-trigger list-none" title="Más funciones">
@@ -103,7 +110,7 @@ export function DashboardNav() {
         <div className="dashboard-navigation-panel absolute">
           <p>Más funciones</p>
           <NewMovementActions loadOnOpen className="dashboard-navigation-link dashboard-navigation-create button-create" />
-          {moreLinks.map(item => <DashboardLink key={item.href} item={item} currentHref={currentHref} />)}
+          {secondaryLinks.map(item => <DashboardLink key={item.href} item={item} currentHref={currentHref} />)}
         </div>
       </details>
     </nav>

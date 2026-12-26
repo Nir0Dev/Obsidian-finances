@@ -1,0 +1,1579 @@
+import { randomUUID } from "node:crypto";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { listOwnAccounts, type Account } from "../accounts/accounts.ts";
+import { listOwnCategories, type Category } from "../categories/categories.ts";
+import { cardUsage } from "../credit-cards/domain.ts";
+import { listCreditCardData } from "../credit-cards/repository.ts";
+import { dollarTypes } from "../exchange/exchange.ts";
+import {
+  convertMovementAmount,
+  createOwnTransaction,
+  deleteOwnTransaction,
+  TransactionDataError,
+  transactionErrorMessage,
+  updateOwnTransaction,
+  type ConversionQuote,
+} from "../movements/transactions/transactions.ts";
+import {
+  buildMovementHistory,
+  filterMovementHistory,
+  listMovementHistory,
+} from "../movements/transactions/movement-history.ts";
+import { dashboardMonth } from "../overview/dashboard-month.ts";
+import { listFixedExpenses, listGoals, localDay } from "../planning/planning.ts";
+import { decimalToCents, formatMoney } from "../../lib/money.ts";
+import { extractAmountsFromText, verifyModelAmount } from "./amounts.ts";
+import { formatPgVector, syncUserEmbeddings } from "./embeddings.ts";
+import type { OpenRouterClient, ToolDefinition } from "./openrouter.ts";
+import {
+  formatAggregateReply,
+  formatBalancesReply,
+  formatCardsReply,
+  formatConceptConfirmationReply,
+  formatFixedExpensesReply,
+  formatGoalsReply,
+  formatSearchMovementsReply,
+  formatTransactionCreatedReply,
+  formatTransactionDeletedReply,
+  formatTransactionUpdatedReply,
+  type AggregateRow,
+  type BalanceRow,
+  type CardSummaryItem,
+  type MovementSummaryItem,
+} from "./replies.ts";
+import {
+  findPotentialDuplicate,
+  foldText,
+  isWithin24Hours,
+  parseStrictDateISO,
+  resolveAccount,
+  resolveCategory,
+} from "./resolve.ts";
+
+export const SEMANTIC_SEARCH_MAX = 50;
+export const SEMANTIC_MIN_SIMILARITY = 0.50;
+
+export const ALLOWED_MEASURES = ["suma", "promedio", "cantidad", "maximo", "minimo"] as const;
+export const ALLOWED_GROUP_BY = ["ninguno", "dia", "mes", "categoria", "cuenta"] as const;
+export const ALLOWED_KINDS = ["expense", "income"] as const;
+export const ALLOWED_CURRENCIES = ["ARS", "USD"] as const;
+
+export type AllowedMeasure = (typeof ALLOWED_MEASURES)[number];
+export type AllowedGroupBy = (typeof ALLOWED_GROUP_BY)[number];
+
+export type AssistantOperationRecord = {
+  request_id: string;
+  transaction_id: string;
+  created_at: string;
+};
+
+export type PendingAssistantAction =
+  | {
+      type: "complete_registration";
+      actionId: string;
+      draft: {
+        kind: "income" | "expense";
+        amount: string;
+        currency?: "ARS" | "USD" | null;
+        categoryHint?: string | null;
+        dateISO: string;
+        note: string | null;
+        originalUserText: string;
+      };
+      candidateAccountIds: string[];
+    }
+  | {
+      type: "confirm_duplicate";
+      actionId: string;
+      draft: {
+        kind: "income" | "expense";
+        amount: string;
+        accountId: string;
+        accountName: string;
+        categoryId: string;
+        categoryName: string;
+        dateISO: string;
+        note: string | null;
+        currency: "ARS" | "USD";
+      };
+    }
+  | {
+      type: "confirm_concept_aggregate";
+      actionId: string;
+      concept: string;
+      transactionIds: string[];
+      measure: AllowedMeasure;
+      kind: "expense" | "income";
+      groupBy: AllowedGroupBy;
+      from: string | null;
+      to: string | null;
+      currency: "ARS" | "USD" | null;
+      periodLabel: string | null;
+      appliedFilters?: string[];
+    }
+  | {
+      type: "confirm_undo";
+      actionId: string;
+      transactionId: string;
+      kind: string;
+      amount: string;
+      currency: string;
+      accountName: string | null;
+      note: string | null;
+      dateISO: string;
+    };
+
+export type ToolExecutionContext = {
+  client: SupabaseClient;
+  userId: string;
+  requestId: string;
+  now: Date;
+  userTexts: string[];
+  aiClient?: OpenRouterClient;
+  resolveQuote?: () => Promise<ConversionQuote | null>;
+  recordOperation?: (transactionId: string) => Promise<void>;
+  findOperation?: (transactionId?: string) => Promise<AssistantOperationRecord | null>;
+  lastToolCalled?: string | null;
+  syncEmbeddings?: boolean;
+};
+
+export type ToolExecutionResult = {
+  reply: string;
+  dataText: string;
+  createdTransactionId?: string;
+  updatedTransactionId?: string;
+  deletedTransactionId?: string;
+  pendingAction?: PendingAssistantAction | null;
+  embeddingTokens?: number;
+  embeddingCostUsd?: number;
+  didMutate?: boolean;
+};
+
+export const ASSISTANT_TOOLS: ToolDefinition[] = [
+  {
+    type: "function",
+    function: {
+      name: "consultar_saldos",
+      description:
+        "Consulta los saldos actuales de todas las cuentas del usuario o de una cuenta específica. Usala para preguntas como 'cuánta plata tengo', 'mi saldo', 'saldo de Mercado Pago'.",
+      parameters: {
+        type: "object",
+        properties: {
+          cuenta: {
+            type: "string",
+            description: "Nombre opcional de la cuenta a consultar.",
+          },
+        },
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "calcular",
+      description:
+        "Calcula sumas, promedios, cantidades, máximos o mínimos sobre ingresos o gastos usando SQL exacto. Usala SIEMPRE para totales, promedios, máximos, mínimos o comparaciones por mes, categoría, cuenta o moneda. Si el usuario pide por un concepto que no es una categoría exacta (ej. 'salidas con amigos'), pasalo en 'concepto'.",
+      parameters: {
+        type: "object",
+        properties: {
+          medida: {
+            type: "string",
+            enum: ["suma", "promedio", "cantidad", "maximo", "minimo"],
+          },
+          tipo: {
+            type: "string",
+            enum: ["expense", "income"],
+          },
+          mes: {
+            type: "string",
+            description: "Mes en formato YYYY-MM (ej. '2026-11').",
+          },
+          desde: {
+            type: "string",
+            description: "Fecha inicio YYYY-MM-DD (inclusive).",
+          },
+          hasta: {
+            type: "string",
+            description: "Fecha fin YYYY-MM-DD (inclusive).",
+          },
+          categorias: {
+            type: "array",
+            items: { type: "string" },
+            description: "Lista de nombres exactos de categorías existentes.",
+          },
+          cuentas: {
+            type: "array",
+            items: { type: "string" },
+            description: "Lista de nombres de cuentas existentes.",
+          },
+          moneda: {
+            type: "string",
+            enum: ["ARS", "USD"],
+          },
+          texto_nota: {
+            type: "string",
+            description: "Texto exacto a buscar en la nota del movimiento.",
+          },
+          concepto: {
+            type: "string",
+            description: "Concepto semántico cuando no corresponde a una categoría exacta (ej. 'salidas con amigos').",
+          },
+          agrupar_por: {
+            type: "string",
+            enum: ["ninguno", "dia", "mes", "categoria", "cuenta"],
+          },
+        },
+        required: ["medida", "tipo"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "buscar_movimientos",
+      description:
+        "Busca y lista movimientos (sin sumar) filtrando por texto/concepto, tipo, mes, fechas, categoría o cuenta.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "Texto o concepto a buscar." },
+          tipo: { type: "string", enum: ["expense", "income", "transfer"] },
+          mes: { type: "string", description: "Mes YYYY-MM." },
+          desde: { type: "string", description: "Fecha inicio YYYY-MM-DD." },
+          hasta: { type: "string", description: "Fecha fin YYYY-MM-DD." },
+          categoria: { type: "string" },
+          cuenta: { type: "string" },
+          limite: { type: "integer", minimum: 1, maximum: 50 },
+        },
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "consultar_tarjetas",
+      description: "Consulta deuda actual, límite, disponible y próximo vencimiento de las tarjetas de crédito.",
+      parameters: {
+        type: "object",
+        properties: {
+          cuenta: { type: "string", description: "Nombre opcional de la tarjeta." },
+        },
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "consultar_vencimientos",
+      description: "Consulta gastos fijos, próximos vencimientos y vencidos.",
+      parameters: {
+        type: "object",
+        properties: {
+          solo_pendientes: { type: "boolean" },
+        },
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "consultar_objetivos",
+      description: "Consulta el avance de los objetivos de ahorro, opcionalmente filtrando por nombre o concepto.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "Nombre o concepto del objetivo (ej. 'viaje')." },
+        },
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "registrar_movimiento",
+      description:
+        "Registra un gasto o ingreso en una cuenta existente. Usala cuando el usuario informa un gasto o ingreso realizado (ej. 'gasté 5000 en café con Mercado Pago', 'cobré 200 mil en Banco Galicia'). NO la uses para cuotas ni pagos de gastos fijos.",
+      parameters: {
+        type: "object",
+        properties: {
+          tipo: { type: "string", enum: ["expense", "income"] },
+          importe: { type: "string", description: "Importe numérico exacto mencionado por el usuario, sin símbolo de moneda." },
+          cuenta: { type: "string", description: "Nombre de la cuenta solo si el usuario la mencionó explícitamente." },
+          categoria: { type: "string", description: "Nombre de una categoría existente del usuario." },
+          moneda: { type: "string", enum: ["ARS", "USD"] },
+          fecha: { type: "string", description: "Fecha YYYY-MM-DD si el usuario mencionó una fecha (si no, omitir para usar hoy)." },
+          nota: { type: "string", description: "Descripción breve del movimiento." },
+        },
+        required: ["tipo", "importe"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "corregir_movimiento",
+      description:
+        "Corrige un movimiento creado por el asistente en las últimas 24 horas (importe, moneda, cuenta, categoría, fecha o nota).",
+      parameters: {
+        type: "object",
+        properties: {
+          transaction_id: { type: "string", description: "UUID opcional del movimiento. Si se omite, usa el último creado por el asistente." },
+          importe: { type: "string" },
+          moneda: { type: "string", enum: ["ARS", "USD"] },
+          cuenta: { type: "string" },
+          categoria: { type: "string" },
+          fecha: { type: "string" },
+          nota: { type: "string" },
+        },
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "deshacer_movimiento",
+      description: "Elimina/deshace un movimiento creado por el asistente en las últimas 24 horas.",
+      parameters: {
+        type: "object",
+        properties: {
+          transaction_id: { type: "string", description: "UUID opcional del movimiento a deshacer." },
+        },
+        additionalProperties: false,
+      },
+    },
+  },
+];
+
+function nextDayISO(dateISO: string): string {
+  const d = new Date(`${dateISO}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
+function isValidCalendarISO(iso: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false;
+  const parsed = new Date(`${iso}T12:00:00Z`);
+  return Number.isFinite(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === iso;
+}
+
+type StrictRangeResult =
+  | { ok: true; from: string | null; to: string | null; label: string | null }
+  | { ok: false; error: string };
+
+function buildStrictDateRange(
+  mes: unknown,
+  desde: unknown,
+  hasta: unknown,
+  now: Date,
+): StrictRangeResult {
+  if (mes !== undefined && mes !== null && String(mes).trim() !== "") {
+    const rawMes = String(mes).trim();
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(rawMes)) {
+      return { ok: false, error: `El mes «${rawMes}» no es válido. Usá el formato AAAA-MM (por ejemplo, 2026-12).` };
+    }
+    const m = dashboardMonth(rawMes, now);
+    return { ok: true, from: m.from, to: m.to, label: m.label };
+  }
+
+  let fromISO: string | null = null;
+  let toISO: string | null = null;
+
+  if (desde !== undefined && desde !== null && String(desde).trim() !== "") {
+    const rawDesde = String(desde).trim();
+    if (!isValidCalendarISO(rawDesde)) {
+      return { ok: false, error: `La fecha inicial «${rawDesde}» no es válida.` };
+    }
+    fromISO = rawDesde;
+  }
+  if (hasta !== undefined && hasta !== null && String(hasta).trim() !== "") {
+    const rawHasta = String(hasta).trim();
+    if (!isValidCalendarISO(rawHasta)) {
+      return { ok: false, error: `La fecha final «${rawHasta}» no es válida.` };
+    }
+    toISO = rawHasta;
+  }
+  if (fromISO && toISO && fromISO > toISO) {
+    return { ok: false, error: `El rango de fechas (${fromISO} a ${toISO}) es inválido: la fecha inicial es posterior a la final.` };
+  }
+  if (fromISO || toISO) {
+    const from = fromISO ? `${fromISO}T00:00:00-03:00` : null;
+    const to = toISO ? `${nextDayISO(toISO)}T00:00:00-03:00` : null;
+    const label = fromISO && toISO ? `${fromISO} a ${toISO}` : fromISO ? `desde ${fromISO}` : `hasta ${toISO}`;
+    return { ok: true, from, to, label };
+  }
+  return { ok: true, from: null, to: null, label: null };
+}
+
+function matchAllByName<T extends { id: string; name: string }>(
+  items: T[],
+  names: string[],
+): { matched: T[]; missing: string[] } {
+  const matched: T[] = [];
+  const missing: string[] = [];
+  for (const raw of names) {
+    const folded = foldText(raw);
+    if (!folded) continue;
+    const exact = items.find((i) => foldText(i.name) === folded);
+    if (exact) {
+      if (!matched.some((m) => m.id === exact.id)) matched.push(exact);
+      continue;
+    }
+    const partial = items.filter((i) => foldText(i.name).includes(folded) || folded.includes(foldText(i.name)));
+    if (partial.length === 0) {
+      missing.push(raw.trim());
+    } else {
+      for (const p of partial) {
+        if (!matched.some((m) => m.id === p.id)) matched.push(p);
+      }
+    }
+  }
+  return { matched, missing };
+}
+
+export async function runConfirmedAggregate(
+  ctx: ToolExecutionContext,
+  params: {
+    measure: AllowedMeasure;
+    kind: "expense" | "income";
+    groupBy: AllowedGroupBy;
+    from: string | null;
+    to: string | null;
+    categoryIds?: string[] | null;
+    accountIds?: string[] | null;
+    currency?: "ARS" | "USD" | null;
+    noteQuery?: string | null;
+    transactionIds?: string[] | null;
+    periodLabel?: string | null;
+    conceptLabel?: string | null;
+    confirmedCount?: number | null;
+    appliedFilters?: string[];
+  },
+): Promise<ToolExecutionResult> {
+  const { data, error } = await ctx.client.rpc("assistant_aggregate", {
+    p_measure: params.measure,
+    p_kind: params.kind,
+    p_from: params.from,
+    p_to: params.to,
+    p_category_ids: params.categoryIds && params.categoryIds.length > 0 ? params.categoryIds : null,
+    p_account_ids: params.accountIds && params.accountIds.length > 0 ? params.accountIds : null,
+    p_currency: params.currency ?? null,
+    p_note_query: params.noteQuery ?? null,
+    p_transaction_ids: params.transactionIds && params.transactionIds.length > 0 ? params.transactionIds : null,
+    p_group_by: params.groupBy,
+  });
+
+  if (error) {
+    return {
+      reply: "No pude ejecutar el cálculo en la base de datos. Intentá nuevamente.",
+      dataText: "",
+    };
+  }
+
+  const rows = ((data ?? []) as AggregateRow[]).map((r) => ({
+    ...r,
+    movement_count: Number(r.movement_count ?? 0),
+    value: String(r.value ?? "0.00"),
+  }));
+
+  const reply = formatAggregateReply(rows, {
+    measure: params.measure,
+    kind: params.kind,
+    groupBy: params.groupBy,
+    periodLabel: params.periodLabel,
+    conceptLabel: params.conceptLabel,
+    confirmedCount: params.confirmedCount,
+    appliedFilters: params.appliedFilters,
+  });
+
+  return { reply, dataText: reply };
+}
+
+type HybridSearchRow = {
+  source_type: "transaction" | "goal" | "fixed_expense";
+  source_id: string;
+  content_text: string;
+  similarity: number;
+  lexical_match: boolean;
+  score: number;
+};
+
+async function runSemanticOrLexicalSearch(
+  ctx: ToolExecutionContext,
+  params: {
+    query: string;
+    sourceType: "transaction" | "goal" | "fixed_expense";
+    kind?: "expense" | "income" | null;
+    from?: string | null;
+    to?: string | null;
+    accountId?: string | null;
+    limit?: number;
+  },
+): Promise<{
+  rows: HybridSearchRow[];
+  fallbackLexical: boolean;
+  unindexedCount: number;
+  embeddingTokens: number;
+  embeddingCostUsd: number;
+}> {
+  let vectorParam: string | null = null;
+  let fallbackLexical = false;
+  let unindexedCount = 0;
+  let embeddingTokens = 0;
+  let embeddingCostUsd = 0;
+
+  if (ctx.aiClient) {
+    try {
+      if (ctx.syncEmbeddings !== false) {
+        const synced = await syncUserEmbeddings({
+          client: ctx.client,
+          userId: ctx.userId,
+          aiClient: ctx.aiClient,
+        });
+        embeddingTokens += synced.tokensUsed;
+        embeddingCostUsd += synced.costUsd;
+        unindexedCount = synced.unindexedCount;
+      }
+      const queryEmb = await ctx.aiClient.embed([params.query]);
+      embeddingTokens += queryEmb.usage.totalTokens;
+      embeddingCostUsd += queryEmb.usage.costUsd;
+      vectorParam = formatPgVector(queryEmb.vectors[0]);
+    } catch {
+      fallbackLexical = true;
+    }
+  } else {
+    fallbackLexical = true;
+  }
+
+  const { data, error } = await ctx.client.rpc("assistant_search", {
+    p_query_text: params.query,
+    p_query_embedding: vectorParam,
+    p_source_type: params.sourceType,
+    p_kind: params.kind ?? null,
+    p_from: params.from ?? null,
+    p_to: params.to ?? null,
+    p_account_id: params.accountId ?? null,
+    p_min_similarity: SEMANTIC_MIN_SIMILARITY,
+    p_limit: params.limit ?? SEMANTIC_SEARCH_MAX + 1,
+  });
+
+  if (error) {
+    return { rows: [], fallbackLexical: true, unindexedCount, embeddingTokens, embeddingCostUsd };
+  }
+
+  return {
+    rows: (data ?? []) as HybridSearchRow[],
+    fallbackLexical,
+    unindexedCount,
+    embeddingTokens,
+    embeddingCostUsd,
+  };
+}
+
+export async function finalizeRegistration(
+  ctx: ToolExecutionContext,
+  draft: {
+    kind: "income" | "expense";
+    amount: string;
+    account: Account;
+    category: Category;
+    dateISO: string;
+    note: string | null;
+    currency?: "ARS" | "USD";
+  },
+  skipDuplicateCheck = false,
+): Promise<ToolExecutionResult> {
+  const inputCurrency = draft.currency ?? draft.account.currency_code;
+  let effectiveAmount = draft.amount;
+  let resolvedQuote: ConversionQuote | null = null;
+  let conversionInfo: {
+    originalAmount: string;
+    originalCurrency: string;
+    rate: string;
+    dollarType: string;
+  } | null = null;
+
+  // If cross-currency (e.g. USD expense into ARS account), resolve quote ONCE so duplicate check,
+  // createOwnTransaction, and reply all use the exact same converted amount and quote!
+  if (inputCurrency !== draft.account.currency_code) {
+    resolvedQuote = ctx.resolveQuote ? await ctx.resolveQuote() : null;
+    try {
+      const converted = convertMovementAmount(
+        draft.amount,
+        inputCurrency,
+        draft.account.currency_code,
+        resolvedQuote,
+      );
+      effectiveAmount = converted.amount;
+      if (resolvedQuote) {
+        conversionInfo = {
+          originalAmount: draft.amount,
+          originalCurrency: inputCurrency,
+          rate: resolvedQuote.rate,
+          dollarType: dollarTypes[resolvedQuote.type] ?? resolvedQuote.type,
+        };
+      }
+    } catch (error) {
+      const msg = transactionErrorMessage(error);
+      return { reply: msg, dataText: msg, pendingAction: null };
+    }
+  }
+
+  if (!skipDuplicateCheck) {
+    const dup = await findPotentialDuplicate(ctx.client, ctx.userId, {
+      kind: draft.kind,
+      amount: effectiveAmount,
+      accountId: draft.account.id,
+      dateISO: draft.dateISO,
+    });
+    if (dup) {
+      const noteInfo = dup.note ? ` («${dup.note}»)` : "";
+      const reply = `Ya existe un movimiento igual hoy en ${draft.account.name} por ${formatMoney(decimalToCents(effectiveAmount), draft.account.currency_code)}${noteInfo}. ¿Querés registrarlo igual? Respondé «sí» para guardar o «no» para cancelar.`;
+      return {
+        reply,
+        dataText: reply,
+        pendingAction: {
+          type: "confirm_duplicate",
+          actionId: randomUUID(),
+          draft: {
+            kind: draft.kind,
+            amount: draft.amount,
+            accountId: draft.account.id,
+            accountName: draft.account.name,
+            categoryId: draft.category.id,
+            categoryName: draft.category.name,
+            dateISO: draft.dateISO,
+            note: draft.note,
+            currency: inputCurrency,
+          },
+        },
+      };
+    }
+  }
+
+  try {
+    const createdId = await createOwnTransaction(
+      ctx.client,
+      ctx.userId,
+      {
+        id: ctx.requestId,
+        kind: draft.kind,
+        amount: draft.amount,
+        account_id: draft.account.id,
+        category_id: draft.category.id,
+        note: draft.note,
+        occurred_at: `${draft.dateISO}T12:00:00-03:00`,
+        currency_code: inputCurrency,
+      },
+      resolvedQuote ? async () => resolvedQuote : ctx.resolveQuote,
+    );
+    const txId = createdId || ctx.requestId;
+    let operationWarning: string | null = null;
+    if (ctx.recordOperation) {
+      try {
+        await ctx.recordOperation(txId);
+      } catch {
+        operationWarning =
+          "Aviso: el movimiento se guardó correctamente, pero no se pudo registrar el historial del asistente, así que no vas a poder deshacerlo ni corregirlo desde este chat.";
+      }
+    }
+    const reply = formatTransactionCreatedReply({
+      kind: draft.kind,
+      amount: effectiveAmount,
+      currency: draft.account.currency_code,
+      accountName: draft.account.name,
+      categoryName: draft.category.name,
+      dateISO: draft.dateISO,
+      note: draft.note,
+      conversion: conversionInfo,
+      operationWarning,
+    });
+    return { reply, dataText: reply, createdTransactionId: txId, didMutate: true, pendingAction: null };
+  } catch (error) {
+    if (error instanceof TransactionDataError && error.code === "23505") {
+      const reply = formatTransactionCreatedReply({
+        kind: draft.kind,
+        amount: effectiveAmount,
+        currency: draft.account.currency_code,
+        accountName: draft.account.name,
+        categoryName: draft.category.name,
+        dateISO: draft.dateISO,
+        note: draft.note,
+        conversion: conversionInfo,
+        alreadySaved: true,
+      });
+      return { reply, dataText: reply, createdTransactionId: ctx.requestId, pendingAction: null };
+    }
+    const msg = transactionErrorMessage(error);
+    return { reply: msg, dataText: msg, pendingAction: null };
+  }
+}
+
+export async function finalizeUndo(
+  ctx: ToolExecutionContext,
+  target: {
+    transactionId: string;
+    kind: string;
+    amount: string;
+    currency: string;
+    accountName: string | null;
+    note: string | null;
+  },
+): Promise<ToolExecutionResult> {
+  try {
+    await deleteOwnTransaction(ctx.client, ctx.userId, target.transactionId);
+    const reply = formatTransactionDeletedReply({
+      kind: target.kind,
+      amount: target.amount,
+      currency: target.currency,
+      accountName: target.accountName,
+      note: target.note,
+    });
+    return { reply, dataText: reply, deletedTransactionId: target.transactionId, didMutate: true, pendingAction: null };
+  } catch (error) {
+    const msg = transactionErrorMessage(error);
+    return { reply: msg, dataText: msg, pendingAction: null };
+  }
+}
+
+export async function executeAssistantTool(
+  ctx: ToolExecutionContext,
+  toolName: string,
+  rawArgs: Record<string, unknown>,
+): Promise<ToolExecutionResult> {
+  switch (toolName) {
+    case "consultar_saldos": {
+      const { data, error } = await ctx.client.rpc("assistant_balances");
+      if (error) {
+        return { reply: "No pude consultar tus saldos en este momento.", dataText: "" };
+      }
+      let rows = (data ?? []) as BalanceRow[];
+      const accountFilter = typeof rawArgs.cuenta === "string" && rawArgs.cuenta.trim() ? rawArgs.cuenta.trim() : null;
+      if (accountFilter) {
+        const folded = foldText(accountFilter);
+        rows = rows.filter((r) => foldText(r.name).includes(folded) || folded.includes(foldText(r.name)));
+      }
+      const reply = formatBalancesReply(rows, accountFilter);
+      return { reply, dataText: reply };
+    }
+
+    case "calcular": {
+      const measure = rawArgs.medida as AllowedMeasure;
+      const kind = rawArgs.tipo as "expense" | "income";
+      const groupBy = (rawArgs.agrupar_por ?? "ninguno") as AllowedGroupBy;
+      if (!ALLOWED_MEASURES.includes(measure) || !ALLOWED_KINDS.includes(kind) || !ALLOWED_GROUP_BY.includes(groupBy)) {
+        const msg = "No puedo calcular con esos parámetros. Probá pidiendo suma, promedio, cantidad, máximo o mínimo de gastos o ingresos.";
+        return { reply: msg, dataText: msg };
+      }
+
+      if (rawArgs.moneda !== undefined && rawArgs.moneda !== null && String(rawArgs.moneda).trim() !== "") {
+        if (rawArgs.moneda !== "ARS" && rawArgs.moneda !== "USD") {
+          const msg = `La moneda «${String(rawArgs.moneda)}» no es válida. Solo admito ARS o USD.`;
+          return { reply: msg, dataText: msg };
+        }
+      }
+      const currency = rawArgs.moneda === "ARS" || rawArgs.moneda === "USD" ? rawArgs.moneda : null;
+
+      const range = buildStrictDateRange(rawArgs.mes, rawArgs.desde, rawArgs.hasta, ctx.now);
+      if (!range.ok) {
+        return { reply: range.error, dataText: range.error };
+      }
+
+      const [accounts, categories] = await Promise.all([
+        listOwnAccounts(ctx.client, ctx.userId),
+        listOwnCategories(ctx.client, ctx.userId),
+      ]);
+
+      const rawCats = Array.isArray(rawArgs.categorias)
+        ? rawArgs.categorias.filter((c): c is string => typeof c === "string" && c.trim().length > 0)
+        : [];
+      const rawAccs = Array.isArray(rawArgs.cuentas)
+        ? rawArgs.cuentas.filter((a): a is string => typeof a === "string" && a.trim().length > 0)
+        : [];
+
+      const catMatch = matchAllByName(
+        categories.filter((c) => c.kind === kind),
+        rawCats,
+      );
+      if (catMatch.missing.length > 0) {
+        const msg = `No encontré ${catMatch.missing.length === 1 ? "la categoría" : "las categorías"} «${catMatch.missing.join(", ")}». No calculé el total para evitar un resultado incorrecto.`;
+        return { reply: msg, dataText: msg };
+      }
+
+      const accMatch = matchAllByName(accounts, rawAccs);
+      if (accMatch.missing.length > 0) {
+        const msg = `No encontré ${accMatch.missing.length === 1 ? "la cuenta" : "las cuentas"} «${accMatch.missing.join(", ")}». No calculé el total para evitar un resultado incorrecto.`;
+        return { reply: msg, dataText: msg };
+      }
+
+      const appliedFilters: string[] = [];
+      if (catMatch.matched.length > 0) appliedFilters.push(`categoría: ${catMatch.matched.map((c) => c.name).join(", ")}`);
+      if (accMatch.matched.length > 0) appliedFilters.push(`cuenta: ${accMatch.matched.map((a) => a.name).join(", ")}`);
+      if (currency) appliedFilters.push(`moneda: ${currency}`);
+
+      const concept = typeof rawArgs.concepto === "string" && rawArgs.concepto.trim() ? rawArgs.concepto.trim() : null;
+      if (concept) {
+        // If no categories were specified and concept matches an exact category name -> pure SQL without embeddings!
+        const exactCat =
+          catMatch.matched.length === 0
+            ? categories.find((c) => c.kind === kind && foldText(c.name) === foldText(concept))
+            : undefined;
+        if (exactCat) {
+          return runConfirmedAggregate(ctx, {
+            measure,
+            kind,
+            groupBy,
+            from: range.from,
+            to: range.to,
+            categoryIds: [exactCat.id],
+            accountIds: accMatch.matched.map((a) => a.id),
+            currency,
+            periodLabel: range.label,
+            appliedFilters: [`categoría: ${exactCat.name}`, ...appliedFilters],
+          });
+        }
+
+        const search = await runSemanticOrLexicalSearch(ctx, {
+          query: concept,
+          sourceType: "transaction",
+          kind,
+          from: range.from,
+          to: range.to,
+          accountId: accMatch.matched.length === 1 ? accMatch.matched[0].id : null,
+          limit: SEMANTIC_SEARCH_MAX + 1,
+        });
+
+        if (search.rows.length === 0) {
+          const msg = `No encontré movimientos relacionados con «${concept}»${range.label ? ` en ${range.label}` : ""}.`;
+          return {
+            reply: msg,
+            dataText: msg,
+            embeddingTokens: search.embeddingTokens,
+            embeddingCostUsd: search.embeddingCostUsd,
+          };
+        }
+
+        if (search.rows.length > SEMANTIC_SEARCH_MAX) {
+          const msg = `Encontré más de ${SEMANTIC_SEARCH_MAX} movimientos para «${concept}». Acotá por fecha o categoría para poder calcular el total exacto.`;
+          return {
+            reply: msg,
+            dataText: msg,
+            embeddingTokens: search.embeddingTokens,
+            embeddingCostUsd: search.embeddingCostUsd,
+          };
+        }
+
+        const ids = search.rows.map((r) => r.source_id);
+        const { data: txRows } = await ctx.client
+          .from("transactions")
+          .select("id,category_id,account_id,note,currency_code")
+          .eq("user_id", ctx.userId)
+          .in("id", ids);
+
+        const allowedCatIds = catMatch.matched.length > 0 ? new Set(catMatch.matched.map((c) => c.id)) : null;
+        const allowedAccIds = accMatch.matched.length > 0 ? new Set(accMatch.matched.map((a) => a.id)) : null;
+
+        const filteredTx = ((txRows ?? []) as Array<{
+          id: string;
+          category_id: string | null;
+          account_id: string | null;
+          note: string | null;
+          currency_code: string;
+        }>).filter(
+          (t) =>
+            (!currency || t.currency_code === currency) &&
+            (!allowedCatIds || (t.category_id !== null && allowedCatIds.has(t.category_id))) &&
+            (!allowedAccIds || (t.account_id !== null && allowedAccIds.has(t.account_id))),
+        );
+
+        if (filteredTx.length === 0) {
+          const msg = `No encontré movimientos para «${concept}» con los filtros indicados.`;
+          return {
+            reply: msg,
+            dataText: msg,
+            embeddingTokens: search.embeddingTokens,
+            embeddingCostUsd: search.embeddingCostUsd,
+          };
+        }
+
+        const catNameById = new Map(categories.map((c) => [c.id, c.name]));
+        const grouped = new Map<string, { category: string; count: number; examples: string[] }>();
+        for (const tx of filteredTx) {
+          const catName = (tx.category_id && catNameById.get(tx.category_id)) || "Sin categoría";
+          const entry = grouped.get(catName) ?? { category: catName, count: 0, examples: [] };
+          entry.count++;
+          if (tx.note && entry.examples.length < 2) entry.examples.push(tx.note);
+          grouped.set(catName, entry);
+        }
+
+        let reply = formatConceptConfirmationReply({
+          concept,
+          totalCount: filteredTx.length,
+          byCategory: [...grouped.values()].sort((a, b) => b.count - a.count),
+        });
+        if (search.unindexedCount > 0) {
+          reply += `\nAviso: ${search.unindexedCount} elementos quedaron sin indexar en esta consulta.`;
+        }
+        return {
+          reply,
+          dataText: reply,
+          pendingAction: {
+            type: "confirm_concept_aggregate",
+            actionId: randomUUID(),
+            concept,
+            transactionIds: filteredTx.map((t) => t.id),
+            measure,
+            kind,
+            groupBy,
+            from: range.from,
+            to: range.to,
+            currency,
+            periodLabel: range.label,
+            appliedFilters,
+          },
+          embeddingTokens: search.embeddingTokens,
+          embeddingCostUsd: search.embeddingCostUsd,
+        };
+      }
+
+      const noteQuery = typeof rawArgs.texto_nota === "string" && rawArgs.texto_nota.trim() ? rawArgs.texto_nota.trim() : null;
+      if (noteQuery) appliedFilters.push(`nota: «${noteQuery}»`);
+
+      return runConfirmedAggregate(ctx, {
+        measure,
+        kind,
+        groupBy,
+        from: range.from,
+        to: range.to,
+        categoryIds: catMatch.matched.map((c) => c.id),
+        accountIds: accMatch.matched.map((a) => a.id),
+        currency,
+        noteQuery,
+        periodLabel: range.label,
+        appliedFilters,
+      });
+    }
+
+    case "buscar_movimientos": {
+      const query = typeof rawArgs.query === "string" && rawArgs.query.trim() ? rawArgs.query.trim() : "";
+      const range = buildStrictDateRange(rawArgs.mes, rawArgs.desde, rawArgs.hasta, ctx.now);
+      if (!range.ok) {
+        return { reply: range.error, dataText: range.error };
+      }
+      const limit = Math.min(50, Math.max(1, Number(rawArgs.limite ?? 15) || 15));
+      const [accounts, categories] = await Promise.all([
+        listOwnAccounts(ctx.client, ctx.userId),
+        listOwnCategories(ctx.client, ctx.userId),
+      ]);
+      const accNames = new Map(accounts.map((a) => [a.id, a.name]));
+      const catNames = new Map(categories.map((c) => [c.id, c.name]));
+
+      let accountMatch: Account | undefined;
+      if (typeof rawArgs.cuenta === "string" && rawArgs.cuenta.trim()) {
+        const res = matchAllByName(accounts, [rawArgs.cuenta.trim()]);
+        if (res.missing.length > 0) {
+          const msg = `No encontré la cuenta «${rawArgs.cuenta.trim()}».`;
+          return { reply: msg, dataText: msg };
+        }
+        accountMatch = res.matched[0];
+      }
+
+      let categoryMatch: Category | undefined;
+      if (typeof rawArgs.categoria === "string" && rawArgs.categoria.trim()) {
+        const res = matchAllByName(categories, [rawArgs.categoria.trim()]);
+        if (res.missing.length > 0) {
+          const msg = `No encontré la categoría «${rawArgs.categoria.trim()}».`;
+          return { reply: msg, dataText: msg };
+        }
+        categoryMatch = res.matched[0];
+      }
+
+      if (query && rawArgs.tipo !== "transfer") {
+        const search = await runSemanticOrLexicalSearch(ctx, {
+          query,
+          sourceType: "transaction",
+          kind: rawArgs.tipo === "expense" || rawArgs.tipo === "income" ? rawArgs.tipo : null,
+          from: range.from,
+          to: range.to,
+          accountId: accountMatch?.id ?? null,
+          limit,
+        });
+
+        if (search.rows.length > 0) {
+          const ids = search.rows.map((r) => r.source_id);
+          const { data: txRows } = await ctx.client
+            .from("transactions")
+            .select("id,kind,amount::text,currency_code,account_id,category_id,note,occurred_at")
+            .eq("user_id", ctx.userId)
+            .in("id", ids);
+
+          const byId = new Map(
+            ((txRows ?? []) as Array<{
+              id: string;
+              kind: string;
+              amount: string;
+              currency_code: string;
+              account_id: string | null;
+              category_id: string | null;
+              note: string | null;
+              occurred_at: string;
+            }>).map((t) => [t.id, t]),
+          );
+
+          const ordered: MovementSummaryItem[] = [];
+          for (const row of search.rows) {
+            const tx = byId.get(row.source_id);
+            if (!tx) continue;
+            if (categoryMatch && tx.category_id !== categoryMatch.id) continue;
+            ordered.push({
+              id: tx.id,
+              kind: tx.kind,
+              amount: tx.amount,
+              currency_code: tx.currency_code,
+              category_name: tx.category_id ? (catNames.get(tx.category_id) ?? null) : null,
+              account_name: tx.account_id ? (accNames.get(tx.account_id) ?? null) : null,
+              note: tx.note,
+              occurred_at: tx.occurred_at,
+            });
+          }
+
+          let reply = formatSearchMovementsReply(ordered, {
+            query,
+            fallbackLexical: search.fallbackLexical,
+          });
+          if (search.unindexedCount > 0) {
+            reply += `\nAviso: ${search.unindexedCount} elementos quedaron sin indexar en esta búsqueda.`;
+          }
+          return {
+            reply,
+            dataText: reply,
+            embeddingTokens: search.embeddingTokens,
+            embeddingCostUsd: search.embeddingCostUsd,
+          };
+        }
+      }
+
+      const [rows, receipts] = await listMovementHistory(ctx.client, ctx.userId);
+      const history = buildMovementHistory(rows, receipts, categories);
+      const filtered = filterMovementHistory(
+        history,
+        {
+          query,
+          month: typeof rawArgs.mes === "string" && /^\d{4}-\d{2}$/.test(rawArgs.mes) ? rawArgs.mes : "",
+          kind:
+            rawArgs.tipo === "income" || rawArgs.tipo === "expense" || rawArgs.tipo === "transfer"
+              ? rawArgs.tipo
+              : "",
+          category: categoryMatch?.id ?? "",
+          method: accountMatch?.id ?? "",
+        },
+        accounts,
+        categories,
+      ).filter((item) => {
+        if (range.from && Date.parse(item.data.occurred_at) < Date.parse(range.from)) return false;
+        if (range.to && Date.parse(item.data.occurred_at) >= Date.parse(range.to)) return false;
+        return true;
+      });
+
+      const summaries: MovementSummaryItem[] = filtered.slice(0, limit).map((item) => {
+        if (item.type === "transaction") {
+          return {
+            id: item.data.id,
+            kind: item.data.kind,
+            amount: item.data.amount,
+            currency_code: item.data.currency_code,
+            category_name: catNames.get(item.data.category_id) ?? null,
+            account_name: item.data.account_id ? (accNames.get(item.data.account_id) ?? null) : null,
+            note: item.data.note,
+            occurred_at: item.data.occurred_at,
+          };
+        }
+        const first = item.rows[0];
+        return {
+          id: item.data.id,
+          kind: "transfer",
+          amount: first.amount,
+          currency_code: first.currency_code,
+          category_name: "Traspaso",
+          account_name: first.account_id ? (accNames.get(first.account_id) ?? null) : null,
+          note: first.note,
+          occurred_at: item.data.occurred_at,
+        };
+      });
+
+      const reply = formatSearchMovementsReply(summaries, { query: query || null });
+      return { reply, dataText: reply };
+    }
+
+    case "consultar_tarjetas": {
+      const [balRes, cardData] = await Promise.all([
+        ctx.client.rpc("assistant_balances"),
+        listCreditCardData(ctx.client, ctx.userId),
+      ]);
+      if (balRes.error) {
+        return { reply: "No pude consultar tus tarjetas en este momento.", dataText: "" };
+      }
+      const balances = (balRes.data ?? []) as BalanceRow[];
+      const balanceById = new Map(balances.map((b) => [b.account_id, b]));
+      const rawFilter = typeof rawArgs.cuenta === "string" && rawArgs.cuenta.trim() ? rawArgs.cuenta.trim() : null;
+      const accountFilter = rawFilter ? foldText(rawFilter) : null;
+
+      const items: CardSummaryItem[] = [];
+      for (const cfg of cardData.configs) {
+        const balRow = balanceById.get(cfg.account_id);
+        if (!balRow) continue;
+        if (accountFilter && !foldText(balRow.name).includes(accountFilter)) continue;
+        const balanceCents = decimalToCents(balRow.balance);
+        const debtCents = balanceCents < 0n ? -balanceCents : 0n;
+        const limitCents = cfg.credit_limit ? decimalToCents(cfg.credit_limit) : null;
+        const usage = cardUsage({
+          debtCents: Number(debtCents),
+          limitCents: limitCents !== null ? Number(limitCents) : null,
+        });
+        const latestStatement = cardData.statements.find((s) => s.account_id === cfg.account_id);
+        items.push({
+          name: balRow.name,
+          currency_code: cfg.currency_code,
+          debtCents: BigInt(usage.debtCents),
+          limitCents: usage.limitCents !== null ? BigInt(usage.limitCents) : null,
+          availableCents: usage.availableCents !== null ? BigInt(usage.availableCents) : null,
+          usedPercent: usage.usedPercent,
+          nextDueDate: latestStatement?.due_date ?? null,
+        });
+      }
+      if (rawFilter && items.length === 0) {
+        const msg = `No encontré ninguna tarjeta de crédito que coincida con «${rawFilter}».`;
+        return { reply: msg, dataText: msg };
+      }
+      const reply = formatCardsReply(items);
+      return { reply, dataText: reply };
+    }
+
+    case "consultar_vencimientos": {
+      const today = localDay(ctx.now);
+      const expenses = await listFixedExpenses(ctx.client, ctx.userId, today);
+      const onlyPending = Boolean(rawArgs.solo_pendientes);
+      const filtered = onlyPending ? expenses.filter((e) => !e.paidAt) : expenses;
+      const reply = formatFixedExpensesReply(
+        filtered.map((e) => ({
+          name: e.name,
+          amount: e.amount,
+          currency_code: e.currency_code,
+          due: e.due,
+          overdueCount: e.overdue.length,
+          paidThisMonth: Boolean(e.paidAt),
+        })),
+      );
+      return { reply, dataText: reply };
+    }
+
+    case "consultar_objetivos": {
+      const query = typeof rawArgs.query === "string" && rawArgs.query.trim() ? rawArgs.query.trim() : null;
+      const goals = await listGoals(ctx.client, ctx.userId);
+      let selected = goals;
+      let embeddingTokens = 0;
+      let embeddingCostUsd = 0;
+
+      if (query && goals.length > 0) {
+        const direct = goals.filter((g) => foldText(g.name).includes(foldText(query)));
+        if (direct.length > 0) {
+          selected = direct;
+        } else {
+          const search = await runSemanticOrLexicalSearch(ctx, {
+            query,
+            sourceType: "goal",
+            limit: 10,
+          });
+          embeddingTokens = search.embeddingTokens;
+          embeddingCostUsd = search.embeddingCostUsd;
+          const ids = new Set(search.rows.map((r) => r.source_id));
+          selected = goals.filter((g) => ids.has(g.id));
+        }
+      }
+
+      const reply = formatGoalsReply(selected, query);
+      return { reply, dataText: reply, embeddingTokens, embeddingCostUsd };
+    }
+
+    case "registrar_movimiento": {
+      const kind = rawArgs.tipo;
+      if (kind !== "expense" && kind !== "income") {
+        const msg = "Decime si se trata de un gasto o un ingreso.";
+        return { reply: msg, dataText: msg };
+      }
+
+      // Item 3: Never silently save only one movement if the user message has multiple distinct amounts!
+      const currentText = ctx.userTexts[ctx.userTexts.length - 1] ?? "";
+      const extracted = extractAmountsFromText(currentText);
+      const distinctCents = new Set(extracted.map((c) => c.cents));
+      if (distinctCents.size > 1) {
+        const msg = "Detecté más de un importe en tu mensaje. Enviame los movimientos de a uno para registrarlos sin errores.";
+        return { reply: msg, dataText: msg };
+      }
+
+      // Item 2: Amount MUST come from the CURRENT message only.
+      const amountCheck = verifyModelAmount([currentText], rawArgs.importe as string | number);
+      if (!amountCheck.ok) {
+        const msg = "No me quedó claro el importe exacto. ¿Me confirmás de cuánto fue el movimiento?";
+        return { reply: msg, dataText: msg };
+      }
+
+      const dateCheck = parseStrictDateISO(typeof rawArgs.fecha === "string" ? rawArgs.fecha : null, ctx.now);
+      if (!dateCheck.ok) {
+        const msg = `La fecha «${dateCheck.raw}» no es válida. Indicá una fecha real (por ejemplo, hoy, ayer o AAAA-MM-DD).`;
+        return { reply: msg, dataText: msg };
+      }
+
+      const [accounts, categories] = await Promise.all([
+        listOwnAccounts(ctx.client, ctx.userId),
+        listOwnCategories(ctx.client, ctx.userId),
+      ]);
+
+      const detectedCurrency =
+        amountCheck.currency ??
+        (rawArgs.moneda === "ARS" || rawArgs.moneda === "USD" ? rawArgs.moneda : null);
+
+      const note =
+        typeof rawArgs.nota === "string" && rawArgs.nota.trim()
+          ? rawArgs.nota.trim().slice(0, 240)
+          : null;
+
+      // Item 2 & 13: Account MUST be explicitly mentioned in the CURRENT message only.
+      const accountRes = resolveAccount(
+        [currentText],
+        accounts,
+        typeof rawArgs.cuenta === "string" ? rawArgs.cuenta : null,
+        detectedCurrency,
+      );
+
+      if (accountRes.status === "missing") {
+        if (accounts.length === 0) {
+          const msg = "Todavía no tenés cuentas creadas. Creá una cuenta en Patrimonio antes de registrar movimientos.";
+          return { reply: msg, dataText: msg };
+        }
+        const opts = accounts.map((a) => `${a.name} (${a.currency_code})`).join(", ");
+        const reply = `¿Con qué cuenta lo registro? Tus cuentas son: ${opts}.`;
+        return {
+          reply,
+          dataText: reply,
+          pendingAction: {
+            type: "complete_registration",
+            actionId: randomUUID(),
+            draft: {
+              kind,
+              amount: amountCheck.decimal,
+              currency: detectedCurrency,
+              categoryHint: typeof rawArgs.categoria === "string" ? rawArgs.categoria : null,
+              dateISO: dateCheck.dateISO,
+              note,
+              originalUserText: currentText,
+            },
+            candidateAccountIds: accounts.map((a) => a.id),
+          },
+        };
+      }
+
+      if (accountRes.status === "ambiguous") {
+        const opts = accountRes.candidates.map((a) => `${a.name} (${a.currency_code})`).join(", ");
+        const reply = `Mencionaste una cuenta que coincide con más de una opción. ¿Cuál querés usar: ${opts}?`;
+        return {
+          reply,
+          dataText: reply,
+          pendingAction: {
+            type: "complete_registration",
+            actionId: randomUUID(),
+            draft: {
+              kind,
+              amount: amountCheck.decimal,
+              currency: detectedCurrency,
+              categoryHint: typeof rawArgs.categoria === "string" ? rawArgs.categoria : null,
+              dateISO: dateCheck.dateISO,
+              note,
+              originalUserText: currentText,
+            },
+            candidateAccountIds: accountRes.candidates.map((a) => a.id),
+          },
+        };
+      }
+
+      const categoryRes = resolveCategory(
+        kind,
+        categories,
+        typeof rawArgs.categoria === "string" ? rawArgs.categoria : null,
+        note ?? currentText,
+      );
+      if (categoryRes.status === "missing") {
+        const msg = "No encontré una categoría válida para ese movimiento. Creá o indicá una categoría existente.";
+        return { reply: msg, dataText: msg };
+      }
+
+      return finalizeRegistration(ctx, {
+        kind,
+        amount: amountCheck.decimal,
+        account: accountRes.account,
+        category: categoryRes.category,
+        dateISO: dateCheck.dateISO,
+        note,
+        currency: detectedCurrency ?? accountRes.account.currency_code,
+      });
+    }
+
+    case "corregir_movimiento": {
+      const currentText = ctx.userTexts[ctx.userTexts.length - 1] ?? "";
+      const requestedId = typeof rawArgs.transaction_id === "string" && rawArgs.transaction_id.trim() ? rawArgs.transaction_id.trim() : undefined;
+      const op = ctx.findOperation ? await ctx.findOperation(requestedId) : null;
+      if (!op) {
+        const msg = "Solo puedo corregir movimientos creados por el asistente en las últimas 24 horas.";
+        return { reply: msg, dataText: msg };
+      }
+      if (!isWithin24Hours(op.created_at, ctx.now)) {
+        const msg = "Pasaron más de 24 horas desde que se registró ese movimiento. Corregilo desde la pantalla de Movimientos.";
+        return { reply: msg, dataText: msg };
+      }
+
+      const { data: existing, error: fetchErr } = await ctx.client
+        .from("transactions")
+        .select("id,kind,amount::text,currency_code,account_id,category_id,note,occurred_at")
+        .eq("user_id", ctx.userId)
+        .eq("id", op.transaction_id)
+        .maybeSingle();
+
+      if (fetchErr || !existing) {
+        const msg = "No encontré ese movimiento para corregir.";
+        return { reply: msg, dataText: msg };
+      }
+
+      const tx = existing as {
+        id: string;
+        kind: "income" | "expense";
+        amount: string;
+        currency_code: "ARS" | "USD";
+        account_id: string;
+        category_id: string;
+        note: string | null;
+        occurred_at: string;
+      };
+
+      const [accounts, categories] = await Promise.all([
+        listOwnAccounts(ctx.client, ctx.userId),
+        listOwnCategories(ctx.client, ctx.userId),
+      ]);
+
+      let nextAmount = tx.amount;
+      let nextCurrency: "ARS" | "USD" | null = null;
+      if (rawArgs.importe !== undefined && rawArgs.importe !== null && String(rawArgs.importe).trim() !== "") {
+        const amountCheck = verifyModelAmount([currentText], rawArgs.importe as string | number);
+        if (!amountCheck.ok) {
+          const msg = "No me quedó claro el nuevo importe. ¿Me lo confirmás?";
+          return { reply: msg, dataText: msg };
+        }
+        nextAmount = amountCheck.decimal;
+        nextCurrency =
+          amountCheck.currency ??
+          (rawArgs.moneda === "ARS" || rawArgs.moneda === "USD" ? rawArgs.moneda : null);
+      }
+
+      // Item 1: If account was explicitly requested to change and doesn't exist, refuse instead of silently ignoring!
+      let nextAccount = accounts.find((a) => a.id === tx.account_id);
+      if (typeof rawArgs.cuenta === "string" && rawArgs.cuenta.trim()) {
+        const requestedAcc = rawArgs.cuenta.trim();
+        const accRes = resolveAccount([currentText], accounts, requestedAcc, tx.currency_code);
+        if (accRes.status === "missing") {
+          const msg = `No encontré la cuenta «${requestedAcc}». No modifiqué el movimiento.`;
+          return { reply: msg, dataText: msg };
+        }
+        if (accRes.status === "ambiguous") {
+          const opts = accRes.candidates.map((a) => `${a.name} (${a.currency_code})`).join(", ");
+          const msg = `¿A cuál de estas cuentas lo cambio: ${opts}?`;
+          return { reply: msg, dataText: msg };
+        }
+        nextAccount = accRes.account;
+      }
+      if (!nextAccount) {
+        const msg = "No encontré la cuenta asociada al movimiento.";
+        return { reply: msg, dataText: msg };
+      }
+
+      // The app never changes a movement's currency on update; explain it instead of failing with a generic error.
+      if (nextAccount.currency_code !== tx.currency_code) {
+        const msg = `No puedo pasar un movimiento en ${tx.currency_code} a ${nextAccount.name}, que está en otra moneda (${nextAccount.currency_code}). Deshacelo y registralo de nuevo con esa cuenta.`;
+        return { reply: msg, dataText: msg };
+      }
+
+      // Point 3: If the corrected amount is in another currency than the account, convert with resolveQuote.
+      let conversionInfo: {
+        originalAmount: string;
+        originalCurrency: string;
+        rate: string;
+        dollarType: string;
+      } | null = null;
+      if (nextCurrency && nextCurrency !== nextAccount.currency_code) {
+        const resolvedQuote = ctx.resolveQuote ? await ctx.resolveQuote() : null;
+        try {
+          const converted = convertMovementAmount(
+            nextAmount,
+            nextCurrency,
+            nextAccount.currency_code,
+            resolvedQuote,
+          );
+          if (resolvedQuote) {
+            conversionInfo = {
+              originalAmount: nextAmount,
+              originalCurrency: nextCurrency,
+              rate: resolvedQuote.rate,
+              dollarType: dollarTypes[resolvedQuote.type] ?? resolvedQuote.type,
+            };
+          }
+          nextAmount = converted.amount;
+        } catch (error) {
+          const msg = transactionErrorMessage(error);
+          return { reply: msg, dataText: msg };
+        }
+      }
+
+      // Item 1: If category was explicitly requested to change and doesn't exist, refuse instead of silently ignoring!
+      let nextCategory = categories.find((c) => c.id === tx.category_id);
+      if (typeof rawArgs.categoria === "string" && rawArgs.categoria.trim()) {
+        const requestedCat = rawArgs.categoria.trim();
+        const catMatch = matchAllByName(
+          categories.filter((c) => c.kind === tx.kind),
+          [requestedCat],
+        );
+        if (catMatch.missing.length > 0) {
+          const msg = `No encontré la categoría «${requestedCat}» para ese tipo de movimiento. No modifiqué el movimiento.`;
+          return { reply: msg, dataText: msg };
+        }
+        nextCategory = catMatch.matched[0];
+      }
+      if (!nextCategory) {
+        const msg = "No encontré la categoría del movimiento.";
+        return { reply: msg, dataText: msg };
+      }
+
+      // Item 1: Strict date validation on correction!
+      let nextDateISO = tx.occurred_at.slice(0, 10);
+      if (typeof rawArgs.fecha === "string" && rawArgs.fecha.trim()) {
+        const dRes = parseStrictDateISO(rawArgs.fecha, ctx.now);
+        if (!dRes.ok) {
+          const msg = `La fecha «${dRes.raw}» no es válida. No modifiqué el movimiento.`;
+          return { reply: msg, dataText: msg };
+        }
+        nextDateISO = dRes.dateISO;
+      }
+
+      const nextNote =
+        typeof rawArgs.nota === "string" ? rawArgs.nota.trim().slice(0, 240) || null : tx.note;
+
+      try {
+        await updateOwnTransaction(ctx.client, ctx.userId, tx.id, {
+          kind: tx.kind,
+          amount: nextAmount,
+          account_id: nextAccount.id,
+          category_id: nextCategory.id,
+          note: nextNote,
+          occurred_at: `${nextDateISO}T12:00:00-03:00`,
+          currency_code: nextAccount.currency_code,
+        });
+        const reply = formatTransactionUpdatedReply({
+          kind: tx.kind,
+          amount: nextAmount,
+          currency: nextAccount.currency_code,
+          accountName: nextAccount.name,
+          categoryName: nextCategory.name,
+          dateISO: nextDateISO,
+          note: nextNote,
+          conversion: conversionInfo,
+        });
+        return { reply, dataText: reply, updatedTransactionId: tx.id, didMutate: true };
+      } catch (error) {
+        const msg = transactionErrorMessage(error);
+        return { reply: msg, dataText: msg };
+      }
+    }
+
+    case "deshacer_movimiento": {
+      const requestedId = typeof rawArgs.transaction_id === "string" && rawArgs.transaction_id.trim() ? rawArgs.transaction_id.trim() : undefined;
+      const op = ctx.findOperation ? await ctx.findOperation(requestedId) : null;
+      if (!op) {
+        const msg = "Solo puedo deshacer movimientos creados por el asistente en las últimas 24 horas.";
+        return { reply: msg, dataText: msg };
+      }
+      if (!isWithin24Hours(op.created_at, ctx.now)) {
+        const msg = "Pasaron más de 24 horas desde que se registró ese movimiento. Eliminalo desde la pantalla de Movimientos.";
+        return { reply: msg, dataText: msg };
+      }
+
+      // Fetch movement details BEFORE deleting so we can name amount, account, and note!
+      const [txRes, accounts] = await Promise.all([
+        ctx.client
+          .from("transactions")
+          .select("id,kind,amount::text,currency_code,account_id,note,occurred_at")
+          .eq("user_id", ctx.userId)
+          .eq("id", op.transaction_id)
+          .maybeSingle(),
+        listOwnAccounts(ctx.client, ctx.userId),
+      ]);
+
+      const tx = txRes.data as {
+        id: string;
+        kind: string;
+        amount: string;
+        currency_code: string;
+        account_id: string | null;
+        note: string | null;
+        occurred_at: string;
+      } | null;
+
+      if (!tx) {
+        const msg = "No encontré ese movimiento (puede que ya haya sido eliminado).";
+        return { reply: msg, dataText: msg };
+      }
+
+      const accountName = tx.account_id ? (accounts.find((a) => a.id === tx.account_id)?.name ?? null) : null;
+
+      // Item 10: If user asks to undo again immediately after an undo (without explicit id), show next movement and ask confirmation!
+      if (!requestedId && ctx.lastToolCalled === "deshacer_movimiento") {
+        const label = tx.kind === "income" ? "ingreso" : "gasto";
+        const accPart = accountName ? ` en ${accountName}` : "";
+        const notePart = tx.note ? ` («${tx.note}»)` : "";
+        const reply = `Acabás de deshacer un movimiento. El siguiente disponible para deshacer es el ${label} de ${formatMoney(decimalToCents(tx.amount), tx.currency_code)}${accPart}${notePart}. ¿Querés deshacerlo también? Respondé «sí» para confirmar o «no» para cancelar.`;
+        return {
+          reply,
+          dataText: reply,
+          pendingAction: {
+            type: "confirm_undo",
+            actionId: randomUUID(),
+            transactionId: tx.id,
+            kind: tx.kind,
+            amount: tx.amount,
+            currency: tx.currency_code,
+            accountName,
+            note: tx.note,
+            dateISO: String(tx.occurred_at).slice(0, 10),
+          },
+        };
+      }
+
+      return finalizeUndo(ctx, {
+        transactionId: tx.id,
+        kind: tx.kind,
+        amount: tx.amount,
+        currency: tx.currency_code,
+        accountName,
+        note: tx.note,
+      });
+    }
+
+    default: {
+      const msg = "Esa acción no está disponible en el asistente.";
+      return { reply: msg, dataText: msg };
+    }
+  }
+}

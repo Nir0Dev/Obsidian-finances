@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { generateVAPIDKeys } from "web-push";
-import { readdir, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { runInNewContext } from "node:vm";
 import test from "node:test";
 import ts from "typescript";
-import { PGlite } from "@electric-sql/pglite";
+import { createMigratedTestDb } from "../helpers/pglite-db.mjs";
 import { validateVapidConfig } from "../../src/features/push/config.ts";
 import { parsePushSubscription, trustedPushEndpoint } from "../../src/features/push/subscription.ts";
 import { describePushError, PushActionError, subscriptionMatchesKey } from "../../src/features/pwa/push-device.ts";
@@ -42,18 +42,7 @@ async function loadTsModule(relativePath, stubs = {}, env = {}) {
 }
 
 async function createMigratedDb() {
-  const db = new PGlite();
-  await db.exec(
-    "create role anon; create role authenticated; create role service_role bypassrls; " +
-    "create schema auth; " +
-    "create function auth.jwt() returns jsonb language sql stable as $$select current_setting('request.jwt.claims',true)::jsonb$$; " +
-    "grant usage on schema auth to authenticated;",
-  );
-  const dir = new URL("../../supabase/migrations/", import.meta.url);
-  for (const name of (await readdir(dir)).filter((n) => n.endsWith(".sql")).sort()) {
-    await db.exec(await readFile(new URL(name, dir), "utf8"));
-  }
-  return db;
+  return createMigratedTestDb();
 }
 
 function makeSupabaseAdapter(db, role = "service_role", jwtSub = null) {

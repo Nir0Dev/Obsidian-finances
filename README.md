@@ -17,6 +17,7 @@ Para usar la aplicación publicada, abrí el sitio e iniciá sesión.
 | Gastos fijos | Vencimientos semanales, mensuales o anuales y registro de pagos como egresos. |
 | Objetivos | Metas independientes o vinculadas a una cuenta, aportes, avance y ahorro mensual sugerido. |
 | Alertas | Bandeja privada de avisos y notificaciones push en navegadores compatibles. |
+| Asistente (piloto) | Chat privado para registrar movimientos y consultar tus finanzas con mensajes comunes. Solo lo ven las cuentas habilitadas. |
 | Ajustes | Métodos de pago, categorías e importación de CSV o Excel con vista previa; también podés exportar tus datos. |
 
 Los aportes a objetivos se registran aparte de los movimientos bancarios. Cuando una meta reserva dinero de una cuenta, esa reserva se refleja en el disponible sin cambiar el saldo de la cuenta.
@@ -26,6 +27,7 @@ Los aportes a objetivos se registran aparte de los movimientos bancarios. Cuando
 - **Interfaz:** Next.js (App Router), React, TypeScript y Tailwind CSS.
 - **Sesiones y datos:** Clerk para autenticación y Supabase/PostgreSQL para persistencia. Las políticas de seguridad por fila limitan el acceso a los datos de cada usuario.
 - **Importes:** se calculan en centavos y los totales se muestran por moneda.
+- **Asistente:** los modelos de OpenRouter interpretan el mensaje; el código valida los datos y los totales se calculan con SQL. La búsqueda por significado usa pgvector.
 
 ## Desarrollo local (opcional)
 
@@ -48,11 +50,25 @@ Abrí [localhost:3000](http://localhost:3000). Para comprobaciones locales podé
 | `src/features/` | Módulos de la aplicación |
 | `src/components/` y `src/lib/` | Componentes y utilidades compartidas |
 | `supabase/migrations/` | Esquema y migraciones |
+| `supabase/rollback/` | Reversión del asistente |
 | `tests/` | Pruebas por funcionalidad |
+
+### Asistente
+
+Está apagado por defecto. Para probarlo hace falta:
+
+1. Una base **local** con las migraciones aplicadas (`supabase start`, con Docker).
+2. `ASSISTANT_ENABLED=1`, `OPENROUTER_API_KEY` y `SUPABASE_SERVICE_ROLE_KEY` en el entorno.
+3. Una fila en `assistant_participants` con el `user_id` de Clerk de la cuenta habilitada.
+
+Cada persona acepta el consentimiento antes de usarlo y tiene un cupo mensual de USD 1. El historial del chat se borra a las 24 horas.
+
+`tests/assistant/benchmark-models.mjs` y `benchmark-semantic.mjs` miden los modelos reales: gastan crédito, usan `OPENROUTER_TEST_API_KEY` y no se ejecutan con `pnpm test`.
 
 ## Despliegue e integraciones
 
 El proyecto de Vercel se llama `obsidian-finances`. El despliegue desde Git está desactivado en [`vercel.json`](vercel.json), por lo que cada publicación se inicia de forma explícita.
 
 - **Clerk.** El webhook `/api/clerk/webhook` recibe `user.created` para inicializar las categorías de las cuentas nuevas. Requiere `CLERK_WEBHOOK_SIGNING_SECRET` y `SUPABASE_SERVICE_ROLE_KEY` del entorno correspondiente.
+- **Asistente.** Requiere `ASSISTANT_ENABLED`, `OPENROUTER_API_KEY` y `SUPABASE_SERVICE_ROLE_KEY`. Sin `ASSISTANT_ENABLED`, `/dashboard/assistant` responde 404.
 - **Tarea diaria.** Vercel invoca `/api/push/cron` a las 12:00 UTC para sincronizar períodos de gastos fijos y procesar avisos. La ruta requiere `CRON_SECRET`, la URL de Supabase y su clave de servicio.

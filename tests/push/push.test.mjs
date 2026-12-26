@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
-import { readdir, readFile } from "node:fs/promises";
 import test from "node:test";
-import { PGlite } from "@electric-sql/pglite";
+import { createMigratedTestDb } from "../helpers/pglite-db.mjs";
 import { parsePushSubscription, trustedPushEndpoint } from "../../src/features/push/subscription.ts";
 
 const endpoint = "https://fcm.googleapis.com/fcm/send/device-test";
@@ -22,13 +21,10 @@ test("push provider URL and JSON validation reject private endpoints, spoofing, 
 });
 
 test("push SQL: ownership, rate limiting, unsynced rollovers, pending payments, and outbox dedup", async () => {
-  const db = new PGlite();
+  const db = await createMigratedTestDb();
   const q = async (sql, params=[]) => (await db.query(sql,params)).rows;
   const value = async (sql,params=[]) => (await q(sql,params))[0]?.v;
   try {
-    await db.exec("create role anon; create role authenticated; create role service_role bypassrls; create schema auth; create function auth.jwt() returns jsonb language sql stable as $$select current_setting('request.jwt.claims',true)::jsonb$$; grant usage on schema auth to authenticated;");
-    const dir = new URL("../../supabase/migrations/", import.meta.url);
-    for (const name of (await readdir(dir)).filter(n=>n.endsWith(".sql")).sort()) await db.exec(await readFile(new URL(name,dir),"utf8"));
     await db.exec("set role authenticated");
     await assert.rejects(q("select * from web_push_subscriptions"),/permission denied/);
     await assert.rejects(q("select web_push_claim()"),/permission denied/);

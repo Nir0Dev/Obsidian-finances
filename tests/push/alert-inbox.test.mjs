@@ -1,17 +1,11 @@
 import assert from "node:assert/strict";
-import { readdir, readFile } from "node:fs/promises";
 import test from "node:test";
-import { PGlite } from "@electric-sql/pglite";
+import { createMigratedTestDb } from "../helpers/pglite-db.mjs";
 
 test("alert inbox migrations: no push config, owner isolation, dedup and payment independence", async () => {
-  const db = new PGlite();
+  const db = await createMigratedTestDb();
   const q = async (sql, params = []) => (await db.query(sql, params)).rows;
   try {
-    await db.exec("create role anon; create role authenticated; create role service_role bypassrls; create schema auth; create function auth.jwt() returns jsonb language sql stable as $$select current_setting('request.jwt.claims',true)::jsonb$$; grant usage on schema auth to authenticated;");
-    const dir = new URL("../../supabase/migrations/", import.meta.url);
-    for (const name of (await readdir(dir)).filter(n => n.endsWith(".sql")).sort()) {
-      await db.exec(await readFile(new URL(name, dir), "utf8"));
-    }
     await db.exec("set role service_role");
     assert.equal((await q("select seed_categories_for('new-user') as n"))[0].n, 18);
     assert.equal((await q("select seed_categories_for('new-user') as n"))[0].n, 0);

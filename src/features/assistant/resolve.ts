@@ -1,0 +1,273 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Account } from "../accounts/accounts.ts";
+import type { Category, CategoryKind } from "../categories/categories.ts";
+import { localDay } from "../planning/planning.ts";
+
+export function foldText(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+const ACCOUNT_ALIASES: Record<string, string[]> = {
+  "mercado pago": ["mp", "mercadopago", "mercado pago"],
+  "efectivo": ["efectivo", "cash", "plata en mano", "billetes"],
+  "banco galicia": ["galicia"],
+  "banco nacion": ["bna", "nacion", "banco nacion"],
+  "banco provincia": ["bapro", "provincia", "cuenta dni"],
+  "santander": ["santander", "rio"],
+  "bbva": ["bbva", "frances"],
+  "brubank": ["brubank", "bru"],
+  "uala": ["uala"],
+  "naranja x": ["naranja", "naranjax", "nx"],
+  "lemon": ["lemon", "lemon cash"],
+  "belo": ["belo"],
+  "prex": ["prex"],
+  "astropay": ["astropay", "astro"],
+  "paypal": ["paypal"],
+  "wise": ["wise"],
+};
+
+function aliasesForAccount(accountName: string): string[] {
+  const folded = foldText(accountName);
+  const aliases = new Set<string>([folded]);
+  // Also add individual distinctive words (length >= 4) excluding generic words like "banco", "cuenta", "tarjeta", "ars", "usd".
+  const generic = new Set(["banco", "cuenta", "tarjeta", "caja", "ahorro", "pesos", "dolares", "ars", "usd", "principal", "personal"]);
+  for (const word of folded.split(/[^a-z0-9]+/)) {
+    if (word.length >= 4 && !generic.has(word)) {
+      aliases.add(word);
+    }
+  }
+  for (const [key, list] of Object.entries(ACCOUNT_ALIASES)) {
+    if (folded.includes(key)) {
+      for (const alias of list) aliases.add(alias);
+    }
+  }
+  return [...aliases];
+}
+
+function containsWholePhrase(haystack: string, phrase: string): boolean {
+  if (!phrase) return false;
+  const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`).test(haystack);
+}
+
+export type AccountResolution =
+  | { status: "resolved"; account: Account }
+  | { status: "missing"; accounts: Account[] }
+  | { status: "ambiguous"; candidates: Account[] };
+
+/**
+ * Resolves an account ONLY if the user actually mentioned it in their own message(s).
+ * Never guesses an account when the user didn't name one.
+ */
+export function resolveAccount(
+  userTexts: string[],
+  accounts: Account[],
+  modelHint?: string | null,
+  preferredCurrency?: "ARS" | "USD" | null,
+): AccountResolution {
+  if (accounts.length === 0) {
+    return { status: "missing", accounts: [] };
+  }
+
+  const foldedUserText = foldText(userTexts.join(" "));
+  if (!foldedUserText) {
+    return { status: "missing", accounts };
+  }
+
+  // Step 1: exact full-name matches in user's own text.
+  const exactMatches = accounts.filter((acc) => containsWholePhrase(foldedUserText, foldText(acc.name)));
+  if (exactMatches.length === 1) {
+    return { status: "resolved", account: exactMatches[0] };
+  }
+  if (exactMatches.length > 1) {
+    // Check if currency disambiguates (e.g. "Brubank" ARS vs "Brubank" USD when user said "USD")
+    if (preferredCurrency) {
+      const byCurrency = exactMatches.filter((a) => a.currency_code === preferredCurrency);
+      if (byCurrency.length === 1) return { status: "resolved", account: byCurrency[0] };
+    }
+    return { status: "ambiguous", candidates: exactMatches };
+  }
+
+  // Step 2: alias / distinctive-word matches in user's own text.
+  const aliasMatches = accounts.filter((acc) =>
+    aliasesForAccount(acc.name).some((alias) => containsWholePhrase(foldedUserText, alias)),
+  );
+
+  if (aliasMatches.length === 1) {
+    return { status: "resolved", account: aliasMatches[0] };
+  }
+
+  if (aliasMatches.length > 1) {
+    // If modelHint matches one of the aliasMatches AND that hint's currency or distinguishing word is in user text
+    if (preferredCurrency) {
+      const byCurrency = aliasMatches.filter((a) => a.currency_code === preferredCurrency);
+      if (byCurrency.length === 1) return { status: "resolved", account: byCurrency[0] };
+    }
+    if (modelHint) {
+      const foldedHint = foldText(modelHint);
+      const hintExact = aliasMatches.filter((a) => foldText(a.name) === foldedHint);
+      // Only accept hint if the distinguishing word of that account is in user text
+      if (hintExact.length === 1 && containsWholePhrase(foldedUserText, foldText(hintExact[0].name))) {
+        return { status: "resolved", account: hintExact[0] };
+      }
+    }
+    return { status: "ambiguous", candidates: aliasMatches };
+  }
+
+  return { status: "missing", accounts };
+}
+
+export type CategoryResolution =
+  | { status: "resolved"; category: Category }
+  | { status: "missing"; categories: Category[] };
+
+const CATEGORY_KEYWORDS: Record<string, string[]> = {
+  comida: ["cafe", "almuerzo", "cena", "desayuno", "merienda", "restaurant", "restaurante", "pizza", "empanadas", "hamburguesa", "delivery", "rappi", "pedidosya", "medialunas", "panaderia", "helado", "bar", "birra", "cerveza"],
+  supermercado: ["super", "supermercado", "verduleria", "carniceria", "almacen", "dia", "coto", "carrefour", "jumbo", "disco", "chango", "compras del super"],
+  transporte: ["subte", "colectivo", "bondi", "tren", "uber", "cabify", "didi", "taxi", "nafta", "combustible", "peaje", "estacionamiento", "sube"],
+  salud: ["farmacia", "medico", "dentista", "obra social", "prepaga", "remedios", "medicamentos", "clinica", "turno medico"],
+  servicios: ["luz", "gas", "agua", "internet", "celular", "telefono", "fibertel", "personal", "movistar", "claro", "edenor", "edesur", "metrogas", "aysa", "expensas"],
+  vivienda: ["alquiler", "expensas", "inmobiliaria", "departamento", "casa"],
+  entretenimiento: ["cine", "recital", "teatro", "juego", "steam", "playstation", "salida", "boliche", "entradas"],
+  suscripciones: ["netflix", "spotify", "youtube", "disney", "hbo", "max", "prime", "icloud", "chatgpt", "suscripcion"],
+  ropa: ["ropa", "zapatillas", "remera", "pantalon", "campera", "indumentaria", "zapatos"],
+  educacion: ["curso", "facultad", "universidad", "libro", "libros", "cuota colegio", "clases"],
+  sueldo: ["sueldo", "salario", "aguinaldo", "haberes", "nomina"],
+  freelance: ["freelance", "cliente", "factura", "proyecto", "honorarios", "consultoria"],
+};
+
+export function resolveCategory(
+  kind: CategoryKind,
+  categories: Category[],
+  modelCategoryName?: string | null,
+  noteOrText?: string | null,
+  similarCategoryId?: string | null,
+): CategoryResolution {
+  const valid = categories.filter((c) => c.kind === kind);
+  if (valid.length === 0) return { status: "missing", categories: [] };
+
+  // 1. Exact or normalized match on model's chosen category name.
+  if (modelCategoryName) {
+    const foldedHint = foldText(modelCategoryName);
+    const exact = valid.find((c) => foldText(c.name) === foldedHint);
+    if (exact) return { status: "resolved", category: exact };
+    const partial = valid.find((c) => foldText(c.name).includes(foldedHint) || foldedHint.includes(foldText(c.name)));
+    if (partial) return { status: "resolved", category: partial };
+  }
+
+  // 2. Similar historical movement category if valid for this kind.
+  if (similarCategoryId) {
+    const similar = valid.find((c) => c.id === similarCategoryId);
+    if (similar) return { status: "resolved", category: similar };
+  }
+
+  // 3. Keyword match on note / user text.
+  if (noteOrText) {
+    const foldedText = foldText(noteOrText);
+    for (const category of valid) {
+      if (containsWholePhrase(foldedText, foldText(category.name))) {
+        return { status: "resolved", category };
+      }
+    }
+    for (const [group, keywords] of Object.entries(CATEGORY_KEYWORDS)) {
+      if (keywords.some((kw) => containsWholePhrase(foldedText, kw))) {
+        const matched = valid.find((c) => foldText(c.name).includes(group));
+        if (matched) return { status: "resolved", category: matched };
+      }
+    }
+  }
+
+  // 4. Fallback to "Otros" / "Otros gastos" / "Otros ingresos" if present.
+  const fallback = valid.find((c) => foldText(c.name).startsWith("otro"));
+  if (fallback) return { status: "resolved", category: fallback };
+
+  return { status: "missing", categories: valid };
+}
+
+export type StrictDateResolution =
+  | { ok: true; dateISO: string }
+  | { ok: false; raw: string };
+
+export function parseStrictDateISO(rawDate: string | null | undefined, now: Date): StrictDateResolution {
+  const today = localDay(now);
+  if (!rawDate || !rawDate.trim()) return { ok: true, dateISO: today };
+  const folded = foldText(rawDate);
+  if (folded === "hoy") return { ok: true, dateISO: today };
+  if (folded === "ayer") {
+    const d = new Date(`${today}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() - 1);
+    return { ok: true, dateISO: d.toISOString().slice(0, 10) };
+  }
+  if (folded === "anteayer") {
+    const d = new Date(`${today}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() - 2);
+    return { ok: true, dateISO: d.toISOString().slice(0, 10) };
+  }
+
+  // YYYY-MM-DD
+  if (/^\d{4}-\d{2}-\d{2}$/.test(folded)) {
+    const parsed = new Date(`${folded}T12:00:00Z`);
+    if (Number.isFinite(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === folded) {
+      return { ok: true, dateISO: folded };
+    }
+    return { ok: false, raw: rawDate };
+  }
+
+  // DD/MM/YYYY or DD/MM
+  const dmy = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/.exec(folded);
+  if (dmy) {
+    const day = Number(dmy[1]);
+    const month = Number(dmy[2]);
+    const year = dmy[3] ? (dmy[3].length === 2 ? 2000 + Number(dmy[3]) : Number(dmy[3])) : Number(today.slice(0, 4));
+    const candidate = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    const parsed = new Date(`${candidate}T12:00:00Z`);
+    if (Number.isFinite(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === candidate) {
+      return { ok: true, dateISO: candidate };
+    }
+    return { ok: false, raw: rawDate };
+  }
+
+  return { ok: false, raw: rawDate };
+}
+
+export function resolveDateISO(rawDate: string | null | undefined, now: Date): string {
+  const res = parseStrictDateISO(rawDate, now);
+  return res.ok ? res.dateISO : localDay(now);
+}
+
+export function isWithin24Hours(createdAtIso: string, now: Date): boolean {
+  const createdMs = Date.parse(createdAtIso);
+  if (!Number.isFinite(createdMs)) return false;
+  const diffMs = now.getTime() - createdMs;
+  return diffMs >= 0 && diffMs <= 24 * 60 * 60 * 1000;
+}
+
+export async function findPotentialDuplicate(
+  client: SupabaseClient,
+  userId: string,
+  params: { kind: CategoryKind; amount: string; accountId: string; dateISO: string },
+): Promise<{ id: string; note: string | null; occurred_at: string } | null> {
+  const from = `${params.dateISO}T00:00:00-03:00`;
+  const nextDate = new Date(`${params.dateISO}T12:00:00Z`);
+  nextDate.setUTCDate(nextDate.getUTCDate() + 1);
+  const to = `${nextDate.toISOString().slice(0, 10)}T00:00:00-03:00`;
+
+  const { data, error } = await client
+    .from("transactions")
+    .select("id,note,occurred_at")
+    .eq("user_id", userId)
+    .eq("kind", params.kind)
+    .eq("account_id", params.accountId)
+    .eq("amount", params.amount)
+    .gte("occurred_at", from)
+    .lt("occurred_at", to)
+    .limit(1);
+
+  if (error || !data || data.length === 0) return null;
+  return data[0] as { id: string; note: string | null; occurred_at: string };
+}

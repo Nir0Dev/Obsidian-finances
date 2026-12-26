@@ -6,6 +6,7 @@ import { DashboardNav } from "@/components/dashboard-nav";
 import { DropdownGuard } from "@/components/dropdown-guard";
 import { AlertsShortcut, DashboardAlertsShortcut } from "@/features/alerts/alerts-shortcut";
 import { UnassignedMovementsAlert } from "@/features/alerts/unassigned-movements-alert";
+import { isAssistantParticipant } from "@/features/assistant/server";
 import "./navigation.css";
 import "./dropdowns.css";
 
@@ -21,6 +22,7 @@ export default function DashboardLayout({ children }: Readonly<{ children: React
 
 async function PrivateDashboardLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const { userId } = await auth.protect();
+  const showAssistant = await isAssistantParticipant(userId);
 
   return (
     <div className="mx-auto flex min-h-screen max-w-[1600px] flex-col lg:mx-0 lg:grid lg:max-w-none lg:grid-cols-[218px_minmax(0,1fr)]">
@@ -36,7 +38,7 @@ async function PrivateDashboardLayout({ children }: Readonly<{ children: React.R
             <div className="lg:hidden"><AuthControls /></div>
           </div>
         </div>
-        <DashboardNav />
+        <DashboardNav showAssistant={showAssistant} />
         <div className="account-menu-position dashboard-desktop-account hidden lg:block">
           <AuthControls />
         </div>

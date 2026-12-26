@@ -13,6 +13,7 @@ export type FixedPaymentDetails = {
 };
 export type Transaction = { id: string; kind: TransactionKind; amount: string; currency_code: string; account_id: string | null; category_id: string; note: string | null; occurred_at: string; created_at: string; fixed_expense_id?: string | null; fixed_payment_details?: FixedPaymentDetails | null };
 export type TransactionInput = {
+  id?: string;
   kind: TransactionKind;
   amount: string;
   account_id: string;
@@ -107,6 +108,7 @@ async function checkedPayload(
   input: TransactionInput,
   resolveQuote?: () => Promise<ConversionQuote | null>,
 ): Promise<{
+  id?: string;
   kind: TransactionKind;
   amount: string;
   account_id: string;
@@ -138,6 +140,7 @@ async function checkedPayload(
   }
 
   return {
+    ...(input.id ? { id: input.id } : {}),
     kind: input.kind,
     amount,
     account_id: input.account_id,
@@ -195,14 +198,15 @@ export async function createOwnTransaction(
   userId: string,
   input: TransactionInput,
   resolveQuote?: () => Promise<ConversionQuote | null>,
-): Promise<void> {
+): Promise<string> {
   const payload = await checkedPayload(client, userId, input, resolveQuote);
   if (payload.kind === "expense") {
     const balance = await spendableBalance(client, userId, payload.account_id);
     if (balance !== null && expenseExceedsBalance(decimalToCents(payload.amount), balance, payload.account_id)) throw new TransactionDataError("insufficient_balance");
   }
-  const { error } = await client.from("transactions").insert(payload);
+  const { data, error } = await client.from("transactions").insert(payload).select("id").maybeSingle();
   if (error) throw new TransactionDataError(error.code);
+  return (data as { id?: string } | null)?.id ?? payload.id ?? "";
 }
 
 export async function updateOwnTransaction(client: SupabaseClient, userId: string, id: string, input: TransactionInput): Promise<void> {

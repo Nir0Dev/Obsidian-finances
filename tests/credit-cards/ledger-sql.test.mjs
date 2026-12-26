@@ -1,22 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readFile, readdir } from "node:fs/promises";
-import { PGlite } from "@electric-sql/pglite";
+import { createMigratedTestDb } from "../helpers/pglite-db.mjs";
 
 test("credit cards: aislamiento real por rol, cierres, conciliación 300/310, pagos atómicos y reversión intacta", async () => {
-  const db = new PGlite();
+  const db = await createMigratedTestDb();
   const q = async (sql, params = []) => (await db.query(sql, params)).rows;
   const one = async (sql, params = []) => (await q(sql, params))[0];
   const login = async (sub) => q("select set_config('request.jwt.claims',$1,false)", [JSON.stringify({sub,role:"authenticated"})]);
   const call = async (op, payload, id = randomUUID()) => (await one("select public.credit_card_command($1,$2,$3::jsonb) result", [op, id, JSON.stringify(payload)])).result;
   const config = {name:"Visa principal", bank:"Banco ficticio", network:"visa", last_four:"0123", currency_code:"ARS", credit_limit:"300", tracking_from:"2020-01-01", closing_day:"25", due_day:"5"};
   try {
-    await db.exec(`create role anon; create role authenticated; create role service_role bypassrls; create schema auth;
-      create function auth.jwt() returns jsonb language sql stable as $$select nullif(current_setting('request.jwt.claims',true),'')::jsonb$$;
-      grant usage on schema auth to authenticated;`);
-    const base = new URL("../../supabase/migrations/", import.meta.url);
-    for (const name of (await readdir(base)).filter(n => n.endsWith(".sql")).sort()) await db.exec(await readFile(new URL(name,base),"utf8"));
     await db.exec("set role authenticated"); await login("user_a");
     const src=(await one("insert into accounts(name,kind,currency_code,opening_balance) values('Principal','bank','ARS',1000) returning id")).id;
     const usd=(await one("insert into accounts(name,kind,currency_code) values('USD','bank','USD') returning id")).id;
