@@ -1,37 +1,97 @@
 "use client";
 
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { Surface } from "@/components/surface";
 import {
   acceptAssistantConsentAction,
-  revokeAssistantConsentAction,
+  correctAssistantMovementAction,
   sendAssistantMessageAction,
   undoAssistantTransactionAction,
 } from "./actions";
-import { AssistantMemories } from "./assistant-memories";
-import type { AssistantMemorySummary } from "./memories";
-import type { AssistantUsageSummary, StoredAssistantMessage } from "./server";
+import { AssistantCards } from "./assistant-cards";
+import { AssistantComposer } from "./assistant-composer";
+import { AssistantConsentList } from "./assistant-consent-copy";
+import { AssistantMessageItem, type DisplayAssistantMessage } from "./assistant-message";
+import { AssistantVoiceRecorder } from "./assistant-voice-recorder";
+import { quickBoxDisplayReply, selectQuickBoxView } from "./quick-box";
+import type {
+  AssistantChatOptions,
+  AssistantUsageSummary,
+  StoredAssistantMessage,
+} from "./server";
 
-type AssistantChatProps = {
+const SUGGESTIONS = [
+  "¿Cuáles son mis saldos?",
+  "¿Cuánto gasté este mes por categoría?",
+  "¿Qué gastos fijos vencen pronto?",
+  "¿Cómo van mis objetivos de ahorro?",
+] as const;
+
+const DAY_ISO_FORMAT = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "America/Argentina/Buenos_Aires",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+const DAY_LABEL_FORMAT = new Intl.DateTimeFormat("es-AR", {
+  timeZone: "America/Argentina/Buenos_Aires",
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+});
+
+function messageDayKey(iso: string): string {
+  const date = new Date(iso);
+  if (!Number.isFinite(date.valueOf())) return "";
+  return DAY_ISO_FORMAT.format(date);
+}
+
+function formatDaySeparator(dayKey: string): string {
+  const now = new Date();
+  const todayKey = DAY_ISO_FORMAT.format(now);
+  if (dayKey === todayKey) return "Hoy";
+  const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  if (dayKey === DAY_ISO_FORMAT.format(yesterday)) return "Ayer";
+  const parsed = new Date(`${dayKey}T12:00:00-03:00`);
+  if (!Number.isFinite(parsed.valueOf())) return dayKey;
+  const raw = DAY_LABEL_FORMAT.format(parsed);
+  return raw.charAt(0).toUpperCase() + raw.slice(1);
+}
+
+export type AssistantChatProps = {
   consented: boolean;
   initialMessages: StoredAssistantMessage[];
   initialUsage: AssistantUsageSummary;
-  initialMemories: AssistantMemorySummary;
+  initialChatOptions?: AssistantChatOptions;
+  variant?: "page" | "panel" | "mini";
+  sessionStartIndex?: number;
+  onRequestExpand?: () => void;
+  onConsentAccepted?: () => void;
 };
 
 export function AssistantChat({
   consented,
   initialMessages,
   initialUsage,
-  initialMemories,
+  initialChatOptions,
+  variant = "page",
+  sessionStartIndex = 0,
+  onRequestExpand,
+  onConsentAccepted,
 }: AssistantChatProps) {
+  const router = useRouter();
   const [hasConsent, setHasConsent] = useState(consented);
   const [messages, setMessages] = useState<StoredAssistantMessage[]>(initialMessages);
+  const [optimisticMsg, setOptimisticMsg] = useState<DisplayAssistantMessage | null>(null);
   const [usage, setUsage] = useState<AssistantUsageSummary>(initialUsage);
-  const [memories, setMemories] = useState<AssistantMemorySummary>(initialMemories);
+  const [chatOptions, setChatOptions] = useState<AssistantChatOptions | undefined>(initialChatOptions);
   const [input, setInput] = useState("");
-  const [pendingRequest, setPendingRequest] = useState<{ text: string; requestId: string } | null>(null);
+  const [localTranscriptNotice, setLocalTranscriptNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [showJumpToBottom, setShowJumpToBottom] = useState(false);
   const [undoneIds, setUndoneIds] = useState<Set<string>>(() => {
     const deleted = new Set<string>();
     for (const m of initialMessages) {
@@ -41,17 +101,103 @@ export function AssistantChat({
   });
   const [isPending, startTransition] = useTransition();
 
+  // Sync external session updates (e.g. consent revoked in Settings or reloaded after accepting in panel).
+  const [prevConsentedProp, setPrevConsentedProp] = useState(consented);
+  const [prevInitialMessages, setPrevInitialMessages] = useState(initialMessages);
+  const [prevInitialOptions, setPrevInitialOptions] = useState(initialChatOptions);
+  if (prevConsentedProp !== consented) {
+    setPrevConsentedProp(consented);
+    setHasConsent(consented);
+    if (!consented) {
+      setMessages([]);
+      setOptimisticMsg(null);
+      setChatOptions(undefined);
+      setInput("");
+      setError(null);
+    }
+  }
+  if (prevInitialMessages !== initialMessages) {
+    setPrevInitialMessages(initialMessages);
+    if (consented) setMessages(initialMessages);
+  }
+  if (prevInitialOptions !== initialChatOptions) {
+    setPrevInitialOptions(initialChatOptions);
+    if (consented) setChatOptions(initialChatOptions);
+  }
+
   const listRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const isNearBottomRef = useRef(true);
+  const prevCountRef = useRef(initialMessages.length);
+  const actionLockRef = useRef(false);
+
+  const displayMessages: DisplayAssistantMessage[] = optimisticMsg
+    ? [...messages, optimisticMsg]
+    : messages;
+
+  const latestMovementCardMsgId = new Map<string, string>();
+  for (const m of messages) {
+    if (m.role !== "assistant") continue;
+    for (const card of m.metadata?.cards ?? []) {
+      if (card.type === "movement") {
+        latestMovementCardMsgId.set(card.transactionId, m.id);
+      }
+    }
+  }
 
   const lastMessage = messages.at(-1);
-  const lastMessageId = lastMessage?.id;
-  // Keep the newest message in view, both on load and after each reply.
-  useEffect(() => {
-    const list = listRef.current;
-    if (list) list.scrollTop = list.scrollHeight;
-  }, [lastMessageId, hasConsent]);
+  const activePending =
+    !optimisticMsg && lastMessage?.role === "assistant"
+      ? lastMessage.metadata?.pendingAction
+      : null;
 
-  const activePending = lastMessage?.role === "assistant" ? lastMessage.metadata?.pendingAction : null;
+  function scrollToBottom(behavior: ScrollBehavior = "auto") {
+    const list = listRef.current;
+    if (!list) return;
+    list.scrollTo({ top: list.scrollHeight, behavior });
+    isNearBottomRef.current = true;
+    setShowJumpToBottom(false);
+  }
+
+  function handleListScroll() {
+    const list = listRef.current;
+    if (!list) return;
+    const distance = list.scrollHeight - list.scrollTop - list.clientHeight;
+    const nearBottom = distance < 72;
+    isNearBottomRef.current = nearBottom;
+    if (nearBottom) setShowJumpToBottom(false);
+  }
+
+  // Initial scroll to bottom on mount or when consent is accepted.
+  useEffect(() => {
+    if (!hasConsent) return;
+    scrollToBottom("auto");
+  }, [hasConsent]);
+
+  // Smart scroll when messages or optimistic message change.
+  useEffect(() => {
+    const total = displayMessages.length;
+    if (variant === "mini") {
+      // In the quick box, always show the BEGINNING of a newly arrived reply!
+      if (listRef.current) listRef.current.scrollTop = 0;
+      prevCountRef.current = total;
+      return;
+    }
+    if (total > prevCountRef.current || optimisticMsg?.optimisticStatus === "sending") {
+      if (isNearBottomRef.current || optimisticMsg?.optimisticStatus === "sending") {
+        scrollToBottom("auto");
+      } else {
+        setShowJumpToBottom(true);
+      }
+    }
+    prevCountRef.current = total;
+  }, [displayMessages.length, optimisticMsg?.optimisticStatus, variant]);
+
+  function focusComposer() {
+    requestAnimationFrame(() => {
+      inputRef.current?.focus();
+    });
+  }
 
   function handleAcceptConsent() {
     setError(null);
@@ -63,47 +209,53 @@ export function AssistantChat({
           return;
         }
         setHasConsent(true);
+        onConsentAccepted?.();
+        router.refresh();
+        focusComposer();
       } catch {
         setError("Se perdió la conexión al activar el asistente. Intentá nuevamente.");
       }
     });
   }
 
-  function handleRevokeConsent() {
-    setError(null);
-    startTransition(async () => {
-      try {
-        const res = await revokeAssistantConsentAction();
-        if (!res.ok) {
-          setError(res.error ?? "No pudimos retirar tu consentimiento.");
-          return;
-        }
-        setHasConsent(false);
-        setMessages([]);
-        setMemories({ categoryRules: [], defaultAccounts: [], concepts: [] });
-      } catch {
-        setError("Se perdió la conexión al retirar tu consentimiento. Intentá nuevamente.");
-      }
-    });
-  }
-
-  function sendText(textToSend: string) {
+  function sendText(textToSend: string, retryRequestId?: string) {
     const trimmed = textToSend.trim();
-    if (!trimmed || isPending) return;
-    // Reuse requestId ONLY when retrying the exact same text; any modified text gets a fresh UUID.
-    const reqId = pendingRequest && pendingRequest.text === trimmed ? pendingRequest.requestId : crypto.randomUUID();
-    setPendingRequest({ text: trimmed, requestId: reqId });
+    if (!trimmed || isPending || actionLockRef.current) return;
+    actionLockRef.current = true;
+
+    const reqId = retryRequestId ?? crypto.randomUUID();
+    const isRetryingOptimistic = Boolean(retryRequestId && optimisticMsg?.failedRequestId === retryRequestId);
+
     setError(null);
+    setLocalTranscriptNotice(null);
+    if (!isRetryingOptimistic && textToSend === input) {
+      setInput("");
+    }
+
+    setOptimisticMsg({
+      id: `optimistic-${reqId}`,
+      role: "user",
+      content: trimmed,
+      created_at: new Date().toISOString(),
+      metadata: {},
+      optimisticStatus: "sending",
+      failedRequestId: reqId,
+    });
+
     startTransition(async () => {
       try {
         const res = await sendAssistantMessageAction(trimmed, reqId);
         if (!res.ok) {
           setError(res.error ?? "No pudimos enviar el mensaje.");
           if (res.usage) setUsage(res.usage);
+          setOptimisticMsg((prev) =>
+            prev && prev.failedRequestId === reqId
+              ? { ...prev, optimisticStatus: "failed" }
+              : prev,
+          );
           return;
         }
-        setInput("");
-        setPendingRequest(null);
+        setOptimisticMsg(null);
         if (res.messages) {
           setMessages(res.messages);
           const deleted = new Set(undoneIds);
@@ -113,22 +265,25 @@ export function AssistantChat({
           setUndoneIds(deleted);
         }
         if (res.usage) setUsage(res.usage);
-        if (res.memories) setMemories(res.memories);
+        if (res.chatOptions) setChatOptions(res.chatOptions);
+        router.refresh();
+        focusComposer();
       } catch {
-        setError(
-          "Se perdió la conexión al esperar la respuesta. Conservamos tu mensaje para que puedas reintentar sin duplicar movimientos.",
+        setError("Se perdió la conexión. Podés reintentar sin duplicar movimientos.");
+        setOptimisticMsg((prev) =>
+          prev && prev.failedRequestId === reqId
+            ? { ...prev, optimisticStatus: "failed" }
+            : prev,
         );
+      } finally {
+        actionLockRef.current = false;
       }
     });
   }
 
-  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    sendText(input);
-  }
-
   function handleUndo(transactionId: string) {
-    if (isPending) return;
+    if (isPending || actionLockRef.current) return;
+    actionLockRef.current = true;
     setError(null);
     startTransition(async () => {
       try {
@@ -140,155 +295,327 @@ export function AssistantChat({
         setUndoneIds((prev) => new Set(prev).add(transactionId));
         if (res.messages) setMessages(res.messages);
         if (res.usage) setUsage(res.usage);
-        if (res.memories) setMemories(res.memories);
+        if (res.chatOptions) setChatOptions(res.chatOptions);
+        router.refresh();
+        focusComposer();
       } catch {
         setError("Se perdió la conexión al deshacer el movimiento. Intentá nuevamente.");
+      } finally {
+        actionLockRef.current = false;
+      }
+    });
+  }
+
+  function handleCorrectMovement(correction: {
+    transactionId: string;
+    categoryId?: string;
+    accountId?: string;
+  }) {
+    if (isPending || actionLockRef.current) return;
+    actionLockRef.current = true;
+    setError(null);
+    startTransition(async () => {
+      try {
+        const res = await correctAssistantMovementAction(correction);
+        if (!res.ok) {
+          setError(res.error ?? "No pudimos corregir el movimiento.");
+          return;
+        }
+        if (res.messages) setMessages(res.messages);
+        if (res.usage) setUsage(res.usage);
+        if (res.chatOptions) setChatOptions(res.chatOptions);
+        router.refresh();
+        focusComposer();
+      } catch {
+        setError("Se perdió la conexión al corregir el movimiento. Intentá nuevamente.");
+      } finally {
+        actionLockRef.current = false;
       }
     });
   }
 
   if (!hasConsent) {
-    return (
-      <Surface className="mt-6 max-w-2xl p-6">
-        <h2 className="text-lg font-medium text-[var(--ink)]">Activación y privacidad del asistente</h2>
-        <p className="mt-3 text-sm leading-relaxed text-[var(--muted)]">
-          El asistente interpreta tus mensajes en lenguaje natural para registrar gastos e ingresos y consultar tus
-          saldos, movimientos, tarjetas, vencimientos y objetivos. Todos los totales y saldos se calculan con SQL en tu
-          propia base.
-        </p>
-        <ul className="mt-4 list-disc space-y-2 pl-5 text-sm text-[var(--muted)]">
-          <li>
-            <strong className="text-[var(--ink)]">Qué se envía a OpenRouter en cada mensaje:</strong> el texto que
-            escribís, los nombres de tus cuentas y categorías, y los últimos mensajes de la conversación (hasta 6
-            mensajes recientes, que pueden incluir importes mencionados en el chat). Si pedís interpretar tus datos o
-            hace falta combinar varias consultas, el modelo también recibe un resumen de los resultados de SQL, con
-            importes, monedas, cantidades y los filtros de la consulta.
-            Para generar los vectores de búsqueda por significado, el texto que se envía a OpenRouter se limita a las
-            notas y categorías de los movimientos y los nombres de los objetivos y gastos fijos.
-          </li>
-          <li>
-            <strong className="text-[var(--ink)]">Proveedores con retención cero (ZDR):</strong> CoreWeave, DeepInfra,
-            Groq, Parasail, Together y Fireworks, con política de no recolección de datos y sin usar el servicio directo
-            de DeepSeek.
-          </li>
-          <li>
-            <strong className="text-[var(--ink)]">Retención:</strong> el historial del chat se borra automáticamente a
-            las 24 horas. Lo que guardes en «Lo que recuerdo» (comercios, cuentas habituales y conceptos) se conserva
-            hasta que lo borres o retires tu consentimiento, y se aplica solo en el código de la app sin enviarse a la
-            IA.
-          </li>
-          <li>
-            <strong className="text-[var(--ink)]">Revocación:</strong> podés retirar tu consentimiento en cualquier
-            momento desde esta misma pantalla; al hacerlo se eliminan tus mensajes, recuerdos y vectores del asistente
-            sin tocar tus movimientos.
-          </li>
-        </ul>
-        {error && (
-          <p role="alert" className="mt-4 text-sm text-[var(--negative)]">
-            {error}
+    if (variant === "mini") {
+      return (
+        <div className="flex flex-col gap-3 p-4">
+          <p className="text-[13px] leading-relaxed text-[var(--muted)]">
+            Para usar el asistente necesitás revisar y aceptar las condiciones de privacidad vigentes.
           </p>
-        )}
-        <button
-          type="button"
-          onClick={handleAcceptConsent}
-          disabled={isPending}
-          className="button-primary mt-5 min-h-11 px-5"
-        >
-          {isPending ? "Activando…" : "Aceptar y activar asistente"}
-        </button>
-      </Surface>
+          <button
+            type="button"
+            onClick={() => onRequestExpand?.()}
+            className="button-primary min-h-11 w-full px-4 text-xs"
+          >
+            Revisar y activar
+          </button>
+        </div>
+      );
+    }
+    return (
+      <div className={variant === "panel" ? "min-h-0 flex-1 overflow-y-auto p-4" : ""}>
+        <Surface className={variant === "page" ? "mt-4 max-w-2xl p-5 sm:p-6" : "p-5"}>
+          <h2 className="text-lg font-semibold text-[var(--ink)]">Activación y privacidad del asistente</h2>
+          <p className="mt-2.5 text-sm leading-relaxed text-[var(--muted)]">
+            El asistente interpreta tus mensajes para registrar gastos e ingresos y consultar tus saldos, movimientos,
+            tarjetas, vencimientos y objetivos. Todos los totales y saldos se calculan con SQL en tu propia base.
+          </p>
+          <div className="mt-4">
+            <AssistantConsentList />
+          </div>
+          {error && (
+            <p role="alert" className="mt-4 text-sm text-[var(--negative)]">
+              {error}
+            </p>
+          )}
+          <button
+            type="button"
+            onClick={handleAcceptConsent}
+            disabled={isPending}
+            className="button-primary mt-5 min-h-11 px-5"
+          >
+            {isPending ? "Activando…" : "Aceptar y activar asistente"}
+          </button>
+        </Surface>
+      </div>
     );
   }
 
-  const usagePct = Math.min(100, usage.budgetUsd > 0 ? (usage.costUsd / usage.budgetUsd) * 100 : 0);
+  const usagePct = usage.budgetUsd > 0 ? (usage.costUsd / usage.budgetUsd) * 100 : 0;
+  const showQuotaNotice = usage.exhausted || usagePct >= 80;
+  const isMini = variant === "mini";
+
+  const quickView = isMini
+    ? selectQuickBoxView(messages, sessionStartIndex, optimisticMsg)
+    : null;
+
+  const containerClass =
+    variant === "page"
+      ? "flex h-[calc(100dvh-var(--dashboard-nav-height,92px)-10.5rem)] min-h-[340px] flex-col overflow-hidden rounded-[18px] border border-[var(--line)] bg-[var(--panel)] shadow-[0_4px_18px_rgb(0_0_0/.055)] lg:h-[calc(100dvh-8.5rem)]"
+      : variant === "mini"
+        ? "flex max-h-[min(60dvh,420px)] flex-col overflow-hidden bg-[var(--panel)]"
+        : "flex h-full min-h-0 flex-col overflow-hidden bg-[var(--panel)]";
 
   return (
-    <div className="mt-6 grid gap-4">
-      <Surface className="flex flex-wrap items-center justify-between gap-4 p-4">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center justify-between gap-2 text-xs text-[var(--muted)]">
-            <span>Consumo del mes ({usage.month})</span>
-            <span className="tabular-nums text-[var(--ink)]">
-              USD {usage.costUsd.toFixed(4)} / USD {usage.budgetUsd.toFixed(2)}
-            </span>
-          </div>
-          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--line)]">
-            <div
-              className="h-full rounded-full bg-[var(--action)] transition-all"
-              style={{ width: `${usagePct}%` }}
-            />
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={handleRevokeConsent}
-          disabled={isPending}
-          className="text-xs text-[var(--muted)] underline hover:text-[var(--ink)]"
+    <div className={containerClass}>
+      {showQuotaNotice && (
+        <div
+          role="status"
+          className={`flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] px-4 py-2 text-xs ${
+            usage.exhausted
+              ? "bg-[var(--negative)]/12 text-[var(--ink)]"
+              : "bg-[var(--accent-soft)] text-[var(--ink)]"
+          }`}
         >
-          Retirar consentimiento
-        </button>
-      </Surface>
-
-      {usage.exhausted && (
-        <Surface className="border border-[var(--negative)]/40 p-4">
-          <p role="status" className="text-sm text-[var(--ink)]">
-            El asistente está pausado porque alcanzaste tu cupo mensual de USD {usage.budgetUsd.toFixed(2)}. Se vuelve a
-            habilitar el <strong>{usage.resetDateLabel}</strong>.
-          </p>
-        </Surface>
+          <span>
+            {usage.exhausted ? (
+              <>
+                Alcanzaste tu cupo mensual (USD {usage.budgetUsd.toFixed(2)}). Se renueva el{" "}
+                <strong>{usage.resetDateLabel}</strong>.
+              </>
+            ) : (
+              <>
+                Llevás usado el {Math.min(99, Math.round(usagePct))}% de tu cupo mensual (USD{" "}
+                {usage.costUsd.toFixed(2)} / USD {usage.budgetUsd.toFixed(2)}).
+              </>
+            )}
+          </span>
+          <Link
+            href="/dashboard/settings#asistente"
+            className="font-medium text-[var(--action)] underline"
+          >
+            Ver consumo
+          </Link>
+        </div>
       )}
 
-      <Surface className="flex min-h-[420px] flex-col justify-between p-4 sm:p-6">
-        <div ref={listRef} className="flex flex-col gap-3 overflow-y-auto pr-1" style={{ maxHeight: "55vh" }}>
-          {messages.length === 0 ? (
-            <p className="text-sm text-[var(--muted)]">
-              Probá escribiendo algo como «Gasté 5000 en café con Mercado Pago», «¿Cuánto gasté en Comida este mes?» o
-              «Decime mis saldos».
+      {isMini && quickView ? (
+        <div
+          ref={listRef}
+          className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 py-2.5"
+        >
+          {quickView.mode === "empty" && (
+            <p className="text-[13px] leading-snug text-[var(--muted)]">
+              Hola, ¿qué anotamos?
             </p>
-          ) : (
-            messages.map((msg) => {
-              const createdTxId = msg.role === "assistant" ? msg.metadata?.createdTransactionId : undefined;
-              const canUndo = Boolean(createdTxId && !undoneIds.has(createdTxId));
-              return (
-                <div
-                  key={msg.id}
-                  className={`max-w-[85%] rounded-xl px-4 py-3 text-sm whitespace-pre-wrap ${
-                    msg.role === "user"
-                      ? "ml-auto bg-[var(--action)] text-[var(--action-ink)]"
-                      : "mr-auto border border-[var(--line)] bg-[var(--canvas)] text-[var(--ink)]"
-                  }`}
+          )}
+
+          {quickView.userMessage && !quickView.assistantMessage && (
+            <div data-assistant-entry="user" className="flex flex-col items-end gap-1">
+              <div
+                className={`max-w-[90%] rounded-xl px-3 py-1.5 text-xs leading-snug whitespace-pre-wrap ${
+                  quickView.userMessage.optimisticStatus === "failed"
+                    ? "border border-[var(--negative)]/60 bg-[var(--negative)]/15 text-[var(--ink)]"
+                    : "bg-[var(--action)] text-[var(--action-ink)]"
+                }`}
+              >
+                {quickView.userMessage.content}
+              </div>
+              {quickView.userMessage.optimisticStatus === "failed" && quickView.userMessage.failedRequestId && (
+                <button
+                  type="button"
+                  onClick={() => sendText(quickView.userMessage!.content, quickView.userMessage!.failedRequestId!)}
+                  disabled={isPending || usage.exhausted}
+                  className="inline-flex min-h-9 items-center rounded-lg border border-[var(--line)] px-2.5 text-xs font-medium text-[var(--ink)] hover:border-[var(--action)]"
                 >
-                  <p>{msg.content}</p>
-                  {canUndo && createdTxId && (
-                    <div className="mt-2.5 flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleUndo(createdTxId)}
-                        disabled={isPending}
-                        className="rounded-md border border-[var(--line)] px-3 py-1 text-xs font-medium text-[var(--ink)] hover:border-[var(--action)]"
-                      >
-                        Deshacer
-                      </button>
-                    </div>
-                  )}
-                </div>
-              );
-            })
+                  Reintentar
+                </button>
+              )}
+            </div>
+          )}
+
+          {quickView.assistantMessage && (
+            <div data-assistant-entry="assistant" className="flex flex-col gap-1">
+              <p className="text-[13px] leading-snug whitespace-pre-wrap text-[var(--ink)]">
+                {quickView.canTruncate && quickView.truncatedText
+                  ? quickView.truncatedText
+                  : quickBoxDisplayReply(quickView.assistantMessage)}
+              </p>
+
+              {quickView.assistantMessage.metadata?.cards &&
+                quickView.assistantMessage.metadata.cards.length > 0 && (
+                  <AssistantCards
+                    cards={quickView.assistantMessage.metadata.cards}
+                    messageId={quickView.assistantMessage.id}
+                    compact
+                    latestMovementCardMsgId={latestMovementCardMsgId}
+                    chatOptions={chatOptions}
+                    undoneIds={undoneIds}
+                    disabled={isPending || usage.exhausted}
+                    onCorrectMovement={handleCorrectMovement}
+                    onUndoMovement={handleUndo}
+                  />
+                )}
+
+              {quickView.canTruncate && onRequestExpand && (
+                <button
+                  type="button"
+                  onClick={onRequestExpand}
+                  className="self-start rounded-lg px-1 py-1 text-xs font-medium text-[var(--action)] underline hover:text-[var(--action-hover)]"
+                >
+                  Ver completo
+                </button>
+              )}
+            </div>
+          )}
+
+          {optimisticMsg?.optimisticStatus === "sending" && (
+            <div
+              role="status"
+              aria-live="polite"
+              data-assistant-typing="true"
+              className="mr-auto flex items-center gap-1.5 rounded-xl border border-[var(--line)] bg-[var(--canvas)] px-3 py-1.5 text-xs text-[var(--muted)]"
+            >
+              <span data-assistant-dot="true" className="h-1.5 w-1.5 rounded-full bg-[var(--action)]" aria-hidden="true" />
+              <span data-assistant-dot="true" className="h-1.5 w-1.5 rounded-full bg-[var(--action)]" aria-hidden="true" />
+              <span data-assistant-dot="true" className="h-1.5 w-1.5 rounded-full bg-[var(--action)]" aria-hidden="true" />
+              <span className="ml-1">Escribiendo…</span>
+            </div>
           )}
         </div>
+      ) : (
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <div
+            ref={listRef}
+            onScroll={handleListScroll}
+            className="flex flex-1 flex-col gap-3 overflow-y-auto px-3.5 py-4 sm:px-5"
+          >
+            {displayMessages.length === 0 ? (
+              <div className="my-auto flex flex-col items-start gap-4 py-4">
+                <div>
+                  <p className="text-base font-semibold text-[var(--ink)]">
+                    ¡Hola! ¿Qué querés registrar o consultar hoy?
+                  </p>
+                  <p className="mt-1 text-sm text-[var(--muted)]">
+                    Podés escribir gastos o ingresos en tus palabras, o tocar una consulta rápida. El historial se borra
+                    a las 24 horas.
+                  </p>
+                </div>
+                <div className="grid w-full gap-2 sm:grid-cols-2">
+                  {SUGGESTIONS.map((suggestion) => (
+                    <button
+                      key={suggestion}
+                      type="button"
+                      disabled={isPending || usage.exhausted}
+                      onClick={() => sendText(suggestion)}
+                      className="flex min-h-11 items-center justify-between gap-2 rounded-xl border border-[var(--line)] bg-[var(--canvas)] px-3.5 py-2.5 text-left text-xs font-medium text-[var(--ink)] transition-colors hover:border-[var(--action)] hover:bg-[var(--raised)] disabled:opacity-50"
+                    >
+                      <span>{suggestion}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              displayMessages.map((msg, index) => {
+                const dayKey = messageDayKey(msg.created_at);
+                const prevDayKey = index > 0 ? messageDayKey(displayMessages[index - 1].created_at) : null;
+                const showSeparator = Boolean(dayKey && dayKey !== prevDayKey);
 
-        {activePending &&
-          (activePending.type === "confirm_concept_aggregate" ||
-            activePending.type === "confirm_duplicate" ||
-            activePending.type === "confirm_undo" ||
-            activePending.type === "suggested_query" ||
-            activePending.type === "offer_memory") && (
-          <div className="mt-3 flex flex-wrap gap-2">
+                return (
+                  <div key={msg.id} data-assistant-entry={msg.role} className="flex flex-col gap-3">
+                    {showSeparator && (
+                      <div className="flex items-center justify-center py-1">
+                        <span
+                          suppressHydrationWarning
+                          className="rounded-full border border-[var(--line)] bg-[var(--canvas)] px-3 py-0.5 text-[11px] font-medium text-[var(--muted)]"
+                        >
+                          {formatDaySeparator(dayKey)}
+                        </span>
+                      </div>
+                    )}
+                    <AssistantMessageItem
+                      message={msg}
+                      latestMovementCardMsgId={latestMovementCardMsgId}
+                      chatOptions={chatOptions}
+                      undoneIds={undoneIds}
+                      disabled={isPending || usage.exhausted}
+                      onCorrectMovement={handleCorrectMovement}
+                      onUndoMovement={handleUndo}
+                      onRetryFailed={(text, reqId) => sendText(text, reqId)}
+                    />
+                  </div>
+                );
+              })
+            )}
+
+            {optimisticMsg?.optimisticStatus === "sending" && (
+              <div
+                role="status"
+                aria-live="polite"
+                data-assistant-typing="true"
+                className="mr-auto flex items-center gap-1.5 rounded-2xl border border-[var(--line)] bg-[var(--canvas)] px-4 py-2.5 text-xs text-[var(--muted)]"
+              >
+                <span data-assistant-dot="true" className="h-1.5 w-1.5 rounded-full bg-[var(--action)]" aria-hidden="true" />
+                <span data-assistant-dot="true" className="h-1.5 w-1.5 rounded-full bg-[var(--action)]" aria-hidden="true" />
+                <span data-assistant-dot="true" className="h-1.5 w-1.5 rounded-full bg-[var(--action)]" aria-hidden="true" />
+                <span className="ml-1">Escribiendo…</span>
+              </div>
+            )}
+          </div>
+
+          {showJumpToBottom && (
+            <button
+              type="button"
+              onClick={() => scrollToBottom("smooth")}
+              className="button-secondary absolute bottom-3 right-4 min-h-11 px-3.5 py-2 text-xs shadow-lg"
+            >
+              Ir al último
+            </button>
+          )}
+        </div>
+      )}
+
+      {activePending &&
+        (activePending.type === "confirm_concept_aggregate" ||
+          activePending.type === "confirm_duplicate" ||
+          activePending.type === "confirm_undo" ||
+          activePending.type === "suggested_query" ||
+          activePending.type === "offer_memory") && (
+          <div className="flex flex-wrap gap-2 border-t border-[var(--line)] bg-[var(--panel)] px-3.5 py-2.5 sm:px-4">
             <button
               type="button"
               onClick={() => sendText("sí")}
               disabled={isPending || usage.exhausted}
-              className="button-primary min-h-9 px-4 text-xs"
+              className="button-primary min-h-11 px-4 py-2 text-xs"
             >
               {activePending.type === "suggested_query"
                 ? "Sí, mostrame"
@@ -301,7 +628,7 @@ export function AssistantChat({
                 type="button"
                 onClick={() => sendText("incluir todos")}
                 disabled={isPending || usage.exhausted}
-                className="rounded-lg border border-[var(--line)] px-4 py-2 text-xs text-[var(--ink)]"
+                className="button-secondary min-h-11 px-4 py-2 text-xs"
               >
                 Incluir todos
               </button>
@@ -310,7 +637,7 @@ export function AssistantChat({
               type="button"
               onClick={() => sendText("no")}
               disabled={isPending}
-              className="rounded-lg border border-[var(--line)] px-4 py-2 text-xs text-[var(--ink)]"
+              className="button-secondary min-h-11 px-4 py-2 text-xs"
             >
               {activePending.type === "suggested_query"
                 ? "No, gracias"
@@ -321,53 +648,43 @@ export function AssistantChat({
           </div>
         )}
 
-        {error && (
-          <div role="alert" className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-[var(--negative)]">
-            <span>{error}</span>
-            {pendingRequest && (
-              <button
-                type="button"
-                onClick={() => sendText(pendingRequest.text)}
-                disabled={isPending || usage.exhausted}
-                className="rounded-md border border-[var(--line)] px-3 py-1 text-xs font-medium text-[var(--ink)] hover:border-[var(--action)]"
-              >
-                Reintentar
-              </button>
-            )}
-          </div>
-        )}
+      {error && (
+        <div
+          role="alert"
+          className="border-t border-[var(--line)] bg-[var(--negative)]/10 px-4 py-2 text-xs text-[var(--negative)]"
+        >
+          {error}
+        </div>
+      )}
 
-        <form onSubmit={handleSubmit} className="mt-4 flex gap-2 border-t border-[var(--line)] pt-4">
-          <label htmlFor="assistant-input" className="sr-only">
-            Mensaje para el asistente
-          </label>
-          <input
-            id="assistant-input"
-            type="text"
-            value={input}
-            onChange={(e) => {
-              const next = e.target.value;
-              setInput(next);
-              if (pendingRequest && next.trim() !== pendingRequest.text) {
-                setPendingRequest(null);
-              }
-            }}
-            placeholder="Escribí un movimiento o consulta…"
+      <AssistantComposer
+        value={input}
+        onChange={(next) => {
+          setInput(next);
+          if (!next.trim()) setLocalTranscriptNotice(null);
+        }}
+        onSubmit={() => sendText(input)}
+        disabled={isPending || usage.exhausted}
+        isPending={isPending}
+        compact={isMini}
+        inputRef={inputRef}
+        transcriptNotice={localTranscriptNotice}
+        voiceControl={
+          <AssistantVoiceRecorder
             disabled={isPending || usage.exhausted}
-            maxLength={1000}
-            className="min-h-11 flex-1 rounded-lg border border-[var(--line)] bg-[var(--canvas)] px-3.5 text-sm text-[var(--ink)] placeholder:text-[var(--muted)] focus:border-[var(--action)] focus:outline-none"
+            onTranscript={(text) => {
+              setInput((prev) => {
+                const base = prev.trimEnd();
+                return base ? `${base} ${text}`.slice(0, 1000) : text.slice(0, 1000);
+              });
+              setLocalTranscriptNotice("Revisá el importe antes de enviar.");
+              focusComposer();
+            }}
+            onError={(msg) => setError(msg)}
+            onUsageUpdate={(nextUsage) => setUsage(nextUsage)}
           />
-          <button
-            type="submit"
-            disabled={isPending || usage.exhausted || !input.trim()}
-            className="button-primary min-h-11 px-5"
-          >
-            {isPending ? "Enviando…" : "Enviar"}
-          </button>
-        </form>
-      </Surface>
-
-      <AssistantMemories memories={memories} onChange={setMemories} />
+        }
+      />
     </div>
   );
 }

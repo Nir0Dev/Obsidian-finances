@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useLayoutEffect, useRef } from "react";
+import { AssistantLogo } from "@/features/assistant/assistant-logo";
 import { NewMovementActions } from "@/features/movements/transactions/new-movement-actions";
 
 const primaryLinks = [
@@ -36,9 +37,13 @@ function DashboardLink({ item, currentHref }: {
     <Link href={item.href} title={item.label}
       aria-current={item.href === currentHref ? "page" : undefined}
       className="dashboard-navigation-link">
-      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
-        <path d={item.icon} />
-      </svg>
+      {item.href === "/dashboard/assistant" ? (
+        <AssistantLogo size={20} />
+      ) : (
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
+          <path d={item.icon} />
+        </svg>
+      )}
       <span>{item.label}</span>
     </Link>
   );

@@ -12,9 +12,10 @@ import type { AssistantMemorySummary } from "./memories";
 type AssistantMemoriesProps = {
   memories: AssistantMemorySummary;
   onChange: (next: AssistantMemorySummary) => void;
+  defaultOpen?: boolean;
 };
 
-export function AssistantMemories({ memories, onChange }: AssistantMemoriesProps) {
+export function AssistantMemories({ memories, onChange, defaultOpen = false }: AssistantMemoriesProps) {
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -42,9 +43,9 @@ export function AssistantMemories({ memories, onChange }: AssistantMemoriesProps
   }
 
   return (
-    <Surface className="p-4">
-      <details className="group">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium text-[var(--ink)]">
+    <Surface className="p-5 sm:p-6">
+      <details className="group" open={defaultOpen}>
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-base font-medium text-[var(--ink)]">
           <span>
             Lo que recuerdo
             {totalCount > 0 && (

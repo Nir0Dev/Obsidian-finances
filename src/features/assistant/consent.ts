@@ -1,4 +1,4 @@
-export const CURRENT_CONSENT_VERSION = "2026-12-v4";
+export const CURRENT_CONSENT_VERSION = "2026-12-v5";
 
 export function hasCurrentAssistantConsent(participant: {
   consented_at: string | null;

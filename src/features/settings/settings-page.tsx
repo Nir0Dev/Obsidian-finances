@@ -23,6 +23,13 @@ import { ExportForm } from "../data-portability/export-form";
 import { CsvImportPreview } from "../data-portability/csv-import-preview";
 import { DataReset } from "./data-reset";
 import { listOwnAccounts, type Account } from "@/features/accounts/accounts";
+import { AssistantSettingsSection } from "@/features/assistant/assistant-settings-section";
+import {
+  getAssistantMemorySummary,
+  getAssistantParticipant,
+  getAssistantUsageSummary,
+  hasCurrentAssistantConsent,
+} from "@/features/assistant/server";
 
 export default function SettingsPage() {
   return (
@@ -60,6 +67,14 @@ async function SettingsContent() {
     templatesError = true;
   }
 
+  const assistantParticipant = await getAssistantParticipant(userId);
+  const [assistantUsage, assistantMemories] = assistantParticipant
+    ? await Promise.all([
+        getAssistantUsageSummary(userId, Number(assistantParticipant.monthly_budget_usd) || 1.0),
+        getAssistantMemorySummary(userId),
+      ])
+    : [null, null];
+
   return (
     <div className="mx-auto max-w-6xl">
       <header className="border-b border-[var(--line)] pb-5 sm:pb-6">
@@ -72,6 +87,16 @@ async function SettingsContent() {
         <AccountSettings><ProfileCurrencySettings userId={userId} /></AccountSettings>
         <ExchangeSettings user={userId} />
       </div>
+
+      {assistantParticipant && assistantUsage && assistantMemories && (
+        <AssistantSettingsSection
+          hasCurrentConsent={hasCurrentAssistantConsent(assistantParticipant)}
+          consentedAt={assistantParticipant.consented_at}
+          consentVersion={assistantParticipant.consent_version}
+          usage={assistantUsage}
+          initialMemories={assistantMemories}
+        />
+      )}
 
       <section aria-labelledby="settings-categories-title" className="mt-8 border-t border-[var(--line)] pt-6">
         <div className="mb-5 flex flex-wrap items-end justify-between gap-4">

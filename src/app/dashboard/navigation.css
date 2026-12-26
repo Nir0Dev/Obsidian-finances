@@ -106,6 +106,7 @@
     clip-path: inset(50%);
   }
   #contenido { padding-bottom: calc(var(--dashboard-nav-height) + 3rem); }
+  body:has(.assistant-launcher-btn) #contenido { padding-bottom: calc(var(--dashboard-nav-height) + 6.5rem); }
 }
 
 @media (width < 360px) {

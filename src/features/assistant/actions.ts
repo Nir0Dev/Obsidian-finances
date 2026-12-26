@@ -4,10 +4,10 @@ import { randomUUID } from "node:crypto";
 import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { listOwnAccounts } from "@/features/accounts/accounts";
 import { getDollarType, getQuote } from "@/features/exchange/exchange-server";
-import { deleteOwnTransaction, transactionErrorMessage } from "@/features/movements/transactions/transactions";
 import { dashboardMonth } from "@/features/overview/dashboard-month";
+import { runCorrectMovement, runTranscribeAudio, runUndoMovement } from "./action-core";
+import type { CorrectMovementInput } from "./correct-movement";
 import { syncUserEmbeddings } from "./embeddings";
 import { procesarMensaje } from "./engine";
 import {
@@ -18,11 +18,11 @@ import {
 } from "./memories";
 import { createOpenRouterClient } from "./openrouter";
 import { claimPendingActionRequest } from "./pending-claim";
-import { formatTransactionDeletedReply } from "./replies";
-import { foldText, isWithin24Hours } from "./resolve";
+import { foldText } from "./resolve";
 import {
   BUDGET_RESERVE_PER_MESSAGE_USD,
   CURRENT_CONSENT_VERSION,
+  getAssistantChatOptions,
   getAssistantMemorySummary,
   getAssistantParticipant,
   hasCurrentAssistantConsent,
@@ -30,10 +30,12 @@ import {
   getAssistantUsageSummary,
   isAssistantEnabled,
   listRecentAssistantMessages,
+  type AssistantChatOptions,
   type AssistantUsageSummary,
   type StoredAssistantMessage,
 } from "./server";
 import type { PendingAssistantAction } from "./tools";
+import { MAX_AUDIO_BYTES } from "./transcription";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const YES_WORDS = new Set([
@@ -61,6 +63,7 @@ function revalidateFinancialAndAssistantPages() {
   revalidatePath("/dashboard");
   revalidatePath("/dashboard", "layout");
   revalidatePath("/dashboard/assistant");
+  revalidatePath("/dashboard/settings");
 }
 
 export type AssistantActionResult = {
@@ -69,7 +72,52 @@ export type AssistantActionResult = {
   messages?: StoredAssistantMessage[];
   usage?: AssistantUsageSummary;
   memories?: AssistantMemorySummary;
+  chatOptions?: AssistantChatOptions;
 };
+
+export type AssistantSessionLoadResult =
+  | {
+      ok: true;
+      consented: boolean;
+      messages: StoredAssistantMessage[];
+      usage: AssistantUsageSummary;
+      chatOptions: AssistantChatOptions;
+    }
+  | { ok: false; error: string };
+
+export async function loadAssistantSessionAction(): Promise<AssistantSessionLoadResult> {
+  const { userId } = await auth.protect();
+  if (!isAssistantEnabled()) return { ok: false, error: "El asistente no está habilitado." };
+  const participant = await getAssistantParticipant(userId);
+  if (!participant) return { ok: false, error: "Tu cuenta no está habilitada para el piloto." };
+
+  const budgetUsd = Number(participant.monthly_budget_usd) || 1.0;
+  const now = new Date();
+  const consented = hasCurrentAssistantConsent(participant);
+  if (!consented) {
+    const usage = await getAssistantUsageSummary(userId, budgetUsd, now);
+    return {
+      ok: true,
+      consented: false,
+      messages: [],
+      usage,
+      chatOptions: { accounts: [], categories: [], movementStates: {} },
+    };
+  }
+
+  const [messages, usage] = await Promise.all([
+    listRecentAssistantMessages(userId),
+    getAssistantUsageSummary(userId, budgetUsd, now),
+  ]);
+  const chatOptions = await getAssistantChatOptions(userId, messages, now);
+  return {
+    ok: true,
+    consented: true,
+    messages,
+    usage,
+    chatOptions,
+  };
+}
 
 function getAiClient() {
   const apiKey = (process.env.OPENROUTER_API_KEY ?? "").trim();
@@ -117,16 +165,20 @@ export async function acceptAssistantConsentAction(): Promise<{ ok: boolean; err
         tokensUsed = synced.tokensUsed;
         costUsd = synced.costUsd;
       } finally {
-        await service.rpc("assistant_settle_budget", {
-          p_user_id: userId,
-          p_month: month,
-          p_reserved_usd: indexReserveUsd,
-          p_actual_cost_usd: costUsd,
-          p_prompt_tokens: tokensUsed,
-          p_completion_tokens: 0,
-          p_total_tokens: tokensUsed,
-          p_reservation_id: indexResId,
-        });
+        try {
+          await service.rpc("assistant_settle_budget", {
+            p_user_id: userId,
+            p_month: month,
+            p_reserved_usd: indexReserveUsd,
+            p_actual_cost_usd: costUsd,
+            p_prompt_tokens: tokensUsed,
+            p_completion_tokens: 0,
+            p_total_tokens: tokensUsed,
+            p_reservation_id: indexResId,
+          });
+        } catch {
+          // Best-effort settlement on consent indexing.
+        }
       }
     }
   } catch {
@@ -134,6 +186,7 @@ export async function acceptAssistantConsentAction(): Promise<{ ok: boolean; err
   }
 
   revalidatePath("/dashboard/assistant");
+  revalidatePath("/dashboard/settings");
   return { ok: true };
 }
 
@@ -166,6 +219,7 @@ export async function revokeAssistantConsentAction(): Promise<{ ok: boolean; err
   }
 
   revalidatePath("/dashboard/assistant");
+  revalidatePath("/dashboard/settings");
   return { ok: true };
 }
 
@@ -180,11 +234,11 @@ export async function sendAssistantMessageAction(
   if (!participant) return { ok: false, error: "Tu cuenta no está habilitada para el piloto." };
   if (!hasCurrentAssistantConsent(participant)) return { ok: false, error: "Aceptá el consentimiento vigente antes de usar el asistente." };
 
-  const text = rawText.trim();
+  const text = typeof rawText === "string" ? rawText.trim() : "";
   if (!text) return { ok: false, error: "Escribí un mensaje." };
   if (text.length > 1000) return { ok: false, error: "El mensaje puede tener hasta 1000 caracteres." };
 
-  const requestId = clientRequestId?.trim() ?? "";
+  const requestId = typeof clientRequestId === "string" ? clientRequestId.trim() : "";
   if (!UUID_REGEX.test(requestId)) {
     return { ok: false, error: "Identificador de envío inválido. Recargá la página e intentá nuevamente." };
   }
@@ -210,7 +264,8 @@ export async function sendAssistantMessageAction(
         listRecentAssistantMessages(userId),
         getAssistantUsageSummary(userId, budgetUsd, now),
       ]);
-      return { ok: true, messages, usage };
+      const chatOptions = await getAssistantChatOptions(userId, messages, now);
+      return { ok: true, messages, usage, chatOptions };
     }
     return { ok: false, error: "Ese mensaje ya se está procesando. Esperá un instante." };
   }
@@ -242,7 +297,8 @@ export async function sendAssistantMessageAction(
         listRecentAssistantMessages(userId),
         getAssistantUsageSummary(userId, budgetUsd, now),
       ]);
-      return { ok: true, messages, usage };
+      const chatOptions = await getAssistantChatOptions(userId, messages, now);
+      return { ok: true, messages, usage, chatOptions };
     }
     claimedActionId = pendingAction.actionId;
   }
@@ -321,16 +377,20 @@ export async function sendAssistantMessageAction(
     await releaseClaims();
     return { ok: false, error: "No pudimos procesar tu mensaje en este momento. Podés reintentar." };
   } finally {
-    await service.rpc("assistant_settle_budget", {
-      p_user_id: userId,
-      p_month: month,
-      p_reserved_usd: BUDGET_RESERVE_PER_MESSAGE_USD,
-      p_actual_cost_usd: response?.costUsd ?? 0,
-      p_prompt_tokens: response?.promptTokens ?? 0,
-      p_completion_tokens: response?.completionTokens ?? 0,
-      p_total_tokens: response?.totalTokens ?? 0,
-      p_reservation_id: requestId,
-    });
+    try {
+      await service.rpc("assistant_settle_budget", {
+        p_user_id: userId,
+        p_month: month,
+        p_reserved_usd: BUDGET_RESERVE_PER_MESSAGE_USD,
+        p_actual_cost_usd: response?.costUsd ?? 0,
+        p_prompt_tokens: response?.promptTokens ?? 0,
+        p_completion_tokens: response?.completionTokens ?? 0,
+        p_total_tokens: response?.totalTokens ?? 0,
+        p_reservation_id: requestId,
+      });
+    } catch {
+      // Never mask the chat response if settlement fails transiently.
+    }
   }
 
   // Persist user + assistant messages via service client (always using userId from auth.protect()).
@@ -353,6 +413,7 @@ export async function sendAssistantMessageAction(
         updatedTransactionId: response.updatedTransactionId,
         deletedTransactionId: response.deletedTransactionId,
         pendingAction: response.pendingAction,
+        ...(response.cards && response.cards.length > 0 ? { cards: response.cards } : {}),
       },
       expires_at: expiresAt,
     },
@@ -399,101 +460,155 @@ export async function sendAssistantMessageAction(
     getAssistantUsageSummary(userId, budgetUsd, now),
     response.didChangeMemories ? getAssistantMemorySummary(userId) : Promise.resolve(undefined),
   ]);
+  const chatOptions = await getAssistantChatOptions(userId, messages, now);
 
-  return { ok: true, messages, usage, ...(memories ? { memories } : {}) };
+  return { ok: true, messages, usage, chatOptions, ...(memories ? { memories } : {}) };
+}
+
+export async function correctAssistantMovementAction(
+  input: CorrectMovementInput,
+): Promise<AssistantActionResult> {
+  const { userId } = await auth.protect();
+  const enabled = isAssistantEnabled();
+  const participant = enabled ? await getAssistantParticipant(userId) : null;
+  const now = new Date();
+  const client = createServerSupabaseClient();
+  const service = getAssistantServiceClient();
+
+  const result = await runCorrectMovement(
+    {
+      userId,
+      now,
+      enabled,
+      participant,
+      client,
+      service,
+      apiKey: (process.env.OPENROUTER_API_KEY ?? "").trim(),
+    },
+    input,
+  );
+
+  if (!result.ok) {
+    return { ok: false, error: result.error };
+  }
+
+  if (!result.unchanged) {
+    revalidateFinancialAndAssistantPages();
+  }
+  const [messages, usage] = await Promise.all([
+    listRecentAssistantMessages(userId),
+    getAssistantUsageSummary(userId, Number(participant?.monthly_budget_usd) || 1.0, now),
+  ]);
+  const chatOptions = await getAssistantChatOptions(userId, messages, now);
+
+  if (!result.unchanged && !result.messageSaved) {
+    return {
+      ok: false,
+      error:
+        "El movimiento se corrigió correctamente, pero no pudimos guardar el aviso en el chat. Recargá la página para ver el estado actualizado.",
+      messages,
+      usage,
+      chatOptions,
+    };
+  }
+
+  return { ok: true, messages, usage, chatOptions };
+}
+
+export async function transcribeAssistantAudioAction(
+  formData: FormData,
+): Promise<{ ok: boolean; text?: string; error?: string; usage?: AssistantUsageSummary }> {
+  const { userId } = await auth.protect();
+  const enabled = isAssistantEnabled();
+  if (!enabled) return { ok: false, error: "El asistente no está habilitado." };
+  const participant = await getAssistantParticipant(userId);
+  if (!participant) return { ok: false, error: "Tu cuenta no está habilitada para el piloto." };
+  if (!hasCurrentAssistantConsent(participant)) {
+    return { ok: false, error: "Aceptá el consentimiento vigente antes de usar el asistente." };
+  }
+
+  if (!(formData instanceof FormData)) {
+    return { ok: false, error: "Solicitud de audio inválida." };
+  }
+  const entry = formData.get("audio");
+  if (!(entry instanceof Blob)) {
+    return { ok: false, error: "No recibimos ningún archivo de audio." };
+  }
+  if (entry.size === 0) {
+    return { ok: false, error: "El audio está vacío. Grabá un mensaje e intentá nuevamente." };
+  }
+  if (entry.size > MAX_AUDIO_BYTES) {
+    return { ok: false, error: "El audio supera el tamaño máximo permitido (600 KB)." };
+  }
+
+  const now = new Date();
+  const bytes = new Uint8Array(await entry.arrayBuffer());
+  const mime = entry.type || "";
+
+  const result = await runTranscribeAudio(
+    {
+      userId,
+      now,
+      enabled,
+      participant,
+      client: createServerSupabaseClient(),
+      service: getAssistantServiceClient(),
+      apiKey: (process.env.OPENROUTER_API_KEY ?? "").trim(),
+    },
+    { bytes, mime },
+  );
+
+  const usage = await getAssistantUsageSummary(userId, Number(participant.monthly_budget_usd) || 1.0, now);
+
+  if (!result.ok) {
+    return { ok: false, error: result.error, usage };
+  }
+
+  return { ok: true, text: result.text, usage };
 }
 
 export async function undoAssistantTransactionAction(transactionId: string): Promise<AssistantActionResult> {
   const { userId } = await auth.protect();
-  if (!isAssistantEnabled()) return { ok: false, error: "El asistente no está habilitado." };
-  const participant = await getAssistantParticipant(userId);
-  if (!participant) return { ok: false, error: "Tu cuenta no está habilitada." };
-  if (!hasCurrentAssistantConsent(participant)) return { ok: false, error: "Aceptá el consentimiento vigente antes de usar el asistente." };
+  const enabled = isAssistantEnabled();
+  const participant = enabled ? await getAssistantParticipant(userId) : null;
+  const now = new Date();
 
-  const client = createServerSupabaseClient();
-  const { data: op } = await client
-    .from("assistant_operations")
-    .select("request_id,transaction_id,created_at")
-    .eq("user_id", userId)
-    .eq("transaction_id", transactionId)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  if (!op) {
-    return { ok: false, error: "Solo podés deshacer movimientos creados por el asistente en las últimas 24 horas." };
-  }
-  if (!isWithin24Hours(op.created_at, new Date())) {
-    return { ok: false, error: "Pasaron más de 24 horas. Eliminá este movimiento desde Movimientos." };
-  }
-
-  // Fetch movement details before deleting so we name amount, account, and note.
-  const [txRes, accounts] = await Promise.all([
-    client
-      .from("transactions")
-      .select("id,kind,amount::text,currency_code,account_id,note")
-      .eq("user_id", userId)
-      .eq("id", transactionId)
-      .maybeSingle(),
-    listOwnAccounts(client, userId),
-  ]);
-
-  const tx = txRes.data as {
-    id: string;
-    kind: string;
-    amount: string;
-    currency_code: string;
-    account_id: string | null;
-    note: string | null;
-  } | null;
-
-  try {
-    await deleteOwnTransaction(client, userId, transactionId);
-  } catch (error) {
-    return { ok: false, error: transactionErrorMessage(error) };
-  }
-
-  const accountName = tx?.account_id ? (accounts.find((a) => a.id === tx.account_id)?.name ?? null) : null;
-  const undoReply = formatTransactionDeletedReply(
-    tx
-      ? {
-          kind: tx.kind,
-          amount: tx.amount,
-          currency: tx.currency_code,
-          accountName,
-          note: tx.note,
-        }
-      : undefined,
+  const result = await runUndoMovement(
+    {
+      userId,
+      now,
+      enabled,
+      participant,
+      client: createServerSupabaseClient(),
+      service: getAssistantServiceClient(),
+      apiKey: (process.env.OPENROUTER_API_KEY ?? "").trim(),
+    },
+    typeof transactionId === "string" ? transactionId : "",
   );
 
-  const now = new Date();
-  const expiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString();
-  const service = getAssistantServiceClient();
-  const { error: insertMsgErr } = await service.from("assistant_messages").insert({
-    user_id: userId,
-    role: "assistant",
-    content: undoReply,
-    metadata: { deletedTransactionId: transactionId, toolCalled: "deshacer_movimiento" },
-    expires_at: expiresAt,
-  });
+  if (!result.ok) {
+    return { ok: false, error: result.error };
+  }
 
   revalidateFinancialAndAssistantPages();
   const [messages, usage] = await Promise.all([
     listRecentAssistantMessages(userId),
-    getAssistantUsageSummary(userId, Number(participant.monthly_budget_usd) || 1.0, now),
+    getAssistantUsageSummary(userId, Number(participant?.monthly_budget_usd) || 1.0, now),
   ]);
+  const chatOptions = await getAssistantChatOptions(userId, messages, now);
 
-  if (insertMsgErr) {
+  if (!result.messageSaved) {
     return {
       ok: false,
       error:
         "El movimiento se deshizo correctamente, pero no pudimos guardar el aviso en el chat. Recargá la página para ver el estado actualizado.",
       messages,
       usage,
+      chatOptions,
     };
   }
 
-  return { ok: true, messages, usage };
+  return { ok: true, messages, usage, chatOptions };
 }
 
 async function authorizeMemoryMutation(): Promise<
@@ -514,13 +629,15 @@ export async function forgetAssistantMemoryAction(
 ): Promise<{ ok: boolean; error?: string; memories?: AssistantMemorySummary }> {
   const access = await authorizeMemoryMutation();
   if (!access.ok) return access;
-  if (!UUID_REGEX.test(memoryId.trim())) {
+  const trimmed = typeof memoryId === "string" ? memoryId.trim() : "";
+  if (!UUID_REGEX.test(trimmed)) {
     return { ok: false, error: "Recuerdo inválido." };
   }
   const client = createServerSupabaseClient();
-  const res = await forgetAssistantMemory(client, access.userId, memoryId.trim());
+  const res = await forgetAssistantMemory(client, access.userId, trimmed);
   if (!res.ok) return res;
   revalidatePath("/dashboard/assistant");
+  revalidatePath("/dashboard/settings");
   return { ok: true, memories: await getAssistantMemorySummary(access.userId) };
 }
 
@@ -529,10 +646,14 @@ export async function forgetAssistantConceptAction(
 ): Promise<{ ok: boolean; error?: string; memories?: AssistantMemorySummary }> {
   const access = await authorizeMemoryMutation();
   if (!access.ok) return access;
+  if (typeof conceptKey !== "string" || !conceptKey.trim()) {
+    return { ok: false, error: "Concepto inválido." };
+  }
   const client = createServerSupabaseClient();
   const res = await forgetConceptMemories(client, access.userId, conceptKey);
   if (!res.ok) return res;
   revalidatePath("/dashboard/assistant");
+  revalidatePath("/dashboard/settings");
   return { ok: true, memories: await getAssistantMemorySummary(access.userId) };
 }
 
@@ -547,5 +668,6 @@ export async function forgetAllAssistantMemoriesAction(): Promise<{
   const res = await forgetAllAssistantMemories(client, access.userId);
   if (!res.ok) return res;
   revalidatePath("/dashboard/assistant");
+  revalidatePath("/dashboard/settings");
   return { ok: true, memories: await getAssistantMemorySummary(access.userId) };
 }

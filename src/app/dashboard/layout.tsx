@@ -6,6 +6,7 @@ import { DashboardNav } from "@/components/dashboard-nav";
 import { DropdownGuard } from "@/components/dropdown-guard";
 import { AlertsShortcut, DashboardAlertsShortcut } from "@/features/alerts/alerts-shortcut";
 import { UnassignedMovementsAlert } from "@/features/alerts/unassigned-movements-alert";
+import { AssistantLauncher } from "@/features/assistant/assistant-launcher";
 import { isAssistantParticipant } from "@/features/assistant/server";
 import "./navigation.css";
 import "./dropdowns.css";
@@ -44,6 +45,7 @@ async function PrivateDashboardLayout({ children }: Readonly<{ children: React.R
         </div>
       </aside>
       <main id="contenido" tabIndex={-1} className="order-1 min-w-0 flex-1 px-4 pb-12 pt-6 sm:px-10 sm:pt-9 lg:order-none lg:px-14 lg:pt-10"><Suspense fallback={null}><UnassignedMovementsAlert /></Suspense>{children}</main>
+      {showAssistant && <AssistantLauncher />}
     </div>
   );
 }

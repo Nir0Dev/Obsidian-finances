@@ -30,7 +30,16 @@ const WORD_NUMBERS: Record<string, number> = {
   dieciocho: 18,
   diecinueve: 19,
   veinte: 20,
+  veintiun: 21,
+  veintiuno: 21,
+  veintidos: 22,
+  veintitres: 23,
+  veinticuatro: 24,
   veinticinco: 25,
+  veintiseis: 26,
+  veintisiete: 27,
+  veintiocho: 28,
+  veintinueve: 29,
   treinta: 30,
   cuarenta: 40,
   cincuenta: 50,
@@ -45,6 +54,110 @@ const WORD_NUMBERS: Record<string, number> = {
   cuatrocientos: 400,
   quinientos: 500,
 };
+
+const TENS_WORDS: Record<string, number> = {
+  treinta: 30,
+  cuarenta: 40,
+  cincuenta: 50,
+  sesenta: 60,
+  setenta: 70,
+  ochenta: 80,
+  noventa: 90,
+};
+
+const UNIT_WORDS: Record<string, number> = {
+  un: 1,
+  uno: 1,
+  una: 1,
+  dos: 2,
+  tres: 3,
+  cuatro: 4,
+  cinco: 5,
+  seis: 6,
+  siete: 7,
+  ocho: 8,
+  nueve: 9,
+};
+
+function parseSpanishCentsWord(raw: string): number | null {
+  const cleaned = raw.trim().toLowerCase().replace(/\s+/g, " ");
+  if (cleaned in WORD_NUMBERS && WORD_NUMBERS[cleaned] >= 1 && WORD_NUMBERS[cleaned] <= 99) {
+    return WORD_NUMBERS[cleaned];
+  }
+  const compound = /^([a-z]+)\s+y\s+([a-z]+)$/.exec(cleaned);
+  if (compound) {
+    const tens = TENS_WORDS[compound[1]];
+    const unit = UNIT_WORDS[compound[2]];
+    if (tens && unit) return tens + unit;
+  }
+  return null;
+}
+
+const PREPOSITION_AFTER_CENTS = /^(?:\s*$|\s*[.,;:!?)]|\s+(?:en|de|del|para|por|con|a|al|desde|hacia|sobre|sin)\b)/;
+
+function parseCentsSuffix(
+  afterText: string,
+  hasPriorCurrency: boolean,
+): { cents: bigint; consumedLen: number; currency: "ARS" | "USD" | null } | null {
+  const curMatch = /^\s*(pesos?|ars|dolares?|dolar|usd|u\$s|us\$|u\$d|verdes?)\b/.exec(afterText);
+  const offsetAfterCur = curMatch ? curMatch[0].length : 0;
+  const currencyAfter: "ARS" | "USD" | null = curMatch
+    ? /^(?:dolar|usd|u\$|us\$|verde)/.test(curMatch[1])
+      ? "USD"
+      : "ARS"
+    : null;
+
+  const conMatch = /^\s+con\s+/.exec(afterText.slice(offsetAfterCur));
+  if (!conMatch) return null;
+
+  const centsStart = offsetAfterCur + conMatch[0].length;
+  const rest = afterText.slice(centsStart);
+
+  // Case A1: Explicit numeric cents ("50 centavos", "5 centavos", "05 centavos")
+  const explicitNum = /^(\d{1,2})\s+centavos?\b/.exec(rest);
+  if (explicitNum) {
+    const val = Number(explicitNum[1]);
+    if (val >= 1 && val <= 99) {
+      return {
+        cents: BigInt(val),
+        consumedLen: centsStart + explicitNum[0].length,
+        currency: currencyAfter,
+      };
+    }
+  }
+
+  // Case A2: Explicit word cents ("cincuenta centavos", "treinta y cinco centavos")
+  const explicitWord = /^([a-z]+(?:\s+y\s+[a-z]+)?)\s+centavos?\b/.exec(rest);
+  if (explicitWord) {
+    const val = parseSpanishCentsWord(explicitWord[1]);
+    if (val !== null) {
+      return {
+        cents: BigInt(val),
+        consumedLen: centsStart + explicitWord[0].length,
+        currency: currencyAfter,
+      };
+    }
+  }
+
+  // Case B: Implicit cents without "centavos" — ONLY when a currency appeared before "con",
+  // the cents are exactly 2 digits, and end/punctuation/preposition follows.
+  if (hasPriorCurrency || currencyAfter !== null) {
+    const implicitTwoDigits = /^(\d{2})(?=$|[\s.,;:!?)])/.exec(rest);
+    if (implicitTwoDigits) {
+      const val = Number(implicitTwoDigits[1]);
+      const trailing = rest.slice(implicitTwoDigits[0].length);
+      if (val >= 1 && val <= 99 && PREPOSITION_AFTER_CENTS.test(trailing)) {
+        return {
+          cents: BigInt(val),
+          consumedLen: centsStart + implicitTwoDigits[0].length,
+          currency: currencyAfter,
+        };
+      }
+    }
+  }
+
+  return null;
+}
 
 function stripAccents(value: string): string {
   return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
@@ -191,12 +304,21 @@ export function extractAmountsFromText(text: string): ParsedAmountCandidate[] {
     const mult = unit.startsWith("palo") ? 1_000_000n : 1_000n;
     const baseCents = scaleNumberStringToCents(numStr, mult);
     if (!baseCents) continue;
-    const totalCents = hasHalf ? baseCents + (mult * 100n) / 2n : baseCents;
-    consumedRanges.push([start, end]);
+    let totalCents = hasHalf ? baseCents + (mult * 100n) / 2n : baseCents;
+    let finalEnd = end;
     const prefix = folded.slice(Math.max(0, start - 16), start) + " " + match[0].slice(0, match[0].indexOf(numStr));
     const suffix = folded.slice(end, end + 16);
-    const currency = detectCurrencyNear(prefix, suffix);
-    add(match[0].trim(), totalCents, currency);
+    let currency = detectCurrencyNear(prefix, suffix);
+    if (totalCents % 100n === 0n) {
+      const centsSuffix = parseCentsSuffix(folded.slice(end), Boolean(currency) || /\$\s*$/.test(prefix));
+      if (centsSuffix) {
+        totalCents += centsSuffix.cents;
+        finalEnd = end + centsSuffix.consumedLen;
+        currency = currency ?? centsSuffix.currency;
+      }
+    }
+    consumedRanges.push([start, finalEnd]);
+    add(folded.slice(start, finalEnd).trim(), totalCents, currency);
   }
 
   // 3. Word number + multiplier: "cinco mil", "dos lucas", "un palo", "diez lucas y media"
@@ -214,10 +336,37 @@ export function extractAmountsFromText(text: string): ParsedAmountCandidate[] {
     const unit = match[2].toLowerCase();
     const hasHalf = /\by\s+medi[ao]$/.test(match[0]);
     const mult = unit.startsWith("palo") ? 1_000_000n : 1_000n;
-    const totalCents = BigInt(wordVal) * mult * 100n + (hasHalf ? (mult * 100n) / 2n : 0n);
-    consumedRanges.push([start, end]);
-    const currency = detectCurrencyNear(folded.slice(Math.max(0, start - 16), start), folded.slice(end, end + 16));
-    add(match[0].trim(), totalCents, currency);
+    let totalCents = BigInt(wordVal) * mult * 100n + (hasHalf ? (mult * 100n) / 2n : 0n);
+    let finalEnd = end;
+    let currency = detectCurrencyNear(folded.slice(Math.max(0, start - 16), start), folded.slice(end, end + 16));
+    if (totalCents % 100n === 0n) {
+      const centsSuffix = parseCentsSuffix(folded.slice(end), Boolean(currency));
+      if (centsSuffix) {
+        totalCents += centsSuffix.cents;
+        finalEnd = end + centsSuffix.consumedLen;
+        currency = currency ?? centsSuffix.currency;
+      }
+    }
+    consumedRanges.push([start, finalEnd]);
+    add(folded.slice(start, finalEnd).trim(), totalCents, currency);
+  }
+
+  // 3b. Word number + currency + "con <cents>": e.g. "doce dolares con cincuenta centavos", "quinientos pesos con 50"
+  const wordCurrencyRegex = new RegExp(
+    `\\b(${wordKeys})(?=\\s+(?:pesos?|ars|dolares?|dolar|usd|verdes?)\\s+con\\s+)`,
+    "gi",
+  );
+  for (const match of folded.matchAll(wordCurrencyRegex)) {
+    const start = match.index ?? 0;
+    const end = start + match[0].length;
+    if (overlapsConsumed(start, end)) continue;
+    const wordVal = WORD_NUMBERS[match[1].toLowerCase()];
+    if (!wordVal) continue;
+    const centsSuffix = parseCentsSuffix(folded.slice(end), false);
+    if (!centsSuffix) continue;
+    const finalEnd = end + centsSuffix.consumedLen;
+    consumedRanges.push([start, finalEnd]);
+    add(folded.slice(start, finalEnd).trim(), BigInt(wordVal) * 100n + centsSuffix.cents, centsSuffix.currency);
   }
 
   // 4. Plain / formatted numbers: "$5.000,50", "5000", "USD 45.50", "12.500"
@@ -232,10 +381,10 @@ export function extractAmountsFromText(text: string): ParsedAmountCandidate[] {
     // UNLESS they also have a currency sign or are > 31.
     const prefix = folded.slice(Math.max(0, matchStart - 16), matchStart);
     const suffix = folded.slice(matchEnd, matchEnd + 16);
-    const currency = detectCurrencyNear(prefix, suffix);
+    let currency = detectCurrencyNear(prefix, suffix);
     const hasCurrencySign = /\$\s*$/.test(prefix);
 
-    const cents = parseArgentineNumberToCents(rawNum);
+    let cents = parseArgentineNumberToCents(rawNum);
     if (!cents) continue;
 
     // Ignore 4-digit years like 2025, 2026 when preceded by "en ", "de ", "del ", "ano " and without currency
@@ -254,7 +403,19 @@ export function extractAmountsFromText(text: string): ParsedAmountCandidate[] {
       continue;
     }
 
-    add(rawNum, cents, currency);
+    let rawMatched = rawNum;
+    if (cents % 100n === 0n) {
+      const centsSuffix = parseCentsSuffix(folded.slice(matchEnd), Boolean(currency || hasCurrencySign));
+      if (centsSuffix) {
+        cents += centsSuffix.cents;
+        const finalEnd = matchEnd + centsSuffix.consumedLen;
+        consumedRanges.push([matchStart, finalEnd]);
+        currency = currency ?? centsSuffix.currency;
+        rawMatched = folded.slice(matchStart, finalEnd).trim();
+      }
+    }
+
+    add(rawMatched, cents, currency);
   }
 
   return results;

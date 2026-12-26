@@ -23,6 +23,17 @@ import { dashboardMonth } from "../overview/dashboard-month.ts";
 import { listFixedExpenses, listGoals, localDay } from "../planning/planning.ts";
 import { decimalToCents } from "../../lib/money.ts";
 import { extractAmountsFromText, verifyModelAmount } from "./amounts.ts";
+import {
+  toCardDecimal,
+  type AggregateCard,
+  type AssistantCard,
+  type BalancesCard,
+  type CreditCardsCard,
+  type FixedExpensesCard,
+  type GoalsCard,
+  type MovementCard,
+  type MovementsCard,
+} from "./cards.ts";
 import { formatPgVector, syncUserEmbeddings } from "./embeddings.ts";
 import {
   listAssistantMemories,
@@ -189,6 +200,7 @@ export type ToolExecutionContext = {
 export type ToolExecutionResult = {
   reply: string;
   dataText: string;
+  cards?: AssistantCard[];
   isEmpty?: boolean;
   verificationText?: string;
   aggregate?: { key: string; rows: AggregateRow[]; options: AggregateReplyOptions };
@@ -532,6 +544,54 @@ type AggregateRequest = {
   appliedFilters?: AggregateFilters | string[];
 };
 
+function formatBuenosAiresDay(value: string): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  return new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "America/Argentina/Buenos_Aires",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(value));
+}
+
+function buildAggregateCards(
+  rows: AggregateRow[],
+  params: { measure: string; kind: string; groupBy: string },
+): AssistantCard[] | undefined {
+  const cardRows: AggregateCard["rows"] = rows
+    .filter((r) => r.currency_code === "ARS" || r.currency_code === "USD")
+    .map((r) => ({
+      label: r.group_label || r.group_key || null,
+      currency: r.currency_code as "ARS" | "USD",
+      value: toCardDecimal(r.value),
+      count: Number(r.movement_count ?? 0),
+    }));
+  if (cardRows.length === 0) return undefined;
+  return [{
+    type: "aggregate",
+    measure: params.measure,
+    kind: params.kind,
+    groupBy: params.groupBy,
+    rows: cardRows,
+  }];
+}
+
+function buildMovementsCards(items: MovementSummaryItem[]): AssistantCard[] | undefined {
+  const cardRows: MovementsCard["rows"] = items
+    .filter((item) => item.currency_code === "ARS" || item.currency_code === "USD")
+    .map((item) => ({
+      transactionId: item.id,
+      kind: item.kind,
+      amount: toCardDecimal(item.amount),
+      currency: item.currency_code as "ARS" | "USD",
+      categoryName: item.category_name,
+      accountName: item.account_name,
+      dateISO: formatBuenosAiresDay(item.occurred_at),
+      note: item.note,
+    }));
+  return cardRows.length > 0 ? [{ type: "movements", rows: cardRows }] : undefined;
+}
+
 export async function runConfirmedAggregate(
   ctx: ToolExecutionContext,
   params: AggregateRequest,
@@ -585,8 +645,9 @@ export async function runConfirmedAggregate(
     rows.map((row) => ({ ...row, group_key: null, group_label: null })),
     { measure: options.measure, kind: options.kind, groupBy: options.groupBy },
   );
+  const cards = buildAggregateCards(rows, { measure: params.measure, kind: params.kind, groupBy: params.groupBy });
   return {
-    reply, dataText: reply, isEmpty: rows.length === 0, verificationText, aggregate: { key, rows, options },
+    reply, dataText: reply, ...(cards ? { cards } : {}), isEmpty: rows.length === 0, verificationText, aggregate: { key, rows, options },
     suggestedQuery: rows.length ? suggestAggregate(ctx.now, params) : undefined,
   };
 }
@@ -668,7 +729,8 @@ export async function runSuggestedQuery(ctx: ToolExecutionContext, query: Sugges
     runConfirmedAggregate(ctx, params),
     runConfirmedAggregate(ctx, { ...params, from: range.from, to: range.to }),
   ]);
-  return { reply: [base.reply, earlier.reply].join("\n"), dataText: "" };
+  const cards = [...(base.cards ?? []), ...(earlier.cards ?? [])];
+  return { reply: [base.reply, earlier.reply].join("\n"), dataText: "", ...(cards.length > 0 ? { cards } : {}) };
 }
 
 type HybridSearchRow = {
@@ -971,7 +1033,20 @@ export async function finalizeRegistration(
       conversion: conversionInfo,
       operationWarning,
     });
-    return { reply, dataText: reply, createdTransactionId: txId, didMutate: true, pendingAction: null };
+    const movementCard: MovementCard = {
+      type: "movement",
+      transactionId: txId,
+      kind: draft.kind,
+      amount: toCardDecimal(effectiveAmount),
+      currency: draft.account.currency_code as "ARS" | "USD",
+      accountId: draft.account.id,
+      accountName: draft.account.name,
+      categoryId: draft.category.id,
+      categoryName: draft.category.name,
+      dateISO: draft.dateISO,
+      note: draft.note,
+    };
+    return { reply, dataText: reply, cards: [movementCard], createdTransactionId: txId, didMutate: true, pendingAction: null };
   } catch (error) {
     if (error instanceof TransactionDataError && error.code === "23505") {
       const reply = formatTransactionCreatedReply({
@@ -988,7 +1063,20 @@ export async function finalizeRegistration(
         conversion: conversionInfo,
         alreadySaved: true,
       });
-      return { reply, dataText: reply, createdTransactionId: ctx.requestId, pendingAction: null };
+      const movementCard: MovementCard = {
+        type: "movement",
+        transactionId: ctx.requestId,
+        kind: draft.kind,
+        amount: toCardDecimal(effectiveAmount),
+        currency: draft.account.currency_code as "ARS" | "USD",
+        accountId: draft.account.id,
+        accountName: draft.account.name,
+        categoryId: draft.category.id,
+        categoryName: draft.category.name,
+        dateISO: draft.dateISO,
+        note: draft.note,
+      };
+      return { reply, dataText: reply, cards: [movementCard], createdTransactionId: ctx.requestId, pendingAction: null };
     }
     const msg = transactionErrorMessage(error);
     return { reply: msg, dataText: msg, pendingAction: null };
@@ -1054,7 +1142,16 @@ export async function executeAssistantTool(
       const verificationText = formatBalancesReply(
         rows.map((row) => ({ ...row, name: "Cuenta" })), accountFilter ? "Cuenta" : null,
       );
-      return { reply, dataText: reply, isEmpty: rows.length === 0, verificationText };
+      const balanceRows: BalancesCard["rows"] = rows
+        .filter((r) => r.currency_code === "ARS" || r.currency_code === "USD")
+        .map((r) => ({
+          accountId: r.account_id,
+          name: r.name,
+          currency: r.currency_code as "ARS" | "USD",
+          balance: toCardDecimal(r.balance),
+        }));
+      const cards: AssistantCard[] | undefined = balanceRows.length > 0 ? [{ type: "balances", rows: balanceRows }] : undefined;
+      return { reply, dataText: reply, ...(cards ? { cards } : {}), isEmpty: rows.length === 0, verificationText };
     }
 
     case "calcular": {
@@ -1426,9 +1523,11 @@ export async function executeAssistantTool(
           if (search.unindexedCount > 0) {
             reply += `\nAviso: ${search.unindexedCount} elementos quedaron sin indexar en esta búsqueda.`;
           }
+          const cards = buildMovementsCards(ordered);
           return {
             reply,
             dataText: formatSearchMovementsReply(ordered.map((item) => ({ ...item, note: null })), { now: ctx.now }),
+            ...(cards ? { cards } : {}),
             isEmpty: ordered.length === 0,
             verificationText: movementVerificationText(ordered, ctx.now),
             embeddingTokens: search.embeddingTokens,
@@ -1486,9 +1585,11 @@ export async function executeAssistantTool(
       });
 
       const reply = formatSearchMovementsReply(summaries, { query: query || null, now: ctx.now });
+      const cards = buildMovementsCards(summaries);
       return {
         reply,
         dataText: formatSearchMovementsReply(summaries.map((item) => ({ ...item, note: null })), { now: ctx.now }),
+        ...(cards ? { cards } : {}),
         isEmpty: summaries.length === 0,
         verificationText: movementVerificationText(summaries, ctx.now),
       };
@@ -1521,6 +1622,7 @@ export async function executeAssistantTool(
       const filteredCards = accountFilter || matchingCards.length ? matchingCards : candidateCards;
 
       const items: CardSummaryItem[] = [];
+      const creditCardRows: CreditCardsCard["rows"] = [];
       for (const cfg of filteredCards) {
         const balRow = balanceById.get(cfg.account_id);
         if (!balRow) continue;
@@ -1541,6 +1643,15 @@ export async function executeAssistantTool(
           usedPercent: usage.usedPercent,
           nextDueDate: latestStatement?.due_date ?? null,
         });
+        creditCardRows.push({
+          name: balRow.name,
+          currency: cfg.currency_code,
+          used: toCardDecimal(BigInt(usage.debtCents)),
+          limit: usage.limitCents !== null ? toCardDecimal(BigInt(usage.limitCents)) : null,
+          available: usage.availableCents !== null ? toCardDecimal(BigInt(usage.availableCents)) : null,
+          closingDateISO: latestStatement?.closing_date ?? null,
+          dueDateISO: latestStatement?.due_date ?? null,
+        });
       }
       if (accountFilter && items.length === 0) {
         const msg = `No encontré ninguna tarjeta de crédito que coincida con «${rawFilter}».`;
@@ -1548,7 +1659,8 @@ export async function executeAssistantTool(
       }
       const reply = formatCardsReply(items, ctx.now);
       const verificationText = formatCardsReply(items.map((item) => ({ ...item, name: "Tarjeta" })), ctx.now);
-      return { reply, dataText: reply, isEmpty: items.length === 0, verificationText };
+      const cards: AssistantCard[] | undefined = creditCardRows.length > 0 ? [{ type: "credit_cards", rows: creditCardRows }] : undefined;
+      return { reply, dataText: reply, ...(cards ? { cards } : {}), isEmpty: items.length === 0, verificationText };
     }
 
     case "consultar_vencimientos": {
@@ -1570,7 +1682,17 @@ export async function executeAssistantTool(
       }));
       const reply = formatFixedExpensesReply(items, ctx.now);
       const verificationText = formatFixedExpensesReply(items.map((item) => ({ ...item, name: "Gasto fijo" })), ctx.now);
-      return { reply, dataText: reply, isEmpty: filtered.length === 0, verificationText };
+      const fixedRows: FixedExpensesCard["rows"] = filtered
+        .filter((e) => e.currency_code === "ARS" || e.currency_code === "USD")
+        .map((e) => ({
+          name: e.name,
+          currency: e.currency_code as "ARS" | "USD",
+          amount: toCardDecimal(e.amount),
+          dueDateISO: e.due,
+          overdue: !e.paidAt && e.overdue.length > 0,
+        }));
+      const cards: AssistantCard[] | undefined = fixedRows.length > 0 ? [{ type: "fixed_expenses", rows: fixedRows }] : undefined;
+      return { reply, dataText: reply, ...(cards ? { cards } : {}), isEmpty: filtered.length === 0, verificationText };
     }
 
     case "consultar_objetivos": {
@@ -1599,7 +1721,22 @@ export async function executeAssistantTool(
 
       const reply = formatGoalsReply(selected, query, ctx.now);
       const verificationText = formatGoalsReply(selected.map((goal) => ({ ...goal, name: "Objetivo" })), null, ctx.now);
-      return { reply, dataText: reply, isEmpty: selected.length === 0, verificationText, embeddingTokens, embeddingCostUsd };
+      const goalRows: GoalsCard["rows"] = selected
+        .filter((g) => g.currency_code === "ARS" || g.currency_code === "USD")
+        .map((g) => {
+          const savedCents = decimalToCents(g.saved);
+          const targetCents = decimalToCents(g.amount);
+          const percent = targetCents > 0n ? Number((savedCents * 1000n) / targetCents) / 10 : 0;
+          return {
+            name: g.name,
+            currency: g.currency_code as "ARS" | "USD",
+            saved: toCardDecimal(savedCents),
+            target: toCardDecimal(targetCents),
+            percent,
+          };
+        });
+      const cards: AssistantCard[] | undefined = goalRows.length > 0 ? [{ type: "goals", rows: goalRows }] : undefined;
+      return { reply, dataText: reply, ...(cards ? { cards } : {}), isEmpty: selected.length === 0, verificationText, embeddingTokens, embeddingCostUsd };
     }
 
     case "registrar_movimiento": {
@@ -1952,7 +2089,20 @@ export async function executeAssistantTool(
           }
         }
 
-        return { reply, dataText: reply, updatedTransactionId: tx.id, didMutate: true, pendingAction };
+        const movementCard: MovementCard = {
+          type: "movement",
+          transactionId: tx.id,
+          kind: tx.kind,
+          amount: toCardDecimal(nextAmount),
+          currency: nextAccount.currency_code as "ARS" | "USD",
+          accountId: nextAccount.id,
+          accountName: nextAccount.name,
+          categoryId: nextCategory.id,
+          categoryName: nextCategory.name,
+          dateISO: nextDateISO,
+          note: nextNote,
+        };
+        return { reply, dataText: reply, cards: [movementCard], updatedTransactionId: tx.id, didMutate: true, pendingAction };
       } catch (error) {
         const msg = transactionErrorMessage(error);
         return { reply: msg, dataText: msg };
@@ -2035,7 +2185,7 @@ export async function executeAssistantTool(
     case "recordar_cuenta_habitual": {
       const currentText = ctx.userTexts[ctx.userTexts.length - 1] ?? "";
       if (/\b(?:no|nunca|deja|dejes|olvida|olvidate|olvides|saca|borra|quita)\b/.test(foldText(currentText))) {
-        const msg = "No cambié nada. Para que deje de usar una cuenta habitual, tocá «Olvidar» en la sección «Lo que recuerdo».";
+        const msg = "No cambié nada. Para que deje de usar una cuenta habitual, tocá «Olvidar» en Ajustes, en la sección Asistente.";
         return { reply: msg, dataText: msg };
       }
       const accounts = await listOwnAccounts(ctx.client, ctx.userId);

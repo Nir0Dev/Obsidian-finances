@@ -1,13 +1,15 @@
 import { auth } from "@clerk/nextjs/server";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { AssistantChat } from "./assistant-chat";
+import { AssistantLogo } from "./assistant-logo";
 import {
-  getAssistantMemorySummary,
+  getAssistantChatOptions,
   getAssistantParticipant,
-  hasCurrentAssistantConsent,
   getAssistantUsageSummary,
+  hasCurrentAssistantConsent,
   isAssistantEnabled,
   listRecentAssistantMessages,
 } from "./server";
@@ -32,25 +34,40 @@ async function AssistantContent() {
   }
 
   const budgetUsd = Number(participant.monthly_budget_usd) || 1.0;
-  const [messages, usage, memories] = await Promise.all([
-    listRecentAssistantMessages(userId),
-    getAssistantUsageSummary(userId, budgetUsd),
-    getAssistantMemorySummary(userId),
+  const now = new Date();
+  const consented = hasCurrentAssistantConsent(participant);
+  const [messages, usage] = await Promise.all([
+    consented ? listRecentAssistantMessages(userId) : Promise.resolve([]),
+    getAssistantUsageSummary(userId, budgetUsd, now),
   ]);
+  const chatOptions = consented
+    ? await getAssistantChatOptions(userId, messages, now)
+    : { accounts: [], categories: [], movementStates: {} };
 
   return (
-    <div className="mx-auto max-w-4xl">
-      <header className="border-b border-[var(--line)] pb-5">
-        <h1 className="text-2xl text-[var(--ink)] sm:text-3xl">Asistente financiero</h1>
-        <p className="mt-1 text-sm text-[var(--muted)]">
-          Registrá gastos e ingresos o consultá tus datos en lenguaje natural. El historial se borra cada 24 h.
-        </p>
+    <div className="mx-auto flex max-w-4xl flex-col gap-3">
+      <header className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--action)]">
+            <AssistantLogo size={22} />
+          </span>
+          <h1 className="truncate text-2xl text-[var(--ink)] sm:text-3xl">Asistente</h1>
+        </div>
+        <Link
+          href="/dashboard/settings#asistente"
+          aria-label="Privacidad y opciones"
+          className="button-secondary min-h-11 shrink-0 px-4 py-2 text-xs"
+        >
+          <span className="hidden min-[430px]:inline">Privacidad y opciones</span>
+          <span className="min-[430px]:hidden">Opciones</span>
+        </Link>
       </header>
       <AssistantChat
-        consented={hasCurrentAssistantConsent(participant)}
+        consented={consented}
         initialMessages={messages}
         initialUsage={usage}
-        initialMemories={memories}
+        initialChatOptions={chatOptions}
+        variant="page"
       />
     </div>
   );

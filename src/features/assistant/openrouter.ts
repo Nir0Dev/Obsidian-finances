@@ -4,6 +4,8 @@ export type AssistantModelId =
 
 export type EmbeddingModelId = "baai/bge-m3";
 
+export type TranscriptionModelId = "openai/whisper-large-v3-turbo";
+
 export type ModelEndpointConfig = {
   id: AssistantModelId;
   providers: readonly string[];
@@ -14,6 +16,12 @@ export type EmbeddingEndpointConfig = {
   id: EmbeddingModelId;
   providers: readonly string[];
   dimensions: 1024;
+  timeoutMs: number;
+};
+
+export type TranscriptionEndpointConfig = {
+  id: TranscriptionModelId;
+  providers: readonly string[];
   timeoutMs: number;
 };
 
@@ -35,6 +43,13 @@ export const EMBEDDING_MODEL: EmbeddingEndpointConfig = {
   providers: ["parasail", "deepinfra"],
   dimensions: 1024,
   timeoutMs: 15_000,
+};
+
+// Selected after the 20-phrase Rioplatense Spanish benchmark (20/20 exact amounts, lowest cost, ZDR via DeepInfra).
+export const TRANSCRIPTION_MODEL: TranscriptionEndpointConfig = {
+  id: "openai/whisper-large-v3-turbo",
+  providers: ["deepinfra"],
+  timeoutMs: 20_000,
 };
 
 // Updated after the strict 66-case x 3 benchmark (item 16):
