@@ -61,7 +61,7 @@ Está apagado por defecto. Para probarlo hace falta:
 2. `ASSISTANT_ENABLED=1`, `OPENROUTER_API_KEY` y `SUPABASE_SERVICE_ROLE_KEY` en el entorno.
 3. Una fila en `assistant_participants` con el `user_id` de Clerk de la cuenta habilitada.
 
-Cada persona acepta el consentimiento antes de usarlo y tiene un cupo mensual de USD 1. El historial del chat se borra a las 24 horas.
+Cada persona acepta el consentimiento antes de usarlo y tiene un cupo mensual de USD 1. El historial del chat se borra a las 24 horas. Las preferencias que la persona acepta guardar (categoría por comercio, cuenta habitual y qué incluye un concepto) se conservan hasta que las borre desde **Lo que recuerdo**. Solo el servidor escribe los mensajes del chat.
 
 `tests/assistant/benchmark-models.mjs` y `benchmark-semantic.mjs` miden los modelos reales: gastan crédito, usan `OPENROUTER_TEST_API_KEY` y no se ejecutan con `pnpm test`.
 
