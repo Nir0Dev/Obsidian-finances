@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { Surface } from "@/components/surface";
 import {
   acceptAssistantConsentAction,
@@ -177,11 +177,18 @@ export function AssistantChat({
     if (nearBottom) setShowJumpToBottom(false);
   }
 
-  // Initial scroll to bottom on mount or when consent is accepted.
-  useEffect(() => {
-    if (!hasConsent) return;
+  // The full chat always opens on the latest message: on mount, after accepting and when the quick box expands.
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!hasConsent || variant === "mini" || !list) return;
     scrollToBottom("auto");
-  }, [hasConsent]);
+    // Stay there while the panel settles, the phone keyboard opens or the screen rotates.
+    const observer = new ResizeObserver(() => {
+      if (isNearBottomRef.current) list.scrollTop = list.scrollHeight;
+    });
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [hasConsent, variant]);
 
   // Smart scroll when messages or optimistic message change.
   useEffect(() => {
