@@ -1,3 +1,4 @@
+import { executeAssistantTool } from "../../src/features/assistant/tools.ts";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
@@ -185,8 +186,8 @@ test("ronda3 punto 3: corregir_movimiento en otra moneda convierte con resolveQu
   );
   assert.equal(envWithQuote.transactions[0].amount, "18000.00");
   assert.equal(rQuote.updatedTransactionId, txId);
-  assert.match(rQuote.reply, /USD 12,00/);
-  assert.match(rQuote.reply, /ARS 18\.000,00/);
+  assert.match(rQuote.reply, /US\$ 12\b/);
+  assert.match(rQuote.reply, /\$ 18\.000/);
   assert.match(rQuote.reply, /1\.500/);
 });
 
@@ -232,7 +233,7 @@ test("ronda3 punto 6: pregunta abierta con múltiples llamadas de solo lectura e
     "¿En qué podría gastar menos?",
   );
   assert.equal(callNum, 2, "debe ejecutar ambas consultas y hacer la segunda llamada de interpretación");
-  assert.match(res.reply, /20\.000,00/);
+  assert.match(res.reply, /\$ 20\.000/);
   assert.match(res.reply, /reducir/i);
 
   // If ANY call in a multi-tool batch is a mutation, still reject without executing!
@@ -261,4 +262,166 @@ test("ronda3 punto 6: pregunta abierta con múltiples llamadas de solo lectura e
   );
   assert.equal(mutCallNum, 1);
   assert.match(resMut.reply, /de a un[oa]/i);
+});
+
+
+test("consulta tarjeta mencionada incluso cuando el modelo omite el nombre", async () => {
+  const env = makeMemEnv();
+  const originalRpc = env.client.rpc;
+  const originalFrom = env.client.from;
+  const cards = [
+    { account_id: "river", bank: "Río", currency_code: "ARS", credit_limit: "82000" },
+    { account_id: "mountain", bank: "Sierra", currency_code: "ARS", credit_limit: "41400" },
+  ];
+  env.client.rpc = async (name) => name === "assistant_balances"
+    ? { data: [{ account_id: "river", name: "Visa Río", balance: "-671" }, { account_id: "mountain", name: "Master Sierra", balance: "-343" }], error: null }
+    : originalRpc(name);
+  env.client.from = (table) => {
+    if (table !== "credit_card_configs") return originalFrom(table);
+    const chain = { select: () => chain, eq: () => chain, order: () => chain, range: async () => ({ data: cards, error: null }) };
+    return chain;
+  };
+  const getCards = (userText, args) => executeAssistantTool(
+    { client: env.client, userId: USER_ID, requestId: randomUUID(), now: NOW, userTexts: [userText] },
+    "consultar_tarjetas", args,
+  );
+  for (const args of [{}, { cuenta: "tarjeta de Río" }]) {
+    const reply = (await getCards("¿Cuánto debo de la tarjeta de Río?", args)).reply;
+    assert.match(reply, /Visa Río.*\$ 671/);
+    assert.doesNotMatch(reply, /Sierra/);
+  }
+  const all = (await getCards("¿Cuánto debo en mis tarjetas?", {})).reply;
+  assert.match(all, /Visa Río/);
+  assert.match(all, /Master Sierra/);
+});
+
+function aggregateChat(currencies, { synthesis = null, empty = null } = {}) {
+  const env = makeMemEnv();
+  env.client.rpc = async (name, args) => {
+    assert.equal(name, "assistant_aggregate");
+    const currency = args.p_currency;
+    return {
+      data: currency === empty ? [] : [{ currency_code: currency, movement_count: currency === "ARS" ? 2 : 1, value: currency === "ARS" ? "6743.19" : "32.57" }],
+      error: null,
+    };
+  };
+  const calls = [];
+  const answer = { model: "deepseek/deepseek-v4.1-flash-1214", provider: "test", usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2, costUsd: 0 }, latencyMs: 1, finishReason: "stop" };
+  const aiClient = { async chat(params) {
+    calls.push(params);
+    return calls.length === 1 ? { ...answer, content: null, toolCalls: currencies.map((moneda, i) => ({
+      id: String(i), type: "function", function: { name: "calcular", arguments: JSON.stringify({ tipo: "expense", medida: "suma", mes: "2026-12", moneda }) },
+    })) } : { ...answer, content: synthesis, toolCalls: [] };
+  } };
+  return { calls, result: procesarMensaje({ client: env.client, userId: USER_ID, requestId: randomUUID(), now: NOW, aiClient }, "¿Cuánto gasté este mes?") };
+}
+
+test("cálculos en dos monedas se unen y una síntesis inválida deja la frase del código", async () => {
+  const { calls, result } = aggregateChat(["USD", "ARS"], { synthesis: "Gastaste US$ 82.917." });
+  const reply = (await result).reply;
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].tools, undefined);
+  assert.match(reply, /\$ 6\.743,19 en 2 movimientos y US\$ 32,57 en 1 movimiento/);
+  assert.doesNotMatch(reply, /82\.917/);
+});
+
+test("consulta simple y consulta con un resultado vacío usan una sola llamada y muestran los datos", async () => {
+  for (const currencies of [["USD"], ["ARS", "USD"]]) {
+    const { calls, result } = aggregateChat(currencies, { empty: "ARS" });
+    assert.match((await result).reply, /US\$ 32,57/);
+    assert.doesNotMatch((await result).reply, /No encontré/);
+    assert.equal(calls.length, 1);
+  }
+});
+
+test("sugerencia: aceptar solo consulta, rechazar o cambiar de tema no la ejecuta", async () => {
+  const env = makeMemEnv();
+  const executed = [];
+  env.client.rpc = async (name, args) => {
+    executed.push({ name, args });
+    assert.equal(name, "assistant_aggregate");
+    return { data: [{ currency_code: "ARS", group_key: null, group_label: "Comida", movement_count: 2, value: "916.35" }], error: null };
+  };
+  let calls = 0;
+  const response = { toolCalls: [], content: "Dale, decime qué querés consultar.", usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0, costUsd: 0 } };
+  const aiClient = { async chat() {
+    calls++;
+    return calls === 1 ? { ...response, toolCalls: [{ id: "total", type: "function", function: {
+      name: "calcular", arguments: '{"medida":"suma","tipo":"expense","mes":"2026-12"}',
+    } }] } : response;
+  } };
+  const context = { client: env.client, userId: USER_ID, requestId: randomUUID(), now: NOW, aiClient };
+  const offer = await procesarMensaje(context, "¿Cuánto gasté este mes?");
+  assert.equal(offer.pendingAction.type, "suggested_query");
+  assert.match(offer.reply, /separe por categoría/);
+  const pending = { ...context, pendingAction: offer.pendingAction };
+  const accepted = await procesarMensaje(pending, "sí");
+  assert.equal(calls, 1);
+  assert.equal(accepted.didMutate, false);
+  assert.equal(accepted.pendingAction, null);
+  assert.equal(executed[1].args.p_group_by, "categoria");
+  assert.equal((await procesarMensaje(pending, "no")).reply, "Dale, cuando quieras.");
+  assert.equal((await procesarMensaje(pending, "Buenas, cambiemos de tema")).pendingAction, null);
+  assert.equal(calls, 2);
+  assert.equal(executed.length, 2);
+
+  const forged = { ...pending, pendingAction: { ...offer.pendingAction, query: { ...offer.pendingAction.query, mode: "registrar_movimiento" } } };
+  assert.match((await procesarMensaje(forged, "sí")).reply, /no está disponible/);
+  assert.equal(executed.length, 2);
+});
+
+test("sugerencia de categoría compara los dos períodos sin otra llamada al modelo", async () => {
+  const env = makeMemEnv();
+  const starts = [];
+  env.client.rpc = async (name, args) => {
+    assert.equal(name, "assistant_aggregate");
+    assert.deepEqual(args.p_category_ids, [CAT_COMIDA]);
+    starts.push(args.p_from);
+    return { data: args.p_from.startsWith("2026-12") ? [
+      { currency_code: "ARS", group_key: null, group_label: null, movement_count: 1, value: "817.12" },
+    ] : [], error: null };
+  };
+  let calls = 0;
+  const aiClient = { async chat() {
+    calls++;
+    return { toolCalls: [{ id: "cat", type: "function", function: {
+      name: "calcular", arguments: '{"medida":"suma","tipo":"expense","mes":"2026-12","categorias":["Comida"]}',
+    } }], usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0, costUsd: 0 } };
+  } };
+  const ctx = { client: env.client, userId: USER_ID, requestId: randomUUID(), now: NOW, aiClient };
+  const offer = await procesarMensaje(ctx, "¿Cuánto gasté en Comida este mes?");
+  assert.match(offer.reply, /comparo con el mes pasado/);
+  const result = await procesarMensaje({ ...ctx, pendingAction: offer.pendingAction }, "sí");
+  assert.equal(calls, 1);
+  assert.equal(result.pendingAction, null);
+  assert.match(result.reply, /diciembre.*Comida/);
+  assert.match(result.reply, /noviembre.*Comida/);
+  assert.deepEqual(starts, ["2026-12-01T00:00:00-03:00", "2026-12-01T00:00:00-03:00", "2026-11-01T00:00:00-03:00"]);
+});
+
+test("la síntesis no recibe notas ni acepta un importe incrustado en una etiqueta", async () => {
+  const note = "NOTA_FICTICIA_QUE_NO_DEBE_SALIR";
+  const env = makeMemEnv([{ id: randomUUID(), user_id: USER_ID, kind: "expense", amount: "873.12",
+    currency_code: "ARS", account_id: ACC_MP, category_id: CAT_COMIDA, note,
+    occurred_at: NOW.toISOString(), created_at: NOW.toISOString() }]);
+  const rpc = env.client.rpc;
+  env.client.rpc = (name) => name === "assistant_balances"
+    ? Promise.resolve({ data: [{ account_id: ACC_MP, name: "Billetera $ 5", currency_code: "ARS", balance: "731.20", kind: "wallet" }], error: null })
+    : rpc(name);
+  const calls = [];
+  const malformed = "El saldo es $ 5.";
+  const model = { async chat(params) {
+    calls.push(params);
+    const usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0, costUsd: 0 };
+    return calls.length === 1 ? { toolCalls: ["consultar_saldos", "buscar_movimientos"].map((name) => ({
+      id: name, type: "function", function: { name, arguments: "{}" },
+    })), usage } : { content: malformed, toolCalls: [], finishReason: "stop", usage };
+  } };
+  const ctx = { client: env.client, userId: USER_ID, requestId: randomUUID(), now: NOW, aiClient: model };
+  const res = await procesarMensaje(ctx, "Mostrame mis saldos y mis últimos movimientos");
+  assert.equal(calls.length, 2);
+  assert.doesNotMatch(JSON.stringify(calls[1].messages), new RegExp(note));
+  assert.match(res.reply, new RegExp(note));
+  assert.notEqual(res.reply, malformed);
+  assert.match(res.reply, /\$ 731,20/);
 });

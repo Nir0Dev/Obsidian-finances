@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { AssistantChat } from "./assistant-chat";
 import {
   getAssistantParticipant,
+  hasCurrentAssistantConsent,
   getAssistantUsageSummary,
   isAssistantEnabled,
   listRecentAssistantMessages,
@@ -44,7 +45,7 @@ async function AssistantContent() {
         </p>
       </header>
       <AssistantChat
-        consented={Boolean(participant.consented_at)}
+        consented={hasCurrentAssistantConsent(participant)}
         initialMessages={messages}
         initialUsage={usage}
       />

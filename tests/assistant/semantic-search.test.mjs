@@ -147,8 +147,8 @@ test("búsqueda semántica SQL + confirmación de cálculo por concepto coincide
     );
     assert.equal(chatCalls, 1, "confirmar con sí no llama al modelo");
     assert.equal(embedCalls, 1);
-    assert.match(r2.reply, /ARS 20\.800,75/);
-    assert.match(r2.reply, /Incluyó 2 movimientos confirmados/);
+    assert.match(r2.reply, /\$ 20\.800,75/);
+    assert.match(r2.reply, /incluye 2 movimientos que confirmaste/);
 
     // Verify exact category query does NOT call embeddings at all
     const catAiClient = {
@@ -172,7 +172,7 @@ test("búsqueda semántica SQL + confirmación de cálculo por concepto coincide
       { client: pgClient, userId: "user_sem", requestId: randomUUID(), now, aiClient: catAiClient, syncEmbeddings: false },
       "¿Cuánto gasté en Comida?",
     );
-    assert.match(rCat.reply, /ARS 12\.300,25/);
+    assert.match(rCat.reply, /\$ 12\.300,25/);
 
     // Verify lexical fallback when embeddings fail
     const failingEmbAi = {

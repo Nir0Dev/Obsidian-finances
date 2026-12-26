@@ -285,8 +285,8 @@ test("regresión 5: gasto en USD en cuenta ARS usa resolveQuote y muestra origin
   );
   assert.equal(env.transactions.length, 1);
   assert.equal(env.transactions[0].amount, "15000.00");
-  assert.match(r.reply, /USD 10,00/);
-  assert.match(r.reply, /ARS 15\.000,00/);
+  assert.match(r.reply, /US\$ 10\b/);
+  assert.match(r.reply, /\$ 15\.000/);
   assert.match(r.reply, /1\.500/);
 });
 
@@ -312,7 +312,7 @@ test("regresión 10 y 11: deshacer nombra importe/cuenta/nota, pide confirmació
     "Deshacé el último",
   );
   assert.equal(u1.deletedTransactionId, tx2);
-  assert.match(u1.reply, /3\.500,00/);
+  assert.match(u1.reply, /\$ 3\.500/);
   assert.match(u1.reply, /Mercado Pago/);
   assert.match(u1.reply, /Medialunas/);
 
@@ -331,7 +331,7 @@ test("regresión 10 y 11: deshacer nombra importe/cuenta/nota, pide confirmació
   );
   assert.equal(u2.deletedTransactionId, undefined, "no debe borrar el segundo movimiento sin confirmar");
   assert.equal(u2.pendingAction?.type, "confirm_undo");
-  assert.match(u2.reply, /2\.000,00/);
+  assert.match(u2.reply, /\$ 2\.000/);
   assert.match(u2.reply, /Café/);
 
   // Regression 11: recordOperation failure must be reported clearly

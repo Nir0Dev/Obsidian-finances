@@ -4,7 +4,7 @@ import { createServiceSupabaseClient } from "@/lib/supabase/service";
 import { dashboardMonth } from "@/features/overview/dashboard-month";
 import type { PendingAssistantAction } from "./tools";
 
-export const CURRENT_CONSENT_VERSION = "2026-12-v2";
+export { CURRENT_CONSENT_VERSION, hasCurrentAssistantConsent } from "./consent";
 export const BUDGET_RESERVE_PER_MESSAGE_USD = 0.02;
 
 export type AssistantParticipant = {

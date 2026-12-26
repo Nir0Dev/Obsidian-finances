@@ -21,12 +21,15 @@ import {
 } from "../movements/transactions/movement-history.ts";
 import { dashboardMonth } from "../overview/dashboard-month.ts";
 import { listFixedExpenses, listGoals, localDay } from "../planning/planning.ts";
-import { decimalToCents, formatMoney } from "../../lib/money.ts";
+import { decimalToCents } from "../../lib/money.ts";
 import { extractAmountsFromText, verifyModelAmount } from "./amounts.ts";
 import { formatPgVector, syncUserEmbeddings } from "./embeddings.ts";
 import type { OpenRouterClient, ToolDefinition } from "./openrouter.ts";
 import {
   formatAggregateReply,
+  formatChatMoney,
+  type AggregateFilters,
+  type AggregateReplyOptions,
   formatBalancesReply,
   formatCardsReply,
   formatConceptConfirmationReply,
@@ -67,7 +70,18 @@ export type AssistantOperationRecord = {
   created_at: string;
 };
 
+type SuggestedQuery = {
+  mode: "by_category" | "previous_month";
+  kind: "expense" | "income";
+  from: string | null;
+  to: string | null;
+  categoryIds: string[];
+  accountIds: string[];
+  currency: "ARS" | "USD" | null;
+};
+
 export type PendingAssistantAction =
+  | { type: "suggested_query"; actionId: string; query: SuggestedQuery }
   | {
       type: "complete_registration";
       actionId: string;
@@ -109,7 +123,7 @@ export type PendingAssistantAction =
       to: string | null;
       currency: "ARS" | "USD" | null;
       periodLabel: string | null;
-      appliedFilters?: string[];
+      appliedFilters?: AggregateFilters | string[];
     }
   | {
       type: "confirm_undo";
@@ -140,10 +154,14 @@ export type ToolExecutionContext = {
 export type ToolExecutionResult = {
   reply: string;
   dataText: string;
+  isEmpty?: boolean;
+  verificationText?: string;
+  aggregate?: { key: string; rows: AggregateRow[]; options: AggregateReplyOptions };
   createdTransactionId?: string;
   updatedTransactionId?: string;
   deletedTransactionId?: string;
   pendingAction?: PendingAssistantAction | null;
+  suggestedQuery?: { query: SuggestedQuery; question: string };
   embeddingTokens?: number;
   embeddingCostUsd?: number;
   didMutate?: boolean;
@@ -438,24 +456,26 @@ function matchAllByName<T extends { id: string; name: string }>(
   return { matched, missing };
 }
 
+type AggregateRequest = {
+  measure: AllowedMeasure;
+  kind: "expense" | "income";
+  groupBy: AllowedGroupBy;
+  from: string | null;
+  to: string | null;
+  categoryIds?: string[] | null;
+  accountIds?: string[] | null;
+  currency?: "ARS" | "USD" | null;
+  noteQuery?: string | null;
+  transactionIds?: string[] | null;
+  periodLabel?: string | null;
+  conceptLabel?: string | null;
+  confirmedCount?: number | null;
+  appliedFilters?: AggregateFilters | string[];
+};
+
 export async function runConfirmedAggregate(
   ctx: ToolExecutionContext,
-  params: {
-    measure: AllowedMeasure;
-    kind: "expense" | "income";
-    groupBy: AllowedGroupBy;
-    from: string | null;
-    to: string | null;
-    categoryIds?: string[] | null;
-    accountIds?: string[] | null;
-    currency?: "ARS" | "USD" | null;
-    noteQuery?: string | null;
-    transactionIds?: string[] | null;
-    periodLabel?: string | null;
-    conceptLabel?: string | null;
-    confirmedCount?: number | null;
-    appliedFilters?: string[];
-  },
+  params: AggregateRequest,
 ): Promise<ToolExecutionResult> {
   const { data, error } = await ctx.client.rpc("assistant_aggregate", {
     p_measure: params.measure,
@@ -472,7 +492,7 @@ export async function runConfirmedAggregate(
 
   if (error) {
     return {
-      reply: "No pude ejecutar el cálculo en la base de datos. Intentá nuevamente.",
+      reply: "No pude hacer el cálculo en este momento. Probá de nuevo en un rato.",
       dataText: "",
     };
   }
@@ -483,17 +503,113 @@ export async function runConfirmedAggregate(
     value: String(r.value ?? "0.00"),
   }));
 
-  const reply = formatAggregateReply(rows, {
+  const options: AggregateReplyOptions = {
     measure: params.measure,
     kind: params.kind,
     groupBy: params.groupBy,
+    from: params.from,
+    to: params.to,
+    now: ctx.now,
+    requestId: ctx.requestId,
     periodLabel: params.periodLabel,
     conceptLabel: params.conceptLabel,
     confirmedCount: params.confirmedCount,
     appliedFilters: params.appliedFilters,
-  });
+  };
+  const reply = formatAggregateReply(rows, options);
+  const key = JSON.stringify([
+    params.measure, params.kind, params.groupBy, params.from, params.to,
+    params.categoryIds?.slice().sort() ?? [], params.accountIds?.slice().sort() ?? [],
+    params.noteQuery ?? null, params.transactionIds?.slice().sort() ?? [], params.conceptLabel ?? null,
+  ]);
+  const verificationText = formatAggregateReply(
+    rows.map((row) => ({ ...row, group_key: null, group_label: null })),
+    { measure: options.measure, kind: options.kind, groupBy: options.groupBy },
+  );
+  return {
+    reply, dataText: reply, isEmpty: rows.length === 0, verificationText, aggregate: { key, rows, options },
+    suggestedQuery: rows.length ? suggestAggregate(ctx.now, params) : undefined,
+  };
+}
 
-  return { reply, dataText: reply };
+function suggestAggregate(now: Date, params: AggregateRequest): ToolExecutionResult["suggestedQuery"] {
+  if (params.measure !== "suma" || params.groupBy !== "ninguno" || params.noteQuery || params.conceptLabel || params.transactionIds?.length) return;
+  const categoryIds = params.categoryIds ?? [];
+  const current = dashboardMonth(undefined, now);
+  const hasCurrentCategory = categoryIds.length === 1 && params.from === current.from && params.to === current.to;
+  if (categoryIds.length > 0 && !hasCurrentCategory) return;
+  return {
+    query: {
+      mode: hasCurrentCategory ? "previous_month" : "by_category",
+      kind: params.kind,
+      from: params.from,
+      to: params.to,
+      categoryIds,
+      accountIds: params.accountIds ?? [],
+      currency: params.currency ?? null,
+    },
+    question: hasCurrentCategory ? "¿Lo comparo con el mes pasado?" : "¿Querés que te lo separe por categoría?",
+  };
+}
+
+function validSuggestionIds(value: unknown): value is string[] {
+  return Array.isArray(value) && value.length <= 50 && value.every((id) =>
+    typeof id === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id));
+}
+
+function validSuggestionDate(date: unknown): date is string | null {
+  return date === null || typeof date === "string" && /^\d{4}-\d{2}-\d{2}T00:00:00-03:00$/.test(date) &&
+    isValidCalendarISO(date.slice(0, 10));
+}
+
+/** Pending message metadata can be supplied by an authenticated client. Only these read-only shapes are accepted. */
+export async function runSuggestedQuery(ctx: ToolExecutionContext, query: SuggestedQuery | null | undefined): Promise<ToolExecutionResult> {
+  if (!query || !ALLOWED_KINDS.includes(query.kind) ||
+      !validSuggestionIds(query.categoryIds) || !validSuggestionIds(query.accountIds) ||
+      !validSuggestionDate(query.from) || !validSuggestionDate(query.to) ||
+      (query.currency !== null && !ALLOWED_CURRENCIES.includes(query.currency)) ||
+      (query.from && query.to && query.from >= query.to) ||
+      !((query.mode === "by_category" && !query.categoryIds.length) ||
+        (query.mode === "previous_month" && query.categoryIds.length === 1 && query.from && query.to))) {
+    return { reply: "Esa sugerencia ya no está disponible. Podés escribirme la consulta de nuevo.", dataText: "" };
+  }
+  const [accounts, categories] = await Promise.all([
+    listOwnAccounts(ctx.client, ctx.userId),
+    listOwnCategories(ctx.client, ctx.userId),
+  ]);
+  const names = (ids: string[], items: Array<{ id: string; name: string }>) =>
+    ids.flatMap((id) => items.filter((item) => item.id === id).map((item) => item.name));
+  const accountNames = names(query.accountIds, accounts);
+  const categoryNames = names(query.categoryIds, categories.filter((category) => category.kind === query.kind));
+  if (accountNames.length !== query.accountIds.length || categoryNames.length !== query.categoryIds.length) {
+    return { reply: "La cuenta o categoría de esa sugerencia ya no está disponible.", dataText: "" };
+  }
+  const params: AggregateRequest = {
+    measure: "suma",
+    kind: query.kind,
+    groupBy: query.mode === "by_category" ? "categoria" : "ninguno",
+    from: query.from,
+    to: query.to,
+    categoryIds: query.categoryIds,
+    accountIds: query.accountIds,
+    currency: query.currency,
+    appliedFilters: { categories: categoryNames, accounts: accountNames, currency: query.currency },
+  };
+  if (query.mode === "by_category") return runConfirmedAggregate(ctx, params);
+
+  const month = query.from!.slice(0, 7);
+  const original = dashboardMonth(month, ctx.now);
+  if (original.from !== query.from || original.to !== query.to) {
+    return { reply: "Esa comparación ya no está disponible. Podés escribirme la consulta de nuevo.", dataText: "" };
+  }
+  const previous = new Date(month + "-01T00:00:00Z");
+  previous.setUTCMonth(previous.getUTCMonth() - 1);
+  const range = dashboardMonth(previous.toISOString().slice(0, 7), ctx.now);
+  const [base, earlier] = await Promise.all([
+    runConfirmedAggregate(ctx, params),
+    runConfirmedAggregate(ctx, { ...params, from: range.from, to: range.to }),
+  ]);
+  return { reply: [base.reply, earlier.reply].join("\n"), dataText: "" };
 }
 
 type HybridSearchRow = {
@@ -635,7 +751,7 @@ export async function finalizeRegistration(
     });
     if (dup) {
       const noteInfo = dup.note ? ` («${dup.note}»)` : "";
-      const reply = `Ya existe un movimiento igual hoy en ${draft.account.name} por ${formatMoney(decimalToCents(effectiveAmount), draft.account.currency_code)}${noteInfo}. ¿Querés registrarlo igual? Respondé «sí» para guardar o «no» para cancelar.`;
+      const reply = `Ya existe un movimiento igual hoy en ${draft.account.name} por ${formatChatMoney(decimalToCents(effectiveAmount), draft.account.currency_code)}${noteInfo}. ¿Querés registrarlo igual? Respondé «sí» para guardar o «no» para cancelar.`;
       return {
         reply,
         dataText: reply,
@@ -685,6 +801,8 @@ export async function finalizeRegistration(
       }
     }
     const reply = formatTransactionCreatedReply({
+      now: ctx.now,
+      requestId: ctx.requestId,
       kind: draft.kind,
       amount: effectiveAmount,
       currency: draft.account.currency_code,
@@ -699,6 +817,8 @@ export async function finalizeRegistration(
   } catch (error) {
     if (error instanceof TransactionDataError && error.code === "23505") {
       const reply = formatTransactionCreatedReply({
+        now: ctx.now,
+        requestId: ctx.requestId,
         kind: draft.kind,
         amount: effectiveAmount,
         currency: draft.account.currency_code,
@@ -743,6 +863,17 @@ export async function finalizeUndo(
   }
 }
 
+function movementVerificationText(items: MovementSummaryItem[], now: Date): string {
+  return formatSearchMovementsReply(items.map((item) => ({
+    ...item, category_name: null, account_name: null, note: null,
+  })), { now });
+}
+
+function cardWords(value: string): string[] {
+  return (foldText(value).match(/[a-z0-9]+/g) ?? []).filter((word) =>
+    !["tarjeta", "tarjetas", "de", "del", "la", "el", "mi", "las", "los"].includes(word));
+}
+
 export async function executeAssistantTool(
   ctx: ToolExecutionContext,
   toolName: string,
@@ -760,8 +891,11 @@ export async function executeAssistantTool(
         const folded = foldText(accountFilter);
         rows = rows.filter((r) => foldText(r.name).includes(folded) || folded.includes(foldText(r.name)));
       }
-      const reply = formatBalancesReply(rows, accountFilter);
-      return { reply, dataText: reply };
+      const reply = formatBalancesReply(rows, accountFilter, ctx.requestId);
+      const verificationText = formatBalancesReply(
+        rows.map((row) => ({ ...row, name: "Cuenta" })), accountFilter ? "Cuenta" : null,
+      );
+      return { reply, dataText: reply, isEmpty: rows.length === 0, verificationText };
     }
 
     case "calcular": {
@@ -813,10 +947,11 @@ export async function executeAssistantTool(
         return { reply: msg, dataText: msg };
       }
 
-      const appliedFilters: string[] = [];
-      if (catMatch.matched.length > 0) appliedFilters.push(`categoría: ${catMatch.matched.map((c) => c.name).join(", ")}`);
-      if (accMatch.matched.length > 0) appliedFilters.push(`cuenta: ${accMatch.matched.map((a) => a.name).join(", ")}`);
-      if (currency) appliedFilters.push(`moneda: ${currency}`);
+      const appliedFilters: AggregateFilters = {
+        categories: catMatch.matched.map((c) => c.name),
+        accounts: accMatch.matched.map((a) => a.name),
+        currency,
+      };
 
       const concept = typeof rawArgs.concepto === "string" && rawArgs.concepto.trim() ? rawArgs.concepto.trim() : null;
       if (concept) {
@@ -836,7 +971,7 @@ export async function executeAssistantTool(
             accountIds: accMatch.matched.map((a) => a.id),
             currency,
             periodLabel: range.label,
-            appliedFilters: [`categoría: ${exactCat.name}`, ...appliedFilters],
+            appliedFilters: { ...appliedFilters, categories: [exactCat.name] },
           });
         }
 
@@ -855,6 +990,7 @@ export async function executeAssistantTool(
           return {
             reply: msg,
             dataText: msg,
+            isEmpty: true,
             embeddingTokens: search.embeddingTokens,
             embeddingCostUsd: search.embeddingCostUsd,
           };
@@ -898,6 +1034,7 @@ export async function executeAssistantTool(
           return {
             reply: msg,
             dataText: msg,
+            isEmpty: true,
             embeddingTokens: search.embeddingTokens,
             embeddingCostUsd: search.embeddingCostUsd,
           };
@@ -944,7 +1081,7 @@ export async function executeAssistantTool(
       }
 
       const noteQuery = typeof rawArgs.texto_nota === "string" && rawArgs.texto_nota.trim() ? rawArgs.texto_nota.trim() : null;
-      if (noteQuery) appliedFilters.push(`nota: «${noteQuery}»`);
+      appliedFilters.note = noteQuery;
 
       return runConfirmedAggregate(ctx, {
         measure,
@@ -1045,6 +1182,7 @@ export async function executeAssistantTool(
           }
 
           let reply = formatSearchMovementsReply(ordered, {
+            now: ctx.now,
             query,
             fallbackLexical: search.fallbackLexical,
           });
@@ -1053,7 +1191,9 @@ export async function executeAssistantTool(
           }
           return {
             reply,
-            dataText: reply,
+            dataText: formatSearchMovementsReply(ordered.map((item) => ({ ...item, note: null })), { now: ctx.now }),
+            isEmpty: ordered.length === 0,
+            verificationText: movementVerificationText(ordered, ctx.now),
             embeddingTokens: search.embeddingTokens,
             embeddingCostUsd: search.embeddingCostUsd,
           };
@@ -1108,8 +1248,13 @@ export async function executeAssistantTool(
         };
       });
 
-      const reply = formatSearchMovementsReply(summaries, { query: query || null });
-      return { reply, dataText: reply };
+      const reply = formatSearchMovementsReply(summaries, { query: query || null, now: ctx.now });
+      return {
+        reply,
+        dataText: formatSearchMovementsReply(summaries.map((item) => ({ ...item, note: null })), { now: ctx.now }),
+        isEmpty: summaries.length === 0,
+        verificationText: movementVerificationText(summaries, ctx.now),
+      };
     }
 
     case "consultar_tarjetas": {
@@ -1123,13 +1268,25 @@ export async function executeAssistantTool(
       const balances = (balRes.data ?? []) as BalanceRow[];
       const balanceById = new Map(balances.map((b) => [b.account_id, b]));
       const rawFilter = typeof rawArgs.cuenta === "string" && rawArgs.cuenta.trim() ? rawArgs.cuenta.trim() : null;
-      const accountFilter = rawFilter ? foldText(rawFilter) : null;
+      const accountFilter = rawFilter ? cardWords(rawFilter).join(" ") : "";
+      const message = cardWords(ctx.userTexts.at(-1) ?? "");
+      const candidateCards = cardData.configs.filter((cfg) => balanceById.has(cfg.account_id));
+      const matchingCards = candidateCards.filter((cfg) => {
+        const name = balanceById.get(cfg.account_id)?.name ?? "";
+        const nameWords = cardWords(name);
+        const bankWords = cardWords(cfg.bank ?? "");
+        return accountFilter
+          ? [nameWords.join(" "), bankWords.join(" ")].some((alias) =>
+              alias && ((" " + alias + " ").includes(" " + accountFilter + " ") || (" " + accountFilter + " ").includes(" " + alias + " ")))
+          : [nameWords, bankWords].some((words) => words.length && words.every((word) => message.includes(word))) ||
+            nameWords.some((word) => word.length > 2 && !["credito", "visa", "mastercard", "master", "amex"].includes(word) && message.includes(word));
+      });
+      const filteredCards = accountFilter || matchingCards.length ? matchingCards : candidateCards;
 
       const items: CardSummaryItem[] = [];
-      for (const cfg of cardData.configs) {
+      for (const cfg of filteredCards) {
         const balRow = balanceById.get(cfg.account_id);
         if (!balRow) continue;
-        if (accountFilter && !foldText(balRow.name).includes(accountFilter)) continue;
         const balanceCents = decimalToCents(balRow.balance);
         const debtCents = balanceCents < 0n ? -balanceCents : 0n;
         const limitCents = cfg.credit_limit ? decimalToCents(cfg.credit_limit) : null;
@@ -1148,12 +1305,13 @@ export async function executeAssistantTool(
           nextDueDate: latestStatement?.due_date ?? null,
         });
       }
-      if (rawFilter && items.length === 0) {
+      if (accountFilter && items.length === 0) {
         const msg = `No encontré ninguna tarjeta de crédito que coincida con «${rawFilter}».`;
-        return { reply: msg, dataText: msg };
+        return { reply: msg, dataText: msg, isEmpty: true };
       }
-      const reply = formatCardsReply(items);
-      return { reply, dataText: reply };
+      const reply = formatCardsReply(items, ctx.now);
+      const verificationText = formatCardsReply(items.map((item) => ({ ...item, name: "Tarjeta" })), ctx.now);
+      return { reply, dataText: reply, isEmpty: items.length === 0, verificationText };
     }
 
     case "consultar_vencimientos": {
@@ -1161,17 +1319,21 @@ export async function executeAssistantTool(
       const expenses = await listFixedExpenses(ctx.client, ctx.userId, today);
       const onlyPending = Boolean(rawArgs.solo_pendientes);
       const filtered = onlyPending ? expenses.filter((e) => !e.paidAt) : expenses;
-      const reply = formatFixedExpensesReply(
-        filtered.map((e) => ({
-          name: e.name,
-          amount: e.amount,
-          currency_code: e.currency_code,
-          due: e.due,
-          overdueCount: e.overdue.length,
-          paidThisMonth: Boolean(e.paidAt),
-        })),
-      );
-      return { reply, dataText: reply };
+      if (onlyPending && expenses.length && !filtered.length) {
+        const reply = "No te quedan gastos fijos pendientes de pago este mes.";
+        return { reply, dataText: reply, isEmpty: true };
+      }
+      const items = filtered.map((e) => ({
+        name: e.name,
+        amount: e.amount,
+        currency_code: e.currency_code,
+        due: e.due,
+        overdueCount: e.overdue.length,
+        paidThisMonth: Boolean(e.paidAt),
+      }));
+      const reply = formatFixedExpensesReply(items, ctx.now);
+      const verificationText = formatFixedExpensesReply(items.map((item) => ({ ...item, name: "Gasto fijo" })), ctx.now);
+      return { reply, dataText: reply, isEmpty: filtered.length === 0, verificationText };
     }
 
     case "consultar_objetivos": {
@@ -1198,8 +1360,9 @@ export async function executeAssistantTool(
         }
       }
 
-      const reply = formatGoalsReply(selected, query);
-      return { reply, dataText: reply, embeddingTokens, embeddingCostUsd };
+      const reply = formatGoalsReply(selected, query, ctx.now);
+      const verificationText = formatGoalsReply(selected.map((goal) => ({ ...goal, name: "Objetivo" })), null, ctx.now);
+      return { reply, dataText: reply, isEmpty: selected.length === 0, verificationText, embeddingTokens, embeddingCostUsd };
     }
 
     case "registrar_movimiento": {
@@ -1259,7 +1422,7 @@ export async function executeAssistantTool(
           return { reply: msg, dataText: msg };
         }
         const opts = accounts.map((a) => `${a.name} (${a.currency_code})`).join(", ");
-        const reply = `¿Con qué cuenta lo registro? Tus cuentas son: ${opts}.`;
+        const reply = `¿Con qué cuenta lo registro? Podés elegir entre ${opts}.`;
         return {
           reply,
           dataText: reply,
@@ -1482,6 +1645,7 @@ export async function executeAssistantTool(
           currency_code: nextAccount.currency_code,
         });
         const reply = formatTransactionUpdatedReply({
+          now: ctx.now,
           kind: tx.kind,
           amount: nextAmount,
           currency: nextAccount.currency_code,
@@ -1543,7 +1707,7 @@ export async function executeAssistantTool(
         const label = tx.kind === "income" ? "ingreso" : "gasto";
         const accPart = accountName ? ` en ${accountName}` : "";
         const notePart = tx.note ? ` («${tx.note}»)` : "";
-        const reply = `Acabás de deshacer un movimiento. El siguiente disponible para deshacer es el ${label} de ${formatMoney(decimalToCents(tx.amount), tx.currency_code)}${accPart}${notePart}. ¿Querés deshacerlo también? Respondé «sí» para confirmar o «no» para cancelar.`;
+        const reply = `Acabás de deshacer un movimiento. El siguiente disponible para deshacer es el ${label} de ${formatChatMoney(decimalToCents(tx.amount), tx.currency_code)}${accPart}${notePart}. ¿Querés deshacerlo también? Respondé «sí» para confirmar o «no» para cancelar.`;
         return {
           reply,
           dataText: reply,

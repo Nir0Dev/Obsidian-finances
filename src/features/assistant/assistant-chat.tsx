@@ -139,10 +139,11 @@ export function AssistantChat({ consented, initialMessages, initialUsage }: Assi
           <li>
             <strong className="text-[var(--ink)]">Qué se envía a OpenRouter en cada mensaje:</strong> el texto que
             escribís, los nombres de tus cuentas y categorías, y los últimos mensajes de la conversación (hasta 6
-            mensajes recientes, que pueden incluir importes mencionados en el chat). Si hacés una pregunta abierta de
-            interpretación, el modelo también recibe el resumen numérico devuelto por las consultas SQL para explicarlo.
-            Para la búsqueda semántica, los vectores almacenan únicamente nota + categoría (movimientos) y nombres
-            (objetivos y gastos fijos), nunca importes, cuentas ni fechas.
+            mensajes recientes, que pueden incluir importes mencionados en el chat). Si pedís interpretar tus datos o
+            hace falta combinar varias consultas, el modelo también recibe un resumen de los resultados de SQL, con
+            importes, monedas, cantidades y los filtros de la consulta.
+            Para generar los vectores de búsqueda por significado, el texto que se envía a OpenRouter se limita a las
+            notas y categorías de los movimientos y los nombres de los objetivos y gastos fijos.
           </li>
           <li>
             <strong className="text-[var(--ink)]">Proveedores con retención cero (ZDR):</strong> CoreWeave, DeepInfra,
@@ -256,7 +257,8 @@ export function AssistantChat({ consented, initialMessages, initialUsage }: Assi
         {activePending &&
           (activePending.type === "confirm_concept_aggregate" ||
             activePending.type === "confirm_duplicate" ||
-            activePending.type === "confirm_undo") && (
+            activePending.type === "confirm_undo" ||
+            activePending.type === "suggested_query") && (
           <div className="mt-3 flex flex-wrap gap-2">
             <button
               type="button"
@@ -264,7 +266,7 @@ export function AssistantChat({ consented, initialMessages, initialUsage }: Assi
               disabled={isPending || usage.exhausted}
               className="button-primary min-h-9 px-4 text-xs"
             >
-              Confirmar
+              {activePending.type === "suggested_query" ? "Sí, mostrame" : "Confirmar"}
             </button>
             <button
               type="button"
@@ -272,7 +274,7 @@ export function AssistantChat({ consented, initialMessages, initialUsage }: Assi
               disabled={isPending}
               className="rounded-lg border border-[var(--line)] px-4 py-2 text-xs text-[var(--ink)]"
             >
-              Cancelar
+              {activePending.type === "suggested_query" ? "No, gracias" : "Cancelar"}
             </button>
           </div>
         )}

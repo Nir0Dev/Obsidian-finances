@@ -29,7 +29,7 @@ function fakeClient(tables, updates = []) {
 const call = (name, args = {}) => ({ content: null, toolCalls: [{ id: "c1", type: "function", function: { name, arguments: JSON.stringify(args) } }], usage, usedFallback: false, latencyMs: 1 });
 
 test("pregunta abierta: pide margen suficiente y descarta una respuesta cortada", async () => {
-  for (const [finishReason, expected] of [["length", /El saldo de Mercado Pago es ARS 94\.700,00/], ["stop", /^Conviene revisar/]]) {
+  for (const [finishReason, expected] of [["length", /Mercado Pago.*\$ 94\.700/], ["stop", /^Conviene revisar/]]) {
     const seen = [];
     const aiClient = {
       async chat(params) {
@@ -81,8 +81,8 @@ test("texto del modelo: descarta llamadas internas filtradas y quita Markdown, c
     return (await procesarMensaje({ client: fakeClient({ accounts: [], categories: [] }), userId: USER_ID, requestId: randomUUID(), now: NOW, aiClient }, "¿En qué podría gastar menos?")).reply;
   };
   const text = (content) => ({ content, toolCalls: [], finishReason: "stop", usage, usedFallback: false, latencyMs: 1 });
-  assert.match(await ask([call("consultar_saldos"), text(leaked)]), /El saldo de Mercado Pago/);
-  assert.match(await ask([call("consultar_saldos"), text('<tool_call>{"name":"calcular"}</tool_call>')]), /El saldo de Mercado Pago/);
+  assert.match(await ask([call("consultar_saldos"), text(leaked)]), /Mercado Pago.*\$ 94\.700/);
+  assert.match(await ask([call("consultar_saldos"), text('<tool_call>{"name":"calcular"}</tool_call>')]), /Mercado Pago.*\$ 94\.700/);
   assert.match(await ask([text(leaked)]), /^No pude ejecutar/);
   assert.equal(await ask([call("consultar_saldos"), text("## Consejo\n- **Comida:** revisala")]), "Consejo\n- Comida: revisala");
 });

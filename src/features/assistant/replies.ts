@@ -1,5 +1,5 @@
-import { decimalToCents, formatMoney } from "../../lib/money.ts";
-import { extractAmountsFromText } from "./amounts.ts";
+import { decimalToCents } from "../../lib/money.ts";
+import { extractAmountsFromText, parseArgentineNumberToCents } from "./amounts.ts";
 
 export type BalanceRow = {
   account_id: string;
@@ -56,199 +56,260 @@ export type GoalSummaryItem = {
   target_date: string | null;
 };
 
+export function formatChatMoney(cents: bigint, currency: string): string {
+  const sign = cents < 0n ? "−" : "";
+  const absolute = cents < 0n ? -cents : cents;
+  const pesos = String(absolute / 100n).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  const fraction = absolute % 100n;
+  const symbol = currency === "ARS" ? "$" : currency === "USD" ? "US$" : currency;
+  return sign + symbol + " " + pesos + (fraction ? "," + String(fraction).padStart(2, "0") : "");
+}
+
 function fmtDecimal(decimal: string, currency: string): string {
-  return formatMoney(decimalToCents(decimal), currency);
+  return formatChatMoney(decimalToCents(decimal), currency);
 }
 
-function fmtShortDate(iso: string | Date): string {
-  const str = iso instanceof Date ? iso.toISOString() : String(iso);
-  const datePart = str.slice(0, 10);
-  const [y, m, d] = datePart.split("-");
-  return d && m && y ? `${d}/${m}/${y}` : str;
+const conjunction = new Intl.ListFormat("es-AR");
+const months = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+
+function calendarDay(value: string | Date): string {
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  return new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(value));
 }
 
-export function formatBalancesReply(rows: BalanceRow[], filterAccount?: string | null): string {
+function shiftDay(day: string, days: number): string {
+  const date = new Date(day + "T00:00:00Z");
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+function monthName(day: string, now: Date): string {
+  const [year, month] = day.split("-");
+  return months[Number(month) - 1] + (year === calendarDay(now).slice(0, 4) ? "" : " de " + year);
+}
+
+function spokenDate(value: string, now: Date): string {
+  const day = calendarDay(value);
+  const today = calendarDay(now);
+  if (day === today) return "hoy";
+  if (day === shiftDay(today, -1)) return "ayer";
+  return "el " + Number(day.slice(-2)) + " de " + monthName(day, now);
+}
+
+function variant<T>(requestId: string | undefined, choices: readonly T[]): T {
+  let hash = 0;
+  for (const char of requestId ?? "") hash = ((hash * 31) + char.charCodeAt(0)) >>> 0;
+  return choices[hash % choices.length];
+}
+
+function movementCount(n: number): string {
+  return n + (n === 1 ? " movimiento" : " movimientos");
+}
+
+export function formatBalancesReply(rows: BalanceRow[], filterAccount?: string | null, requestId?: string): string {
   if (rows.length === 0) {
     return filterAccount
-      ? `No encontré ninguna cuenta que coincida con «${filterAccount}».`
+      ? "No encontré ninguna cuenta que coincida con «" + filterAccount + "»."
       : "Todavía no tenés cuentas cargadas.";
   }
 
-  const nonCredit = rows.filter((r) => r.kind !== "credit");
-  const totalsByCurrency = new Map<string, bigint>();
-  for (const row of nonCredit) {
-    const prev = totalsByCurrency.get(row.currency_code) ?? 0n;
-    totalsByCurrency.set(row.currency_code, prev + decimalToCents(row.balance));
-  }
-
-  const lines: string[] = [];
   if (rows.length === 1) {
-    const r = rows[0];
-    return `El saldo de ${r.name} es ${fmtDecimal(r.balance, r.currency_code)}.`;
+    const row = rows[0];
+    const amount = fmtDecimal(row.balance, row.currency_code);
+    return variant(requestId, [
+      "En " + row.name + " tenés un saldo de " + amount + ".",
+      "Tu saldo en " + row.name + " es de " + amount + ".",
+    ]);
   }
 
-  lines.push("Tus saldos actuales:");
-  for (const r of rows) {
-    const tag = r.kind === "credit" ? " (tarjeta)" : "";
-    lines.push(`- ${r.name}${tag}: ${fmtDecimal(r.balance, r.currency_code)}`);
+  const totals = new Map<string, bigint>();
+  for (const row of rows) {
+    if (row.kind !== "credit") totals.set(row.currency_code, (totals.get(row.currency_code) ?? 0n) + decimalToCents(row.balance));
   }
-
-  if (totalsByCurrency.size > 0 && !filterAccount) {
-    const totals = [...totalsByCurrency.entries()]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([cur, cents]) => formatMoney(cents, cur))
-      .join(" · ");
-    lines.push(`Total disponible (sin tarjetas): ${totals}.`);
+  const lines = ["Así están tus saldos hoy:", ...rows.map((row) =>
+    "- " + row.name + (row.kind === "credit" ? " (tarjeta)" : "") + ": " + fmtDecimal(row.balance, row.currency_code),
+  )];
+  if (totals.size && !filterAccount) {
+    const amounts = [...totals].sort(([a], [b]) => a.localeCompare(b)).map(([currency, cents]) => formatChatMoney(cents, currency));
+    lines.push("Sin contar las tarjetas, tenés " + conjunction.format(amounts) + " en total.");
   }
-
   return lines.join("\n");
 }
 
-const MEASURE_LABELS: Record<string, string> = {
-  suma: "Total",
-  promedio: "Promedio",
-  cantidad: "Cantidad",
-  maximo: "Máximo",
-  minimo: "Mínimo",
+export type AggregateFilters = {
+  categories?: string[];
+  accounts?: string[];
+  currency?: string | null;
+  note?: string | null;
 };
 
-export function formatAggregateReply(
-  rows: AggregateRow[],
-  options: {
-    measure: string;
-    kind: string;
-    groupBy: string;
-    periodLabel?: string | null;
-    conceptLabel?: string | null;
-    confirmedCount?: number | null;
-    appliedFilters?: string[];
-  },
-): string {
-  const filterList = [
-    ...(options.appliedFilters ?? []),
-    ...(options.periodLabel ? [`período: ${options.periodLabel}`] : []),
-  ];
-  const filtersPart = filterList.length > 0 ? ` [${filterList.join(" · ")}]` : "";
+export type AggregateReplyOptions = {
+  measure: string;
+  kind: string;
+  groupBy: string;
+  periodLabel?: string | null;
+  from?: string | null;
+  to?: string | null;
+  conceptLabel?: string | null;
+  confirmedCount?: number | null;
+  appliedFilters?: AggregateFilters | string[];
+  now?: Date;
+  requestId?: string;
+};
 
-  if (rows.length === 0) {
-    return `No encontré movimientos para calcular${filtersPart}.`;
+function periodPhrase({ from, to, periodLabel }: AggregateReplyOptions, now: Date): string {
+  const start = from?.slice(0, 10);
+  const end = to?.slice(0, 10);
+  if (start && end && start.endsWith("-01") && end.endsWith("-01") && shiftDay(end, -1).slice(0, 7) === start.slice(0, 7)) {
+    return (start.slice(0, 7) === calendarDay(now).slice(0, 7) ? "en lo que va de " : "en ") + monthName(start, now);
   }
+  if (start && end) return "desde " + spokenDate(start, now) + " hasta " + spokenDate(shiftDay(end, -1), now);
+  if (start) return "desde " + spokenDate(start, now);
+  if (end) return "hasta " + spokenDate(shiftDay(end, -1), now);
+  return periodLabel ? "en " + periodLabel : "";
+}
 
-  const measureLabel = MEASURE_LABELS[options.measure] ?? "Resultado";
-  const kindLabel = options.kind === "income" ? "ingresos" : "gastos";
-  const conceptPart = options.conceptLabel ? ` para «${options.conceptLabel}»` : "";
+function currencyLabel(currency: string): string {
+  return currency === "ARS" ? "pesos" : currency === "USD" ? "dólares" : currency;
+}
 
-  if (options.groupBy === "ninguno") {
-    const parts = rows.map((row) => {
-      if (options.measure === "cantidad") {
-        return `${row.movement_count} movimientos en ${row.currency_code}`;
-      }
-      return `${fmtDecimal(row.value, row.currency_code)} (${row.movement_count} mov.)`;
-    });
-    const base = `${measureLabel} de ${kindLabel}${conceptPart}${filtersPart}: ${parts.join(" · ")}.`;
-    if (options.confirmedCount != null) {
-      return `${base}\nIncluyó ${options.confirmedCount} movimientos confirmados por búsqueda semántica.`;
+export function formatAggregateReply(rows: AggregateRow[], options: AggregateReplyOptions): string {
+  const now = options.now ?? new Date();
+  const filters = options.appliedFilters;
+  const legacy = Array.isArray(filters) ? filters : [];
+  const structured = Array.isArray(filters) ? undefined : filters;
+  const period = periodPhrase(options, now);
+  // Replies open with the period, as people do: "En lo que va de diciembre gastaste…".
+  const lead = (sentence: string) => {
+    const text = period ? period + " " + sentence : sentence;
+    return text[0].toUpperCase() + text.slice(1);
+  };
+  const scope = [
+    structured?.categories?.length ? "en " + conjunction.format(structured.categories) : "",
+    structured?.accounts?.length ? "con " + conjunction.format(structured.accounts) : "",
+    // Amounts already show their currency; name it only when there is nothing to show.
+    structured?.currency && !rows.length ? "en " + currencyLabel(structured.currency) : "",
+    structured?.note ? "con «" + structured.note + "» en la nota" : "",
+    options.conceptLabel ? "relacionados con «" + options.conceptLabel + "»" : "",
+    ...legacy.map((filter) => filter.replace(/^categoría: /, "en ").replace(/^cuenta: /, "con ").replace(/^moneda: (.+)$/, (_, currency: string) => "en " + currencyLabel(currency)).replace(/^nota: /, "con nota ")),
+  ].filter(Boolean).join(" ");
+  const where = scope ? " " + scope : "";
+  const isIncome = options.kind === "income";
+  const kind = isIncome ? "ingresos" : "gastos";
+  if (!rows.length) return lead("no tenés " + kind + " registrados" + where + ".");
+
+  const confirmed = options.confirmedCount == null ? "" : "\nEl cálculo incluye " + movementCount(options.confirmedCount) + " que confirmaste en la búsqueda por significado.";
+  const measure = options.measure;
+  const amountWithCount = (row: AggregateRow) => fmtDecimal(row.value, row.currency_code) + " en " + movementCount(row.movement_count);
+  const label = {
+    cantidad: "la cantidad de " + kind,
+    promedio: "el promedio de " + kind,
+    maximo: isIncome ? "el ingreso más alto" : "el gasto más alto",
+    minimo: isIncome ? "el ingreso más bajo" : "el gasto más bajo",
+  }[measure] ?? "el total de " + kind;
+
+  if (options.groupBy !== "ninguno") {
+    const by = { dia: "por día", mes: "por mes", categoria: "por categoría", cuenta: "por cuenta" }[options.groupBy] ?? "por grupo";
+    const lines = [label[0].toUpperCase() + label.slice(1) + where + (period ? " " + period : "") + ", " + by + ":"];
+    for (const row of rows) {
+      let group = row.group_label || row.group_key || "Sin asignar";
+      if (options.groupBy === "dia" && /^\d{4}-\d{2}-\d{2}$/.test(group)) group = spokenDate(group, now);
+      if (options.groupBy === "mes" && /^\d{4}-\d{2}$/.test(group)) group = monthName(group + "-01", now);
+      const detail = measure === "cantidad" ? movementCount(row.movement_count) + " en " + currencyLabel(row.currency_code) : amountWithCount(row);
+      lines.push("- " + group + ": " + detail);
     }
-    return base;
+    return lines.join("\n") + confirmed;
   }
 
-  const lines = [`${measureLabel} de ${kindLabel}${conceptPart}${filtersPart}:`];
-  const byCurrency = new Map<string, AggregateRow[]>();
-  for (const row of rows) {
-    const list = byCurrency.get(row.currency_code) ?? [];
-    list.push(row);
-    byCurrency.set(row.currency_code, list);
+  if (measure === "cantidad") {
+    const counts = rows.map((row) => row.movement_count + " " +
+      (row.movement_count === 1 ? kind.slice(0, -1) : kind) + " en " + currencyLabel(row.currency_code));
+    return lead("registraste " + conjunction.format(counts) + where + ".") + confirmed;
   }
-  for (const [currency, list] of [...byCurrency.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-    if (byCurrency.size > 1) lines.push(`${currency}:`);
-    for (const row of list) {
-      const label = row.group_label || row.group_key || "Sin asignar";
-      const val =
-        options.measure === "cantidad"
-          ? `${row.movement_count} movimientos`
-          : `${fmtDecimal(row.value, currency)} (${row.movement_count} mov.)`;
-      lines.push(`- ${label}: ${val}`);
-    }
+  if (measure === "suma") {
+    const current = period.startsWith("en lo que va");
+    const verb = variant(options.requestId, isIncome
+      ? ["recibiste", current ? "ya recibiste" : "tuviste ingresos por"]
+      : ["gastaste", current ? "llevás gastados" : "tus gastos suman"]);
+    const [first] = rows;
+    return lead(rows.length === 1
+      ? verb + " " + fmtDecimal(first.value, first.currency_code) + where + ", en " + movementCount(first.movement_count) + "."
+      : verb + where + " " + conjunction.format(rows.map(amountWithCount)) + ".") + confirmed;
   }
-  if (options.confirmedCount != null) {
-    lines.push(`Incluyó ${options.confirmedCount} movimientos confirmados por búsqueda semántica.`);
-  }
-  return lines.join("\n");
+
+  const amounts = conjunction.format(rows.map((row) => fmtDecimal(row.value, row.currency_code)));
+  const count = rows.reduce((total, row) => total + row.movement_count, 0);
+  return lead(label) + where + (rows.length === 1 ? " fue de " : " por moneda fue de ") +
+    amounts + ". Para calcularlo tomé " + movementCount(count) + "." + confirmed;
 }
 
 export function formatSearchMovementsReply(
   items: MovementSummaryItem[],
-  options: { query?: string | null; fallbackLexical?: boolean } = {},
+  options: { query?: string | null; fallbackLexical?: boolean; now?: Date } = {},
 ): string {
-  if (items.length === 0) {
-    return options.query
-      ? `No encontré movimientos que coincidan con «${options.query}».`
-      : "No encontré movimientos con esos filtros.";
+  const warning = options.fallbackLexical ? "\nNo pude buscar por significado, así que busqué solo por palabras." : "";
+  if (!items.length) {
+    return (options.query
+      ? "No encontré movimientos que coincidan con «" + options.query + "»."
+      : "No encontré movimientos con esos filtros.") + warning;
   }
-  const lines = [`Encontré ${items.length} movimiento${items.length === 1 ? "" : "s"}:`];
+  const lines = ["Encontré " + movementCount(items.length) + ":"];
   for (const item of items.slice(0, 15)) {
     const sign = item.kind === "income" ? "+" : "−";
-    const cat = item.category_name ?? (item.kind === "income" ? "Ingreso" : "Gasto");
-    const acc = item.account_name ?? "Sin método";
-    const note = item.note ? ` · ${item.note}` : "";
-    lines.push(`- ${fmtShortDate(item.occurred_at)} · ${sign}${fmtDecimal(item.amount, item.currency_code)} · ${cat} (${acc})${note}`);
+    const category = item.category_name ?? (item.kind === "income" ? "Ingreso" : "Gasto");
+    const account = item.account_name ? " con " + item.account_name : ", sin cuenta";
+    const note = item.note ? " («" + item.note + "»)" : "";
+    lines.push("- " + spokenDate(item.occurred_at, options.now ?? new Date()) + ": " +
+      sign + fmtDecimal(item.amount, item.currency_code) + " en " + category + account + note);
   }
-  if (items.length > 15) {
-    lines.push(`…y ${items.length - 15} más. Acotá por fecha o categoría si querés ver el resto.`);
-  }
-  if (options.fallbackLexical) {
-    lines.push("Aviso: la búsqueda por significado no estuvo disponible, así que busqué solo por palabras.");
-  }
-  return lines.join("\n");
+  if (items.length > 15) lines.push("Quedaron " + movementCount(items.length - 15) + " más. Podés acotar la búsqueda por fecha o categoría.");
+  return lines.join("\n") + warning;
 }
 
-export function formatCardsReply(cards: CardSummaryItem[]): string {
-  if (cards.length === 0) return "No tenés tarjetas de crédito configuradas.";
-  const lines = ["Estado de tus tarjetas de crédito:"];
-  for (const c of cards) {
-    const debt = formatMoney(c.debtCents, c.currency_code);
-    const limitPart =
-      c.limitCents !== null && c.availableCents !== null
-        ? ` · Disponible: ${formatMoney(c.availableCents, c.currency_code)} de ${formatMoney(c.limitCents, c.currency_code)} (${c.usedPercent ?? 0}%)`
-        : "";
-    const duePart = c.nextDueDate ? ` · Próximo vencimiento: ${fmtShortDate(c.nextDueDate)}` : "";
-    lines.push(`- ${c.name}: deuda ${debt}${limitPart}${duePart}`);
-  }
-  return lines.join("\n");
+export function formatCardsReply(cards: CardSummaryItem[], now = new Date()): string {
+  if (!cards.length) return "Todavía no tenés tarjetas de crédito configuradas.";
+  const debts = cards.filter((card) => card.debtCents > 0n).length;
+  const heading = debts === cards.length ? "Tenés " + debts + " tarjetas con deuda:" : "Así están tus tarjetas:";
+  return (cards.length > 1 ? [heading] : []).concat(cards.map((card) => {
+    const amount = formatChatMoney(card.debtCents, card.currency_code);
+    const debt = cards.length === 1
+      ? "En " + card.name + (card.debtCents > 0n ? " debés " + amount + "." : " no tenés deuda.") : "- " + card.name + ": " + amount;
+    const limit = card.limitCents !== null && card.availableCents !== null
+      ? " Tenés " + formatChatMoney(card.availableCents, card.currency_code) + " disponibles de un límite de " +
+        formatChatMoney(card.limitCents, card.currency_code) + " (" + (card.usedPercent ?? 0).toLocaleString("es-AR") + " % usado)."
+      : "";
+    const due = card.nextDueDate ? " Vence " + spokenDate(card.nextDueDate, now) + "." : "";
+    return debt + (limit || due ? (cards.length > 1 ? "." : "") + limit + due : "");
+  })).join("\n");
 }
 
-export function formatFixedExpensesReply(expenses: FixedExpenseSummaryItem[]): string {
-  if (expenses.length === 0) return "No tenés gastos fijos cargados.";
-  const lines = ["Tus próximos vencimientos:"];
-  for (const e of expenses) {
-    const status = e.paidThisMonth
-      ? "pagado este mes"
-      : e.overdueCount > 0
-        ? `vencido (${e.overdueCount} pendiente${e.overdueCount === 1 ? "" : "s"})`
-        : `vence el ${fmtShortDate(e.due)}`;
-    lines.push(`- ${e.name}: ${fmtDecimal(e.amount, e.currency_code)} · ${status}`);
-  }
-  return lines.join("\n");
+export function formatFixedExpensesReply(expenses: FixedExpenseSummaryItem[], now = new Date()): string {
+  if (!expenses.length) return "No tenés gastos fijos cargados.";
+  return ["Estos son tus gastos fijos:", ...expenses.map((expense) => {
+    const status = expense.paidThisMonth
+      ? "ya lo pagaste este mes."
+      : expense.overdueCount
+        ? "te " + (expense.overdueCount === 1 ? "queda 1 pago vencido." : "quedan " + expense.overdueCount + " pagos vencidos.")
+        : "vence " + spokenDate(expense.due, now) + ".";
+    return "- " + expense.name + ": " + fmtDecimal(expense.amount, expense.currency_code) + ", " + status;
+  })].join("\n");
 }
 
-export function formatGoalsReply(goals: GoalSummaryItem[], query?: string | null): string {
-  if (goals.length === 0) {
-    return query
-      ? `No encontré objetivos relacionados con «${query}».`
-      : "Todavía no tenés objetivos de ahorro cargados.";
-  }
-  const lines = ["Tus objetivos de ahorro:"];
-  for (const g of goals) {
-    const saved = decimalToCents(g.saved);
-    const target = decimalToCents(g.amount);
-    const pct = target > 0n ? Number((saved * 1000n) / target) / 10 : 0;
-    const datePart = g.target_date ? ` · Meta: ${fmtShortDate(g.target_date)}` : "";
-    lines.push(`- ${g.name}: ${formatMoney(saved, g.currency_code)} de ${formatMoney(target, g.currency_code)} (${pct}%)${datePart}`);
-  }
-  return lines.join("\n");
+export function formatGoalsReply(goals: GoalSummaryItem[], query?: string | null, now = new Date()): string {
+  if (!goals.length) return query
+    ? "No encontré objetivos relacionados con «" + query + "»."
+    : "Todavía no tenés objetivos de ahorro cargados.";
+  return ["Así van tus objetivos de ahorro:", ...goals.map((goal) => {
+    const saved = decimalToCents(goal.saved);
+    const target = decimalToCents(goal.amount);
+    const percent = target > 0n ? Number((saved * 1000n) / target) / 10 : 0;
+    const date = goal.target_date ? " La meta es para " + spokenDate(goal.target_date, now) + "." : "";
+    return "- " + goal.name + ": llevás " + formatChatMoney(saved, goal.currency_code) + " de " +
+      formatChatMoney(target, goal.currency_code) + " (" + percent.toLocaleString("es-AR") + "%)." + date;
+  })].join("\n");
 }
 
-export function formatTransactionCreatedReply(params: {
+type TransactionReply = {
   kind: "income" | "expense";
   amount: string;
   currency: string;
@@ -256,46 +317,44 @@ export function formatTransactionCreatedReply(params: {
   categoryName: string;
   dateISO: string;
   note: string | null;
+  conversion?: {
+    originalAmount: string;
+    originalCurrency: string;
+    rate: string;
+    dollarType: string;
+  } | null;
+  now?: Date;
+};
+
+function transactionDetail(params: TransactionReply): string {
+  const note = params.note ? " («" + params.note + "»)" : "";
+  const rate = params.conversion
+    ? " El importe original fue " + fmtDecimal(params.conversion.originalAmount, params.conversion.originalCurrency) +
+      ", con la cotización Dólar " + params.conversion.dollarType + " a $ " +
+      Number(params.conversion.rate).toLocaleString("es-AR", { maximumFractionDigits: 4 }) + "."
+    : "";
+  const date = spokenDate(params.dateISO, params.now ?? new Date());
+  const when = date.startsWith("el ") ? date : "con fecha de " + date;
+  return fmtDecimal(params.amount, params.currency) + " en " + params.categoryName + " con " +
+    params.accountName + ", " + when + note + "." + rate;
+}
+
+export function formatTransactionCreatedReply(params: TransactionReply & {
   alreadySaved?: boolean;
-  conversion?: {
-    originalAmount: string;
-    originalCurrency: string;
-    rate: string;
-    dollarType: string;
-  } | null;
   operationWarning?: string | null;
+  requestId?: string;
 }): string {
-  const verb = params.alreadySaved ? "Ya estaba registrado el" : "Registré el";
   const label = params.kind === "income" ? "ingreso" : "gasto";
-  const notePart = params.note ? ` («${params.note}»)` : "";
-  const convPart = params.conversion
-    ? ` (original: ${fmtDecimal(params.conversion.originalAmount, params.conversion.originalCurrency)}, cotización Dólar ${params.conversion.dollarType} a ARS ${Number(params.conversion.rate).toLocaleString("es-AR", { maximumFractionDigits: 4 })})`
-    : "";
-  const base = `${verb} ${label} de ${fmtDecimal(params.amount, params.currency)}${convPart} en ${params.accountName}, categoría ${params.categoryName}, fecha ${fmtShortDate(params.dateISO)}${notePart}.`;
-  return params.operationWarning ? `${base}\n${params.operationWarning}` : base;
+  const start = params.alreadySaved ? "Ya estaba registrado el " + label + " de " : variant(params.requestId, [
+    "Listo, anoté " + (params.kind === "income" ? "un ingreso de " : ""),
+    "Anoté el " + label + " de ",
+    "Te quedó registrado el " + label + " de ",
+  ]);
+  return start + transactionDetail(params) + (params.operationWarning ? "\n" + params.operationWarning : "");
 }
 
-export function formatTransactionUpdatedReply(params: {
-  kind: "income" | "expense";
-  amount: string;
-  currency: string;
-  accountName: string;
-  categoryName: string;
-  dateISO: string;
-  note: string | null;
-  conversion?: {
-    originalAmount: string;
-    originalCurrency: string;
-    rate: string;
-    dollarType: string;
-  } | null;
-}): string {
-  const label = params.kind === "income" ? "ingreso" : "gasto";
-  const notePart = params.note ? ` («${params.note}»)` : "";
-  const convPart = params.conversion
-    ? ` (original: ${fmtDecimal(params.conversion.originalAmount, params.conversion.originalCurrency)}, cotización Dólar ${params.conversion.dollarType} a ARS ${Number(params.conversion.rate).toLocaleString("es-AR", { maximumFractionDigits: 4 })})`
-    : "";
-  return `Corregí el ${label}: quedó en ${fmtDecimal(params.amount, params.currency)}${convPart} en ${params.accountName}, categoría ${params.categoryName}, fecha ${fmtShortDate(params.dateISO)}${notePart}.`;
+export function formatTransactionUpdatedReply(params: TransactionReply): string {
+  return "Corregí el " + (params.kind === "income" ? "ingreso" : "gasto") + ". Quedó en " + transactionDetail(params);
 }
 
 export function formatTransactionDeletedReply(details?: {
@@ -305,13 +364,12 @@ export function formatTransactionDeletedReply(details?: {
   accountName?: string | null;
   note?: string | null;
 }): string {
-  if (!details?.amount || !details?.currency) {
-    return "Deshice el movimiento y se restauró el saldo de la cuenta.";
-  }
+  if (!details?.amount || !details?.currency) return "Deshice el movimiento. El saldo de la cuenta quedó actualizado.";
   const label = details.kind === "income" ? "ingreso" : "gasto";
-  const accPart = details.accountName ? ` en ${details.accountName}` : "";
-  const notePart = details.note ? ` («${details.note}»)` : "";
-  return `Deshice el ${label} de ${fmtDecimal(details.amount, details.currency)}${accPart}${notePart} y se restauró el saldo de la cuenta.`;
+  const account = details.accountName ? " de " + details.accountName : "";
+  const note = details.note ? " («" + details.note + "»)" : "";
+  return "Deshice el " + label + " de " + fmtDecimal(details.amount, details.currency) + account + note +
+    ". El saldo de la cuenta quedó actualizado.";
 }
 
 export function formatConceptConfirmationReply(params: {
@@ -319,34 +377,77 @@ export function formatConceptConfirmationReply(params: {
   totalCount: number;
   byCategory: Array<{ category: string; count: number; examples: string[] }>;
 }): string {
-  const lines = [
-    `Encontré ${params.totalCount} movimiento${params.totalCount === 1 ? "" : "s"} para «${params.concept}»:`,
-  ];
+  const lines = ["Encontré " + movementCount(params.totalCount) + " que podrían corresponder a «" + params.concept + "»:"];
   for (const group of params.byCategory) {
-    const ex = group.examples.length > 0 ? ` (ej.: ${group.examples.slice(0, 2).join(", ")})` : "";
-    lines.push(`- ${group.category}: ${group.count}${ex}`);
+    const examples = group.examples.length ? ", por ejemplo " + conjunction.format(group.examples.slice(0, 2)) : "";
+    lines.push("- " + group.category + ": " + movementCount(group.count) + examples);
   }
   lines.push("¿Querés que calcule el total con estos movimientos? Respondé «sí» para confirmar o «no» para cancelar.");
   return lines.join("\n");
 }
 
-/**
- * Guard for open-ended 2nd LLM responses: ensures the model did not invent any monetary
- * figure that wasn't present in the SQL/tool data delivered to it.
- */
-export function verifyOpenAnswerNumbers(answerText: string, allowedDataText: string): boolean {
-  const allowed = new Set(extractAmountsFromText(allowedDataText).map((a) => a.cents));
-  const mentioned = extractAmountsFromText(answerText);
-  for (const candidate of mentioned) {
-    // Allow small plain counts (1..12) without currency symbols (e.g. "3 consejos", "2 meses")
-    if (candidate.currency === null && !answerText.includes(`$${candidate.raw}`) && candidate.cents <= 1200n && candidate.cents % 100n === 0n) {
-      continue;
-    }
-    if (!allowed.has(candidate.cents)) {
-      return false;
-    }
+
+
+const EXPLICIT_MONEY = /(?<![\p{L}\d])([+−-]?)\s*(US\s*\$|U\$[SD]|USD\b|ARS\b|\$)\s*([+−-]?)\s*(\d+(?:[.,]\d+)*)|(?<![\p{L}\d])([+−-]?)\s*(\d+(?:[.,]\d+)*)\s*(USD|ARS|pesos?|d[oó]lar(?:es)?)\b/giu;
+const SPELLED_MONEY = /\b(?:un[ao]?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|veinte|treinta|cuarenta|cincuenta|cien(?:to)?)\s+(?:pesos?|d[oó]lar(?:es)?|USD|ARS)\b/iu;
+
+const COUNT_OR_PERCENT = /\b(\d+(?:[.,]\d+)?)\s*(?:%|movimientos?|transacciones?|operaciones?|gastos?|ingresos?|tarjetas?|cuentas?|pagos?|objetivos?|elementos?|suscripciones?|meses?)(?=$|[^\p{L}\d])/giu;
+const AMBIGUOUS_SCALE = /^(?:\s*(?:mil(?:l[oó]n(?:es)?)?|bill[oó]n(?:es)?|lucas?|palos?|centavos?|k)\b|[ \u00a0\u202f]+\d{3}\b|[eE][+−-]?\d)/iu;
+type MoneyReference = { cents: bigint | null; currency: "ARS" | "USD" };
+
+function replaceExplicitMoney(
+  text: string,
+  replacement: (match: string, amount: MoneyReference) => string,
+): string {
+  return text.replace(EXPLICIT_MONEY, (match, signBefore, prefix, signAfter, prefixed, suffixSign, suffixed, suffix, offset: number) => {
+    const raw = prefixed ?? suffixed;
+    const sign = signBefore || signAfter || suffixSign;
+    const label = prefix ?? suffix;
+    const amount = /^0+(?:[.,]0{1,2})?$/.test(raw) ? 0n : parseArgentineNumberToCents(raw);
+    const value = AMBIGUOUS_SCALE.test(text.slice(offset + match.length)) ? null : amount;
+    const currency = /^(?:us|u\$|d[oó]lar)/i.test(label) ? "USD" : "ARS";
+    return replacement(match, { cents: value !== null && /[-−]/.test(sign ?? "") ? -value : value, currency });
+  });
+}
+
+export function formatModelMoney(text: string): string {
+  return replaceExplicitMoney(text, (match, { cents, currency }) =>
+    cents === null ? match : (match.match(/^\s*/u)?.[0] ?? "") + formatChatMoney(cents, currency));
+}
+
+function answerNumbers(text: string) {
+  const money: MoneyReference[] = [];
+  const withoutMoney = replaceExplicitMoney(text, (match, reference) => {
+    money.push(reference);
+    return " ".repeat(match.length);
+  });
+  const counts: bigint[] = [];
+  const rest = withoutMoney.replace(COUNT_OR_PERCENT, (match, raw: string) => {
+    const cents = raw === "0" ? 0n : parseArgentineNumberToCents(raw);
+    if (cents === null) return match;
+    counts.push(cents);
+    return " ".repeat(match.length);
+  });
+  const plain: bigint[] = [];
+  for (const candidate of extractAmountsFromText(rest)) {
+    if (candidate.currency) money.push({ cents: candidate.cents, currency: candidate.currency });
+    else plain.push(candidate.cents);
   }
-  return true;
+  return { money, counts, plain, hasSpelledMoney: SPELLED_MONEY.test(rest) };
+}
+
+/** Check the sign, value and currency against the numeric results supplied to the model. */
+export function verifyOpenAnswerNumbers(answerText: string, allowedDataText: string): boolean {
+  const allowed = answerNumbers(allowedDataText);
+  const answer = answerNumbers(answerText);
+  if (answer.hasSpelledMoney) return false;
+  const plain = new Set(allowed.plain);
+  const counts = new Set([...allowed.counts, ...allowed.plain]);
+  const monetary = new Set(allowed.money.filter(({ cents }) => cents !== null)
+    .map(({ cents, currency }) => currency + ":" + cents));
+  return answer.plain.every((cents) => plain.has(cents)) &&
+    answer.counts.every((count) => counts.has(count)) &&
+    answer.money.every(({ cents, currency }) => cents !== null && monetary.has(currency + ":" + cents));
 }
 
 const AFFIRMATIVE_MUTATION_PAST =

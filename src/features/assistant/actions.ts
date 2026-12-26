@@ -17,6 +17,7 @@ import {
   BUDGET_RESERVE_PER_MESSAGE_USD,
   CURRENT_CONSENT_VERSION,
   getAssistantParticipant,
+  hasCurrentAssistantConsent,
   getAssistantServiceClient,
   getAssistantUsageSummary,
   isAssistantEnabled,
@@ -150,7 +151,7 @@ export async function sendAssistantMessageAction(
 
   const participant = await getAssistantParticipant(userId);
   if (!participant) return { ok: false, error: "Tu cuenta no está habilitada para el piloto." };
-  if (!participant.consented_at) return { ok: false, error: "Aceptá el consentimiento antes de usar el asistente." };
+  if (!hasCurrentAssistantConsent(participant)) return { ok: false, error: "Aceptá el consentimiento vigente antes de usar el asistente." };
 
   const text = rawText.trim();
   if (!text) return { ok: false, error: "Escribí un mensaje." };
@@ -375,6 +376,7 @@ export async function undoAssistantTransactionAction(transactionId: string): Pro
   if (!isAssistantEnabled()) return { ok: false, error: "El asistente no está habilitado." };
   const participant = await getAssistantParticipant(userId);
   if (!participant) return { ok: false, error: "Tu cuenta no está habilitada." };
+  if (!hasCurrentAssistantConsent(participant)) return { ok: false, error: "Aceptá el consentimiento vigente antes de usar el asistente." };
 
   const client = createServerSupabaseClient();
   const { data: op } = await client
