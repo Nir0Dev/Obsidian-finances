@@ -1,8 +1,9 @@
 import { parsePositiveAmount } from "../../lib/money.ts";
 import { createFinanceCsv } from "./data-portability-csv.ts";
+import { encodeCardCell } from "./import-card.ts";
 import type { CsvPreviewRow, SeededImportAccount } from "./finance-csv-import.ts";
 
-export type TemplateAccountRow = Pick<SeededImportAccount, "name" | "kind" | "currency_code" | "opening_balance">;
+export type TemplateAccountRow = Pick<SeededImportAccount, "name" | "kind" | "currency_code" | "opening_balance" | "card">;
 
 export type BuildTemplateOptions = {
   accounts?: readonly TemplateAccountRow[];
@@ -51,7 +52,7 @@ export function buildObsidianTemplateCsv(
       currency,
       "",
       account.opening_balance || "0.00",
-      "",
+      account.kind === "credit" ? encodeCardCell(account.card) : "",
     ]);
   }
 

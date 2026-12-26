@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseAccountId } from "../accounts/accounts.ts";
 import { parsePositiveAmount } from "../../lib/money.ts";
+import { normalizeImportCard, type ImportCard } from "./import-card.ts";
 import type {
   CsvPreviewRow,
   SeededImportAccount,
@@ -13,6 +14,7 @@ export type ImportAccount = {
   currency_code: string;
   kind?: string;
   opening_balance?: string;
+  card?: ImportCard;
 };
 
 export type ImportCategory = {
@@ -203,6 +205,7 @@ export type PlannedNewAccount = {
   currency_code: string;
   kind: string;
   opening_balance: string;
+  card?: ImportCard;
 };
 
 export type PlannedNewCategory = {
@@ -240,6 +243,7 @@ export function planImport(
       currency_code: seeded.currency_code,
       kind: seeded.kind,
       opening_balance: seeded.opening_balance || "0.00",
+      ...(seeded.kind === "credit" ? { card: normalizeImportCard(seeded.card ?? {}, trimmed) } : {}),
     };
     newAccounts.push(account);
     allAccounts.push(account);
@@ -284,10 +288,14 @@ export function planImport(
         id: crypto.randomUUID(),
         name: variantName,
         currency_code: row.currency,
-        kind: otherCurrency?.kind && ["cash", "bank", "wallet", "other"].includes(otherCurrency.kind)
+        kind: otherCurrency?.kind && ["cash", "bank", "credit", "investment", "wallet", "other"].includes(otherCurrency.kind)
           ? otherCurrency.kind
           : "other",
         opening_balance: "0.00",
+        // Same plastic, other currency: the limit is per currency, so it is not copied.
+        ...(otherCurrency?.kind === "credit"
+          ? { card: normalizeImportCard({ ...otherCurrency.card, credit_limit: "" }, name) }
+          : {}),
       };
       newAccounts.push(account);
       allAccounts.push(account);

@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { accountOption, categoryOption, FinanceSelect } from "@/components/finance-select";
 import { useRouter } from "next/navigation";
-import { startTransition, useActionState, useEffect, useMemo, useRef, useState } from "react";
+import { startTransition, useActionState, useEffect, useMemo, useRef, useState, type InputHTMLAttributes } from "react";
+import { CARD_NETWORKS, cardNetworkLabel, normalizeImportCard, type ImportCard } from "@/features/data-portability/import-card";
 import { suggestIncomeCategory } from "@/features/data-portability/bank-concept-classifier";
 import {
   buildFinanceWorkbook,
@@ -37,6 +38,8 @@ const kindLabels: Record<string, string> = {
   bank: "Banco",
   wallet: "Billetera virtual",
   cash: "Efectivo",
+  credit: "Tarjeta de crédito",
+  investment: "Inversión",
   other: "Otra",
 };
 
@@ -47,7 +50,7 @@ function normalizeText(value: string): string {
 function downloadEditedWorkbook(
   fileName: string | undefined,
   rows: readonly EditableRow[],
-  accounts: readonly { id: string; name: string; currency: string; kind?: string; opening_balance?: string }[],
+  accounts: readonly { id: string; name: string; currency: string; kind?: string; opening_balance?: string; card?: ImportCard }[],
   categories: readonly { id: string; name: string; kind: string; icon?: string | null; icon_color?: string | null }[],
 ) {
   const accountNamesById = new Map(accounts.map(a => [a.id, a.name]));
@@ -67,6 +70,7 @@ function downloadEditedWorkbook(
       kind: a.kind ?? "other",
       currency_code: a.currency,
       opening_balance: a.opening_balance ?? "0.00",
+      card: a.card,
     })),
     movements: rows.map(row => ({
       date: row.date,
@@ -114,6 +118,42 @@ function CategoryBadge({
       </span>
       <span className="min-w-0 font-medium text-[var(--ink)] [overflow-wrap:anywhere]">{name}</span>
     </span>
+  );
+}
+
+function NewCardFields({
+  card,
+  currency,
+  onChange,
+}: {
+  card: ImportCard;
+  currency: string;
+  onChange: (field: keyof ImportCard, value: string) => void;
+}) {
+  const field = (name: keyof ImportCard, label: string, props: InputHTMLAttributes<HTMLInputElement> = {}) => (
+    <label className="text-xs text-[var(--muted)]">
+      {label}
+      <input {...props} className={control} value={card[name]} onChange={event => onChange(name, event.target.value)} />
+    </label>
+  );
+  return (
+    <fieldset className="grid gap-3 sm:col-span-3 sm:grid-cols-3">
+      <legend className="mb-2 text-xs text-[var(--muted)]">
+        Datos de la tarjeta. Una deuda se carga como saldo inicial negativo.
+      </legend>
+      <label className="text-xs text-[var(--muted)]">
+        Red
+        <select className={control} value={card.network} onChange={event => onChange("network", event.target.value)}>
+          {CARD_NETWORKS.map(network => <option key={network} value={network}>{cardNetworkLabel(network)}</option>)}
+        </select>
+      </label>
+      {field("bank", "Banco emisor", { maxLength: 120 })}
+      {field("last_four", "Últimos 4 dígitos", { inputMode: "numeric", maxLength: 4 })}
+      {field("credit_limit", `Límite de crédito (${currency})`, { inputMode: "decimal" })}
+      {field("closing_day", "Día de cierre", { type: "number", min: 1, max: 31 })}
+      {field("due_day", "Día de vencimiento", { type: "number", min: 1, max: 31 })}
+      {field("tracking_from", "Seguimiento desde (vacío: primer movimiento)", { type: "date" })}
+    </fieldset>
   );
 }
 
@@ -166,6 +206,7 @@ function ConfirmImport({ preview, close }: { preview: CsvPreviewState; close: ()
         currency: a.currency_code,
         kind: a.kind,
         opening_balance: a.opening_balance ?? "0.00",
+        card: a.card,
       })),
     ],
     [existingAccounts, newAccounts],
@@ -277,7 +318,22 @@ function ConfirmImport({ preview, close }: { preview: CsvPreviewState; close: ()
 
   function editNewAccount(id: string, field: "kind" | "opening_balance", value: string) {
     setNewAccounts(current =>
-      current.map(account => (account.id === id ? { ...account, [field]: value } : account)),
+      current.map(account => {
+        if (account.id !== id) return account;
+        const next = { ...account, [field]: value };
+        if (field === "kind") {
+          next.card = value === "credit" ? account.card ?? normalizeImportCard({}, account.name) : undefined;
+        }
+        return next;
+      }),
+    );
+  }
+
+  function editNewCard(id: string, field: keyof ImportCard, value: string) {
+    setNewAccounts(current =>
+      current.map(account =>
+        account.id === id && account.card ? { ...account, card: { ...account.card, [field]: value } } : account,
+      ),
     );
   }
 
@@ -530,6 +586,8 @@ function ConfirmImport({ preview, close }: { preview: CsvPreviewState; close: ()
                       <option value="bank">Banco</option>
                       <option value="wallet">Billetera virtual</option>
                       <option value="cash">Efectivo</option>
+                      <option value="credit">Tarjeta de crédito</option>
+                      <option value="investment">Inversión</option>
                       <option value="other">Otra</option>
                     </select>
                   </label>
@@ -542,6 +600,13 @@ function ConfirmImport({ preview, close }: { preview: CsvPreviewState; close: ()
                       onChange={event => editNewAccount(account.id, "opening_balance", event.target.value)}
                     />
                   </label>
+                  {account.kind === "credit" && account.card && (
+                    <NewCardFields
+                      card={account.card}
+                      currency={account.currency_code}
+                      onChange={(field, value) => editNewCard(account.id, field, value)}
+                    />
+                  )}
                 </div>
               ))}
             </div>

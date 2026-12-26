@@ -2,6 +2,14 @@ import { parse } from "csv-parse/sync";
 import { FINANCE_CSV_COLUMNS } from "./data-portability-csv.ts";
 import { parsePositiveAmount } from "../../lib/money.ts";
 import { isIconChoice, isIconColor, type IconChoice } from "../settings/appearance.ts";
+import {
+  CARD_FIELDS,
+  CARD_SHEET_COLUMNS,
+  decodeCardCell,
+  looksLikeCreditCard,
+  normalizeImportCard,
+  type ImportCard,
+} from "./import-card.ts";
 
 export const ICON_ALIASES: Record<string, IconChoice> = {
   utensils: "food",
@@ -73,9 +81,10 @@ export function resolveImportIcon(raw: string): IconChoice | null {
 
 export type SeededImportAccount = {
   name: string;
-  kind: "cash" | "bank" | "wallet" | "other";
+  kind: "cash" | "bank" | "credit" | "investment" | "wallet" | "other";
   currency_code: "ARS" | "USD";
   opening_balance: string;
+  card?: ImportCard;
 };
 
 export type SeededImportCategory = {
@@ -155,6 +164,12 @@ function mapSandiaAccountKind(raw: string): SeededImportAccount["kind"] {
   if (["efectivo", "cash"].includes(normalized)) {
     return "cash";
   }
+  if (["credit", "credito", "tarjeta", "tarjeta de credito", "credit card"].includes(normalized)) {
+    return "credit";
+  }
+  if (["inversion", "inversiones", "investment"].includes(normalized)) {
+    return "investment";
+  }
   return "other";
 }
 
@@ -167,10 +182,23 @@ function parseSandiaCurrencies(raw: string): ("ARS" | "USD")[] {
 }
 
 export function parseSandiaAccountsTable(table: string[][]): SeededImportAccount[] {
+  const header = (table[0] ?? []).map(cell => String(cell ?? "").trim());
+  const cardColumns = CARD_SHEET_COLUMNS.map(column => header.indexOf(column));
+  const hasCardColumns = cardColumns.some(index => index >= 0);
   const results: SeededImportAccount[] = [];
   for (const row of table.slice(1)) {
     const name = restoreProtectedText(String(row[0] ?? "")).trim();
-    const kind = mapSandiaAccountKind(String(row[1] ?? ""));
+    const declared = mapSandiaAccountKind(String(row[1] ?? ""));
+    const kind = declared === "other" && !hasCardColumns && looksLikeCreditCard(name) ? "credit" : declared;
+    const card = kind === "credit"
+      ? normalizeImportCard(
+          Object.fromEntries(CARD_FIELDS.map((field, index) => [
+            field,
+            cardColumns[index] >= 0 ? restoreProtectedText(String(row[cardColumns[index]] ?? "")) : "",
+          ])),
+          name,
+        )
+      : undefined;
     const currencies = parseSandiaCurrencies(String(row[2] ?? ""));
     const opening = normalizeSignedDecimal(String(row[3] ?? "")) ?? "0.00";
     if (!name || name.length > 120 || currencies.length === 0) continue;
@@ -180,6 +208,7 @@ export function parseSandiaAccountsTable(table: string[][]): SeededImportAccount
         kind,
         currency_code,
         opening_balance: currencies.length > 1 ? "0.00" : opening,
+        ...(card ? { card } : {}),
       });
     }
   }
@@ -280,6 +309,7 @@ export function previewFinanceCsv(source: string): {
           kind: acctKind,
           currency_code: acctCurrency,
           opening_balance: acctBalance,
+          ...(acctKind === "credit" ? { card: decodeCardCell(restored[13] ?? "", acctName) } : {}),
         });
       }
       continue;
@@ -406,9 +436,9 @@ export type CsvPreviewState = {
   format?: string;
   sheets?: { name: string; rows: number; imported: boolean; kind?: "movements" | "accounts" | "categories" }[];
   batchId?: string;
-  newAccounts?: { id: string; name: string; currency_code: string; kind: string; opening_balance?: string }[];
+  newAccounts?: { id: string; name: string; currency_code: string; kind: string; opening_balance?: string; card?: ImportCard }[];
   newCategories?: { id: string; name: string; kind: string; icon?: string | null; icon_color?: string | null }[];
-  accounts?: { id: string; name: string; currency: string; kind?: string; opening_balance?: string; icon?: string | null; icon_color?: string | null }[];
+  accounts?: { id: string; name: string; currency: string; kind?: string; opening_balance?: string; icon?: string | null; icon_color?: string | null; card?: ImportCard }[];
   categories?: { id: string; name: string; kind: string; icon?: string | null; icon_color?: string | null }[];
   totalRows: number;
   invalidRows: number;

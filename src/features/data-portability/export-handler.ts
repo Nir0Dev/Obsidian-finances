@@ -5,6 +5,7 @@ import {
   buildFinanceWorkbook,
   XLSX_CONTENT_TYPE,
 } from "@/features/data-portability/workbook-builder";
+import { encodeCardCell, normalizeImportCard, type ImportCard } from "@/features/data-portability/import-card";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { parseAccountId } from "@/features/accounts/accounts";
 
@@ -14,6 +15,17 @@ type AccountRow = {
   kind: string;
   currency_code: string;
   opening_balance: string;
+};
+
+type CardRow = {
+  account_id: string;
+  bank: string;
+  network: string;
+  last_four: string | null;
+  credit_limit: string | null;
+  closing_day: number | null;
+  due_day: number | null;
+  tracking_from: string;
 };
 
 type CategoryRow = {
@@ -61,7 +73,7 @@ async function readAll<T>(
 }
 
 async function readOwnData(client: SupabaseClient, userId: string, accountId: string | null) {
-  const [accounts, categories, movements] = await Promise.all([
+  const [accounts, categories, movements, cards] = await Promise.all([
     readAll<AccountRow>((from, to) =>
       client
         .from("accounts")
@@ -90,9 +102,17 @@ async function readOwnData(client: SupabaseClient, userId: string, accountId: st
         .order("id")
         .range(from, to);
     }),
+    readAll<CardRow>((from, to) =>
+      client
+        .from("credit_card_configs")
+        .select("account_id,bank,network,last_four,credit_limit::text,closing_day,due_day,tracking_from")
+        .eq("user_id", userId)
+        .order("account_id")
+        .range(from, to),
+    ),
   ]);
 
-  return { accounts, categories, movements };
+  return { accounts, categories, movements, cards };
 }
 
 export async function GET(request: Request): Promise<Response> {
@@ -105,7 +125,7 @@ export async function GET(request: Request): Promise<Response> {
   if (rawAccount && !accountId) return new Response("Cuenta inválida.", { status: 400, headers: { "Cache-Control": "no-store" } });
 
   try {
-    const { accounts, categories, movements } = await readOwnData(
+    const { accounts, categories, movements, cards } = await readOwnData(
       createServerSupabaseClient(),
       userId,
       accountId,
@@ -115,6 +135,9 @@ export async function GET(request: Request): Promise<Response> {
     }
 
     const accountsById = new Map(accounts.map((account) => [account.id, account]));
+    const cardsById = new Map<string, ImportCard>(
+      cards.map(card => [card.account_id, normalizeImportCard(card, accountsById.get(card.account_id)?.name ?? "")]),
+    );
     const categoriesById = new Map(categories.map((category) => [category.id, category]));
     const dateInBuenosAires = new Intl.DateTimeFormat("sv-SE", {
       timeZone: "America/Argentina/Buenos_Aires",
@@ -166,6 +189,7 @@ export async function GET(request: Request): Promise<Response> {
           kind: account.kind,
           currency_code: account.currency_code,
           opening_balance: account.opening_balance,
+          card: cardsById.get(account.id),
         })),
         movements: movements.map(movement => {
           const source = accountsById.get(movement.account_id ?? "");
@@ -207,7 +231,7 @@ export async function GET(request: Request): Promise<Response> {
       account.currency_code,
       "",
       account.opening_balance,
-      "",
+      encodeCardCell(cardsById.get(account.id)),
     ]);
 
     for (const movement of movements) {

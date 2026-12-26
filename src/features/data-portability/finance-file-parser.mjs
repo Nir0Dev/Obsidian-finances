@@ -426,9 +426,11 @@ process.once("message", async (workerData) => {
       const moneyColumns =
         kind === "obsidian"
           ? /^[LM]\d+$/
-          : kind === "sandia_movements" || kind === "sandia_accounts"
-            ? /^D\d+$/
-            : null;
+          : kind === "sandia_accounts"
+            ? /^[DH]\d+$/
+            : kind === "sandia_movements"
+              ? /^D\d+$/
+              : null;
 
       const numericMoneyValues = new Map();
       for (const [address, cell] of Object.entries(sheet)) {

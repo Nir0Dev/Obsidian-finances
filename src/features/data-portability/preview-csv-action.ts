@@ -15,12 +15,10 @@ import {
   type ImportCategory,
 } from "@/features/data-portability/finance-import";
 import {
-  normalizeSignedDecimal,
   previewFinanceCsv,
   type CsvPreviewRow,
   type CsvPreviewState,
 } from "@/features/data-portability/finance-csv-import";
-import { isIconChoice, isIconColor } from "@/features/settings/appearance";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 const emptyPreview = { rows: [], totalRows: 0, invalidRows: 0, skippedAccountRows: 0 };
@@ -130,6 +128,12 @@ function parseOptionalJsonList(form: FormData, name: string): unknown[] {
   return list;
 }
 
+function bundleErrorMessage(code: string): string {
+  return code === "PGRST202"
+    ? "Falta aplicar la migración de importación de cuentas y categorías."
+    : "No se pudo importar. Revisá las cuentas, los datos de las tarjetas y las categorías, y volvé a intentar.";
+}
+
 function normalizeName(value: string): string {
   return value.trim().toLocaleLowerCase("es-AR");
 }
@@ -162,61 +166,24 @@ export async function confirmImportAction(_previous: ImportResult, form: FormDat
         throw new Error("No hay movimientos, cuentas ni categorías nuevas para importar.");
       }
 
-      let createdAccounts = 0;
-      for (const account of newAccounts) {
-        const name = String(account.name ?? "").trim();
-        const kind = ["cash", "bank", "wallet", "other"].includes(String(account.kind ?? ""))
-          ? String(account.kind)
-          : "other";
-        const currency = account.currency_code === "USD" ? "USD" : account.currency_code === "ARS" ? "ARS" : null;
-        const opening = normalizeSignedDecimal(String(account.opening_balance ?? "0.00"));
-        if (!name || name.length > 120 || !currency || opening === null) {
-          throw new Error("Revisá los datos de las cuentas nuevas antes de importar.");
-        }
-        const exists = context.accounts.some(
-          existing => existing.currency_code === currency && normalizeName(existing.name) === normalizeName(name),
-        );
-        if (exists) continue;
-        const { error } = await client.from("accounts").insert({
-          user_id: userId,
-          name,
-          kind,
-          currency_code: currency,
-          opening_balance: opening,
-        });
-        if (error && error.code !== "23505") {
-          throw new Error("No se pudieron guardar las cuentas nuevas.");
-        }
-        if (!error) createdAccounts++;
-      }
+      const createdAccounts = newAccounts.filter(account => !context.accounts.some(
+        existing => existing.currency_code === account.currency_code &&
+          normalizeName(existing.name) === normalizeName(String(account.name ?? "")),
+      )).length;
+      const createdCategories = newCategories.filter(category => !context.categories.some(
+        existing => existing.kind === category.kind &&
+          normalizeName(existing.name) === normalizeName(String(category.name ?? "")),
+      )).length;
+      const { error } = await client.rpc("import_finance_bundle", {
+        p_batch_id: batch,
+        p_rows: [],
+        p_accounts: newAccounts,
+        p_categories: newCategories,
+        p_skip_duplicates: true,
+      });
+      if (error) throw new Error(bundleErrorMessage(error.code));
 
-      let createdCategories = 0;
-      for (const category of newCategories) {
-        const name = String(category.name ?? "").trim();
-        const kind = category.kind === "income" || category.kind === "expense" ? category.kind : null;
-        if (!name || name.length > 120 || !kind) {
-          throw new Error("Revisá los datos de las categorías nuevas antes de importar.");
-        }
-        const exists = context.categories.some(
-          existing => existing.kind === kind && normalizeName(existing.name) === normalizeName(name),
-        );
-        if (exists) continue;
-        const icon = isIconChoice(category.icon) ? category.icon : null;
-        const icon_color = isIconColor(category.icon_color) ? category.icon_color : null;
-        const { error } = await client.from("categories").insert({
-          user_id: userId,
-          name,
-          kind,
-          icon,
-          icon_color,
-        });
-        if (error && error.code !== "23505") {
-          throw new Error("No se pudieron guardar las categorías nuevas.");
-        }
-        if (!error) createdCategories++;
-      }
-
-      for (const route of ["/dashboard", "/dashboard/accounts", "/dashboard/categories", "/dashboard/settings"]) {
+      for (const route of ["/dashboard", "/dashboard/accounts", "/dashboard/accounts/cards", "/dashboard/categories", "/dashboard/settings"]) {
         revalidatePath(route);
       }
       return {
@@ -272,14 +239,10 @@ export async function confirmImportAction(_previous: ImportResult, form: FormDat
       p_skip_duplicates: skipDuplicates,
     });
     if (error) {
-      throw new Error(
-        error.code === "PGRST202"
-          ? "Falta aplicar la migración de importación de cuentas y categorías."
-          : "No se pudo importar. Revisá las referencias y volvé a intentar.",
-      );
+      throw new Error(bundleErrorMessage(error.code));
     }
 
-    for (const route of ["/dashboard", "/dashboard/accounts", "/dashboard/categories", "/dashboard/transactions", "/dashboard/settings", "/dashboard/alerts"]) {
+    for (const route of ["/dashboard", "/dashboard/accounts", "/dashboard/accounts/cards", "/dashboard/categories", "/dashboard/transactions", "/dashboard/settings", "/dashboard/alerts"]) {
       revalidatePath(route);
     }
     const result = data as { count: number; already_saved?: boolean };

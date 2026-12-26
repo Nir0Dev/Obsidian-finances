@@ -1,4 +1,5 @@
 import XLSX from "xlsx";
+import { CARD_SHEET_COLUMNS, cardNetworkLabel, type ImportCard } from "./import-card.ts";
 
 export const XLSX_CONTENT_TYPE =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -15,6 +16,7 @@ export type WorkbookAccountRow = {
   kind: string;
   currency_code: string;
   opening_balance: string;
+  card?: ImportCard;
 };
 
 export type WorkbookMovementRow = {
@@ -37,6 +39,8 @@ const ACCOUNT_KIND_LABELS: Record<string, string> = {
   bank: "Banco",
   wallet: "Billetera virtual",
   cash: "Efectivo",
+  credit: "Tarjeta de crédito",
+  investment: "Inversión",
   other: "Otra",
 };
 
@@ -97,6 +101,19 @@ function buildTextSheet(rows: string[][], colWidths: number[]): XLSX.WorkSheet {
   return sheet;
 }
 
+function cardCells({ kind, card }: WorkbookAccountRow): string[] {
+  if (kind !== "credit" || !card) return CARD_SHEET_COLUMNS.map(() => "");
+  return [
+    protectFormulaText(card.bank),
+    cardNetworkLabel(card.network),
+    card.last_four,
+    card.credit_limit,
+    card.closing_day,
+    card.due_day,
+    card.tracking_from,
+  ];
+}
+
 export function buildFinanceWorkbook(input: WorkbookInput): Uint8Array {
   const workbook = XLSX.utils.book_new();
 
@@ -116,17 +133,18 @@ export function buildFinanceWorkbook(input: WorkbookInput): Uint8Array {
   );
 
   const accountRows: string[][] = [
-    ["Nombre", "Tipo", "Moneda", "Saldo inicial"],
+    ["Nombre", "Tipo", "Moneda", "Saldo inicial", ...CARD_SHEET_COLUMNS],
     ...(input.accounts ?? []).map(account => [
       protectFormulaText(account.name.trim()),
       accountKindLabel(account.kind),
       account.currency_code.trim().toUpperCase(),
       formatDecimalText(account.opening_balance),
+      ...cardCells(account),
     ]),
   ];
   XLSX.utils.book_append_sheet(
     workbook,
-    buildTextSheet(accountRows, [24, 20, 10, 16]),
+    buildTextSheet(accountRows, [24, 20, 10, 16, 18, 18, 11, 18, 14, 19, 18]),
     "Cuentas",
   );
 
