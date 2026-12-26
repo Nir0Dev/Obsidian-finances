@@ -10,12 +10,19 @@ import { deleteOwnTransaction, transactionErrorMessage } from "@/features/moveme
 import { dashboardMonth } from "@/features/overview/dashboard-month";
 import { syncUserEmbeddings } from "./embeddings";
 import { procesarMensaje } from "./engine";
+import {
+  forgetAllAssistantMemories,
+  forgetAssistantMemory,
+  forgetConceptMemories,
+  type AssistantMemorySummary,
+} from "./memories";
 import { createOpenRouterClient } from "./openrouter";
 import { formatTransactionDeletedReply } from "./replies";
 import { foldText, isWithin24Hours } from "./resolve";
 import {
   BUDGET_RESERVE_PER_MESSAGE_USD,
   CURRENT_CONSENT_VERSION,
+  getAssistantMemorySummary,
   getAssistantParticipant,
   hasCurrentAssistantConsent,
   getAssistantServiceClient,
@@ -43,6 +50,7 @@ export type AssistantActionResult = {
   error?: string;
   messages?: StoredAssistantMessage[];
   usage?: AssistantUsageSummary;
+  memories?: AssistantMemorySummary;
 };
 
 function getAiClient() {
@@ -121,9 +129,10 @@ export async function revokeAssistantConsentAction(): Promise<{ ok: boolean; err
   // and check every error explicitly.
   const service = getAssistantServiceClient();
 
-  const [msgRes, embRes, reqRes, partRes] = await Promise.all([
+  const [msgRes, embRes, memRes, reqRes, partRes] = await Promise.all([
     service.from("assistant_messages").delete().eq("user_id", userId),
     service.from("assistant_embeddings").delete().eq("user_id", userId),
+    service.from("assistant_memories").delete().eq("user_id", userId),
     service.from("assistant_requests").delete().eq("user_id", userId),
     service
       .from("assistant_participants")
@@ -131,7 +140,7 @@ export async function revokeAssistantConsentAction(): Promise<{ ok: boolean; err
       .eq("user_id", userId),
   ]);
 
-  if (msgRes.error || embRes.error || reqRes.error || partRes.error) {
+  if (msgRes.error || embRes.error || memRes.error || reqRes.error || partRes.error) {
     return {
       ok: false,
       error: "No pudimos completar el borrado de tus datos del asistente. Intentá nuevamente.",
@@ -367,12 +376,13 @@ export async function sendAssistantMessageAction(
     revalidatePath("/dashboard/assistant");
   }
 
-  const [messages, usage] = await Promise.all([
+  const [messages, usage, memories] = await Promise.all([
     listRecentAssistantMessages(userId),
     getAssistantUsageSummary(userId, budgetUsd, now),
+    response.didChangeMemories ? getAssistantMemorySummary(userId) : Promise.resolve(undefined),
   ]);
 
-  return { ok: true, messages, usage };
+  return { ok: true, messages, usage, ...(memories ? { memories } : {}) };
 }
 
 export async function undoAssistantTransactionAction(transactionId: string): Promise<AssistantActionResult> {
@@ -455,4 +465,58 @@ export async function undoAssistantTransactionAction(transactionId: string): Pro
   ]);
 
   return { ok: true, messages, usage };
+}
+
+async function authorizeMemoryMutation(): Promise<
+  { ok: true; userId: string } | { ok: false; error: string }
+> {
+  const { userId } = await auth.protect();
+  if (!isAssistantEnabled()) return { ok: false, error: "El asistente no está habilitado." };
+  const participant = await getAssistantParticipant(userId);
+  if (!participant) return { ok: false, error: "Tu cuenta no está habilitada." };
+  if (!hasCurrentAssistantConsent(participant)) {
+    return { ok: false, error: "Aceptá el consentimiento vigente antes de usar el asistente." };
+  }
+  return { ok: true, userId };
+}
+
+export async function forgetAssistantMemoryAction(
+  memoryId: string,
+): Promise<{ ok: boolean; error?: string; memories?: AssistantMemorySummary }> {
+  const access = await authorizeMemoryMutation();
+  if (!access.ok) return access;
+  if (!UUID_REGEX.test(memoryId.trim())) {
+    return { ok: false, error: "Recuerdo inválido." };
+  }
+  const client = createServerSupabaseClient();
+  const res = await forgetAssistantMemory(client, access.userId, memoryId.trim());
+  if (!res.ok) return res;
+  revalidatePath("/dashboard/assistant");
+  return { ok: true, memories: await getAssistantMemorySummary(access.userId) };
+}
+
+export async function forgetAssistantConceptAction(
+  conceptKey: string,
+): Promise<{ ok: boolean; error?: string; memories?: AssistantMemorySummary }> {
+  const access = await authorizeMemoryMutation();
+  if (!access.ok) return access;
+  const client = createServerSupabaseClient();
+  const res = await forgetConceptMemories(client, access.userId, conceptKey);
+  if (!res.ok) return res;
+  revalidatePath("/dashboard/assistant");
+  return { ok: true, memories: await getAssistantMemorySummary(access.userId) };
+}
+
+export async function forgetAllAssistantMemoriesAction(): Promise<{
+  ok: boolean;
+  error?: string;
+  memories?: AssistantMemorySummary;
+}> {
+  const access = await authorizeMemoryMutation();
+  if (!access.ok) return access;
+  const client = createServerSupabaseClient();
+  const res = await forgetAllAssistantMemories(client, access.userId);
+  if (!res.ok) return res;
+  revalidatePath("/dashboard/assistant");
+  return { ok: true, memories: await getAssistantMemorySummary(access.userId) };
 }

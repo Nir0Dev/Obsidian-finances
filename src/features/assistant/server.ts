@@ -1,7 +1,14 @@
 import "server-only";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createServiceSupabaseClient } from "@/lib/supabase/service";
+import { listOwnAccounts } from "@/features/accounts/accounts";
+import { listOwnCategories } from "@/features/categories/categories";
 import { dashboardMonth } from "@/features/overview/dashboard-month";
+import {
+  listAssistantMemories,
+  summarizeAssistantMemories,
+  type AssistantMemorySummary,
+} from "./memories";
 import type { PendingAssistantAction } from "./tools";
 
 export { CURRENT_CONSENT_VERSION, hasCurrentAssistantConsent } from "./consent";
@@ -131,6 +138,16 @@ export async function listRecentAssistantMessages(userId: string): Promise<Store
 
   if (error || !data) return [];
   return (data as StoredAssistantMessage[]).reverse();
+}
+
+export async function getAssistantMemorySummary(userId: string): Promise<AssistantMemorySummary> {
+  const client = createServerSupabaseClient();
+  const [memories, accounts, categories] = await Promise.all([
+    listAssistantMemories(client, userId),
+    listOwnAccounts(client, userId),
+    listOwnCategories(client, userId),
+  ]);
+  return summarizeAssistantMemories(memories, accounts, categories);
 }
 
 export function getAssistantServiceClient() {

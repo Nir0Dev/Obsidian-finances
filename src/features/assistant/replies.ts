@@ -314,6 +314,7 @@ type TransactionReply = {
   amount: string;
   currency: string;
   accountName: string;
+  usedDefaultAccount?: boolean;
   categoryName: string;
   dateISO: string;
   note: string | null;
@@ -335,8 +336,11 @@ function transactionDetail(params: TransactionReply): string {
     : "";
   const date = spokenDate(params.dateISO, params.now ?? new Date());
   const when = date.startsWith("el ") ? date : "con fecha de " + date;
+  const accountPart = params.usedDefaultAccount
+    ? params.accountName + ", tu cuenta habitual"
+    : params.accountName;
   return fmtDecimal(params.amount, params.currency) + " en " + params.categoryName + " con " +
-    params.accountName + ", " + when + note + "." + rate;
+    accountPart + ", " + when + note + "." + rate;
 }
 
 export function formatTransactionCreatedReply(params: TransactionReply & {
@@ -386,6 +390,7 @@ export function formatConceptConfirmationReply(params: {
   concept: string;
   clear: ConceptMovementItem[];
   doubtful: ConceptMovementItem[];
+  excludedByMemoryCount?: number;
   now: Date;
 }): string {
   // Every movement is listed: a wrong match hidden behind examples would silently change the total.
@@ -395,7 +400,7 @@ export function formatConceptConfirmationReply(params: {
     return "- " + spokenDate(item.occurred_at, params.now) + ": " + fmtDecimal(item.amount, item.currency_code) +
       " en " + item.category + (note ? " («" + note + "»)" : "");
   };
-  const { clear, doubtful } = params;
+  const { clear, doubtful, excludedByMemoryCount = 0 } = params;
   const lines = [
     "Encontré " + movementCount(clear.length) + (clear.length === 1 ? " que podría" : " que podrían") +
       " corresponder a «" + params.concept + "»:",
@@ -406,6 +411,15 @@ export function formatConceptConfirmationReply(params: {
       "",
       (doubtful.length === 1 ? "Dejé afuera 1 movimiento dudoso:" : "Dejé afuera " + doubtful.length + " movimientos dudosos:"),
       ...doubtful.map(line),
+    );
+  }
+  if (excludedByMemoryCount > 0) {
+    lines.push(
+      "",
+      (doubtful.length ? "También dejé afuera " : "Dejé afuera ") +
+        (excludedByMemoryCount === 1
+          ? "1 movimiento que ya habías descartado para este concepto."
+          : excludedByMemoryCount + " movimientos que ya habías descartado para este concepto."),
     );
   }
   lines.push(
@@ -496,6 +510,10 @@ const NEGATION_BEFORE_VERB =
 const SUBJUNCTIVE_TRIGGER =
   /\b(?:queres|quieras|quiere|para|necesitas)\s+que\s+(?:(?:te|lo|la|los|las|me)\s+)?$/;
 
+// "corregir o deshacer los que anoté": describes which movements can be changed, not a new operation.
+const CAPABILITY_RELATIVE =
+  /\b(?:corregir|deshacer|modificar|cambiar|borrar)(?:los|las)?\s[^.!?;:\n]*\bque\s+(?:(?:yo|te|ya)\s+)*$/;
+
 const ACCENTED_MUTATION_PAST =
   /(?:registré|guardé|anoté|cargué|corregí|actualicé|modifiqué|eliminé|borré|anulé)/i;
 
@@ -511,8 +529,8 @@ function hasUnverifiedMutationClaim(replyText: string): boolean {
     while ((match = regex.exec(folded)) !== null) {
       const verbStart = match.index + (match[0].startsWith(match[1]) ? 0 : 1);
       // Look only inside the current sentence/clause before the matched verb.
-      const before = folded.slice(Math.max(0, verbStart - 40), verbStart).split(/[.!?;:\n]/).pop() ?? "";
-      if (NEGATION_BEFORE_VERB.test(before)) continue;
+      const before = folded.slice(Math.max(0, verbStart - 70), verbStart).split(/[.!?;:\n]/).pop() ?? "";
+      if (NEGATION_BEFORE_VERB.test(before) || CAPABILITY_RELATIVE.test(before)) continue;
       if (
         regex === AFFIRMATIVE_MUTATION_PAST &&
         match[1] !== "deshice" &&

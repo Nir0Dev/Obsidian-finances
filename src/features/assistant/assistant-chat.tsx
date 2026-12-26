@@ -8,18 +8,27 @@ import {
   sendAssistantMessageAction,
   undoAssistantTransactionAction,
 } from "./actions";
+import { AssistantMemories } from "./assistant-memories";
+import type { AssistantMemorySummary } from "./memories";
 import type { AssistantUsageSummary, StoredAssistantMessage } from "./server";
 
 type AssistantChatProps = {
   consented: boolean;
   initialMessages: StoredAssistantMessage[];
   initialUsage: AssistantUsageSummary;
+  initialMemories: AssistantMemorySummary;
 };
 
-export function AssistantChat({ consented, initialMessages, initialUsage }: AssistantChatProps) {
+export function AssistantChat({
+  consented,
+  initialMessages,
+  initialUsage,
+  initialMemories,
+}: AssistantChatProps) {
   const [hasConsent, setHasConsent] = useState(consented);
   const [messages, setMessages] = useState<StoredAssistantMessage[]>(initialMessages);
   const [usage, setUsage] = useState<AssistantUsageSummary>(initialUsage);
+  const [memories, setMemories] = useState<AssistantMemorySummary>(initialMemories);
   const [input, setInput] = useState("");
   const [pendingRequest, setPendingRequest] = useState<{ text: string; requestId: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -71,6 +80,7 @@ export function AssistantChat({ consented, initialMessages, initialUsage }: Assi
         }
         setHasConsent(false);
         setMessages([]);
+        setMemories({ categoryRules: [], defaultAccounts: [], concepts: [] });
       } catch {
         setError("Se perdió la conexión al retirar tu consentimiento. Intentá nuevamente.");
       }
@@ -103,6 +113,7 @@ export function AssistantChat({ consented, initialMessages, initialUsage }: Assi
           setUndoneIds(deleted);
         }
         if (res.usage) setUsage(res.usage);
+        if (res.memories) setMemories(res.memories);
       } catch {
         setError(
           "Se perdió la conexión al esperar la respuesta. Conservamos tu mensaje para que puedas reintentar sin duplicar movimientos.",
@@ -129,6 +140,7 @@ export function AssistantChat({ consented, initialMessages, initialUsage }: Assi
         setUndoneIds((prev) => new Set(prev).add(transactionId));
         if (res.messages) setMessages(res.messages);
         if (res.usage) setUsage(res.usage);
+        if (res.memories) setMemories(res.memories);
       } catch {
         setError("Se perdió la conexión al deshacer el movimiento. Intentá nuevamente.");
       }
@@ -161,12 +173,14 @@ export function AssistantChat({ consented, initialMessages, initialUsage }: Assi
           </li>
           <li>
             <strong className="text-[var(--ink)]">Retención:</strong> el historial del chat se borra automáticamente a
-            las 24 horas.
+            las 24 horas. Lo que guardes en «Lo que recuerdo» (comercios, cuentas habituales y conceptos) se conserva
+            hasta que lo borres o retires tu consentimiento, y se aplica solo en el código de la app sin enviarse a la
+            IA.
           </li>
           <li>
             <strong className="text-[var(--ink)]">Revocación:</strong> podés retirar tu consentimiento en cualquier
-            momento desde esta misma pantalla; al hacerlo se eliminan tus mensajes y vectores del asistente sin tocar
-            tus movimientos.
+            momento desde esta misma pantalla; al hacerlo se eliminan tus mensajes, recuerdos y vectores del asistente
+            sin tocar tus movimientos.
           </li>
         </ul>
         {error && (
@@ -267,7 +281,8 @@ export function AssistantChat({ consented, initialMessages, initialUsage }: Assi
           (activePending.type === "confirm_concept_aggregate" ||
             activePending.type === "confirm_duplicate" ||
             activePending.type === "confirm_undo" ||
-            activePending.type === "suggested_query") && (
+            activePending.type === "suggested_query" ||
+            activePending.type === "offer_memory") && (
           <div className="mt-3 flex flex-wrap gap-2">
             <button
               type="button"
@@ -275,7 +290,11 @@ export function AssistantChat({ consented, initialMessages, initialUsage }: Assi
               disabled={isPending || usage.exhausted}
               className="button-primary min-h-9 px-4 text-xs"
             >
-              {activePending.type === "suggested_query" ? "Sí, mostrame" : "Confirmar"}
+              {activePending.type === "suggested_query"
+                ? "Sí, mostrame"
+                : activePending.type === "offer_memory"
+                  ? "Sí, recordalo"
+                  : "Confirmar"}
             </button>
             {activePending.type === "confirm_concept_aggregate" && Boolean(activePending.doubtfulIds?.length) && (
               <button
@@ -293,7 +312,11 @@ export function AssistantChat({ consented, initialMessages, initialUsage }: Assi
               disabled={isPending}
               className="rounded-lg border border-[var(--line)] px-4 py-2 text-xs text-[var(--ink)]"
             >
-              {activePending.type === "suggested_query" ? "No, gracias" : "Cancelar"}
+              {activePending.type === "suggested_query"
+                ? "No, gracias"
+                : activePending.type === "offer_memory"
+                  ? "No"
+                  : "Cancelar"}
             </button>
           </div>
         )}
@@ -343,6 +366,8 @@ export function AssistantChat({ consented, initialMessages, initialUsage }: Assi
           </button>
         </form>
       </Surface>
+
+      <AssistantMemories memories={memories} onChange={setMemories} />
     </div>
   );
 }

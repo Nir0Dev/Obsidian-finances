@@ -24,6 +24,18 @@ import { listFixedExpenses, listGoals, localDay } from "../planning/planning.ts"
 import { decimalToCents } from "../../lib/money.ts";
 import { extractAmountsFromText, verifyModelAmount } from "./amounts.ts";
 import { formatPgVector, syncUserEmbeddings } from "./embeddings.ts";
+import {
+  listAssistantMemories,
+  normalizeMemoryKey,
+  normalizeMemoryLabel,
+  saveCategoryRuleMemory,
+  saveConceptChoiceMemories,
+  saveDefaultAccountMemory,
+  type AssistantMemory,
+  type CategoryRuleMemory,
+  type ConceptChoiceMemory,
+  type DefaultAccountMemory,
+} from "./memories.ts";
 import type { OpenRouterClient, ToolDefinition } from "./openrouter.ts";
 import {
   formatAggregateReply,
@@ -45,9 +57,11 @@ import {
   type MovementSummaryItem,
 } from "./replies.ts";
 import {
+  containsWholePhrase,
   findPotentialDuplicate,
   foldText,
   isWithin24Hours,
+  mentionsUnmatchedAccount,
   parseStrictDateISO,
   resolveAccount,
   resolveCategory,
@@ -82,8 +96,23 @@ type SuggestedQuery = {
   currency: "ARS" | "USD" | null;
 };
 
+export type OfferMemoryPayload =
+  | {
+      kind: "category_rule";
+      merchantLabel: string;
+      txKind: "expense" | "income";
+      categoryId: string;
+      categoryName: string;
+    }
+  | {
+      kind: "concept_choice";
+      conceptLabel: string;
+      choices: Array<{ transactionId: string; included: boolean }>;
+    };
+
 export type PendingAssistantAction =
   | { type: "suggested_query"; actionId: string; query: SuggestedQuery }
+  | { type: "offer_memory"; actionId: string; memory: OfferMemoryPayload }
   | {
       type: "complete_registration";
       actionId: string;
@@ -146,6 +175,8 @@ export type ToolExecutionContext = {
   requestId: string;
   now: Date;
   userTexts: string[];
+  recentUserTexts?: string[];
+  memories?: AssistantMemory[];
   aiClient?: OpenRouterClient;
   resolveQuote?: () => Promise<ConversionQuote | null>;
   recordOperation?: (transactionId: string) => Promise<void>;
@@ -168,6 +199,7 @@ export type ToolExecutionResult = {
   embeddingTokens?: number;
   embeddingCostUsd?: number;
   didMutate?: boolean;
+  didChangeMemories?: boolean;
 };
 
 export const ASSISTANT_TOOLS: ToolDefinition[] = [
@@ -352,7 +384,30 @@ export const ASSISTANT_TOOLS: ToolDefinition[] = [
           categoria: { type: "string" },
           fecha: { type: "string" },
           nota: { type: "string" },
+          comercio: {
+            type: "string",
+            description: "Nombre del comercio o lugar si el usuario cambió la categoría (solo si aparece en la nota o mensajes recientes).",
+          },
         },
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "recordar_cuenta_habitual",
+      description:
+        "Guarda una cuenta existente como cuenta habitual del usuario para su moneda cuando el usuario lo pide explícitamente (ej. 'usá siempre Mercado Pago', 'mi cuenta habitual en dólares es Billetera Dólar').",
+      parameters: {
+        type: "object",
+        properties: {
+          cuenta: {
+            type: "string",
+            description: "Nombre de la cuenta que mencionó el usuario en el mensaje actual.",
+          },
+        },
+        required: ["cuenta"],
         additionalProperties: false,
       },
     },
@@ -625,10 +680,100 @@ type HybridSearchRow = {
 };
 
 /** Splits results into clear matches and doubtful ones; with no clear match, the best guesses are all we have. */
-export function splitConceptMatches<T extends { similarity: number; lexical_match: boolean }>(rows: T[]) {
+export function splitConceptMatches<T extends { similarity: number; lexical_match: boolean }>(
+  rows: T[],
+  hasRememberedClear = false,
+) {
   const isClear = (row: T) => row.lexical_match || Number(row.similarity) >= SEMANTIC_CLEAR_SIMILARITY;
   const clear = rows.filter(isClear);
-  return clear.length ? { clear, doubtful: rows.filter((row) => !isClear(row)) } : { clear: rows, doubtful: [] };
+  if (clear.length || hasRememberedClear) {
+    return { clear, doubtful: rows.filter((row) => !isClear(row)) };
+  }
+  return { clear: rows, doubtful: [] };
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Re-validates every field of an `offer_memory` pending action on the server before writing.
+ * Pending metadata in assistant_messages can be written by an authenticated client, so never trust it blindly.
+ */
+export async function confirmOfferMemory(
+  ctx: ToolExecutionContext,
+  memory: OfferMemoryPayload | null | undefined,
+): Promise<ToolExecutionResult> {
+  if (!memory || typeof memory !== "object") {
+    return { reply: "Ese recuerdo ya no está disponible.", dataText: "" };
+  }
+
+  if (memory.kind === "category_rule") {
+    const merchantKey = normalizeMemoryKey(memory.merchantLabel);
+    const merchantLabel = normalizeMemoryLabel(memory.merchantLabel);
+    if (
+      !merchantKey ||
+      !merchantLabel ||
+      !ALLOWED_KINDS.includes(memory.txKind) ||
+      typeof memory.categoryId !== "string" ||
+      !UUID_RE.test(memory.categoryId)
+    ) {
+      return { reply: "Ese recuerdo ya no es válido.", dataText: "" };
+    }
+    const categories = await listOwnCategories(ctx.client, ctx.userId);
+    const category = categories.find((c) => c.id === memory.categoryId && c.kind === memory.txKind);
+    if (!category) {
+      return { reply: "Esa categoría ya no está disponible para guardar el recuerdo.", dataText: "" };
+    }
+    const saved = await saveCategoryRuleMemory(ctx.client, ctx.userId, {
+      merchantLabel,
+      kind: memory.txKind,
+      categoryId: category.id,
+    });
+    if (!saved.ok) {
+      return { reply: saved.error, dataText: "" };
+    }
+    const reply = `Listo, lo recuerdo: «${merchantLabel}» va en ${category.name}.`;
+    return { reply, dataText: reply, didChangeMemories: true };
+  }
+
+  if (memory.kind === "concept_choice") {
+    const conceptKey = normalizeMemoryKey(memory.conceptLabel);
+    const conceptLabel = normalizeMemoryLabel(memory.conceptLabel);
+    if (!conceptKey || !conceptLabel || !Array.isArray(memory.choices) || memory.choices.length === 0 || memory.choices.length > 100) {
+      return { reply: "Esa selección ya no está disponible.", dataText: "" };
+    }
+    const validPairs = memory.choices.filter(
+      (c): c is { transactionId: string; included: boolean } =>
+        Boolean(c) && typeof c.transactionId === "string" && UUID_RE.test(c.transactionId) && typeof c.included === "boolean",
+    );
+    if (validPairs.length === 0) {
+      return { reply: "Esa selección ya no está disponible.", dataText: "" };
+    }
+    const txIds = [...new Set(validPairs.map((c) => c.transactionId))];
+    const { data: ownedRows, error: ownedErr } = await ctx.client
+      .from("transactions")
+      .select("id")
+      .eq("user_id", ctx.userId)
+      .in("id", txIds);
+    if (ownedErr) {
+      return { reply: "No pude verificar los movimientos para guardar tu selección.", dataText: "" };
+    }
+    const ownedSet = new Set(((ownedRows ?? []) as Array<{ id: string }>).map((r) => r.id));
+    const verifiedChoices = validPairs.filter((c) => ownedSet.has(c.transactionId));
+    if (verifiedChoices.length === 0) {
+      return { reply: "Esos movimientos ya no están disponibles para recordar.", dataText: "" };
+    }
+    const saved = await saveConceptChoiceMemories(ctx.client, ctx.userId, {
+      conceptLabel,
+      choices: verifiedChoices,
+    });
+    if (!saved.ok) {
+      return { reply: saved.error, dataText: "" };
+    }
+    const reply = `Listo, guardé tu selección para «${conceptLabel}».`;
+    return { reply, dataText: reply, didChangeMemories: true };
+  }
+
+  return { reply: "Ese recuerdo ya no está disponible.", dataText: "" };
 }
 
 async function runSemanticOrLexicalSearch(
@@ -709,6 +854,7 @@ export async function finalizeRegistration(
     kind: "income" | "expense";
     amount: string;
     account: Account;
+    usedDefaultAccount?: boolean;
     category: Category;
     dateISO: string;
     note: string | null;
@@ -817,6 +963,7 @@ export async function finalizeRegistration(
       amount: effectiveAmount,
       currency: draft.account.currency_code,
       accountName: draft.account.name,
+      usedDefaultAccount: draft.usedDefaultAccount,
       categoryName: draft.category.name,
       dateISO: draft.dateISO,
       note: draft.note,
@@ -833,6 +980,7 @@ export async function finalizeRegistration(
         amount: effectiveAmount,
         currency: draft.account.currency_code,
         accountName: draft.account.name,
+        usedDefaultAccount: draft.usedDefaultAccount,
         categoryName: draft.category.name,
         dateISO: draft.dateISO,
         note: draft.note,
@@ -985,6 +1133,16 @@ export async function executeAssistantTool(
           });
         }
 
+        const memories = ctx.memories ?? (await listAssistantMemories(ctx.client, ctx.userId));
+        const conceptKey = normalizeMemoryKey(concept);
+        const conceptMemories = conceptKey
+          ? memories.filter(
+              (m): m is ConceptChoiceMemory => m.memory_type === "concept_choice" && m.concept_key === conceptKey,
+            )
+          : [];
+        const rememberedIncludedIds = new Set(conceptMemories.filter((m) => m.included).map((m) => m.transaction_id));
+        const rememberedExcludedIds = new Set(conceptMemories.filter((m) => !m.included).map((m) => m.transaction_id));
+
         const search = await runSemanticOrLexicalSearch(ctx, {
           query: concept,
           sourceType: "transaction",
@@ -994,17 +1152,6 @@ export async function executeAssistantTool(
           accountId: accMatch.matched.length === 1 ? accMatch.matched[0].id : null,
           limit: SEMANTIC_SEARCH_MAX + 1,
         });
-
-        if (search.rows.length === 0) {
-          const msg = `No encontré movimientos relacionados con «${concept}»${range.label ? ` en ${range.label}` : ""}.`;
-          return {
-            reply: msg,
-            dataText: msg,
-            isEmpty: true,
-            embeddingTokens: search.embeddingTokens,
-            embeddingCostUsd: search.embeddingCostUsd,
-          };
-        }
 
         if (search.rows.length > SEMANTIC_SEARCH_MAX) {
           const msg = `Encontré más de ${SEMANTIC_SEARCH_MAX} movimientos para «${concept}». Acotá por fecha o categoría para poder calcular el total exacto.`;
@@ -1016,12 +1163,23 @@ export async function executeAssistantTool(
           };
         }
 
-        const ids = search.rows.map((r) => r.source_id);
+        const candidateIds = [...new Set([...search.rows.map((r) => r.source_id), ...rememberedIncludedIds])];
+        if (candidateIds.length === 0) {
+          const msg = `No encontré movimientos relacionados con «${concept}»${range.label ? ` en ${range.label}` : ""}.`;
+          return {
+            reply: msg,
+            dataText: msg,
+            isEmpty: true,
+            embeddingTokens: search.embeddingTokens,
+            embeddingCostUsd: search.embeddingCostUsd,
+          };
+        }
+
         const { data: txRows, error: txError } = await ctx.client
           .from("transactions")
-          .select("id,category_id,account_id,note,currency_code,amount::text,occurred_at")
+          .select("id,kind,category_id,account_id,note,currency_code,amount::text,occurred_at")
           .eq("user_id", ctx.userId)
-          .in("id", ids);
+          .in("id", candidateIds);
         if (txError) {
           return {
             reply: "No pude consultar esos movimientos en este momento. Probá de nuevo.",
@@ -1033,21 +1191,29 @@ export async function executeAssistantTool(
 
         const allowedCatIds = catMatch.matched.length > 0 ? new Set(catMatch.matched.map((c) => c.id)) : null;
         const allowedAccIds = accMatch.matched.length > 0 ? new Set(accMatch.matched.map((a) => a.id)) : null;
+        const fromMs = range.from ? Date.parse(range.from) : null;
+        const toMs = range.to ? Date.parse(range.to) : null;
 
         const filteredTx = ((txRows ?? []) as Array<{
           id: string;
+          kind?: string;
           category_id: string | null;
           account_id: string | null;
           note: string | null;
           currency_code: string;
           amount: string;
           occurred_at: string;
-        }>).filter(
-          (t) =>
+        }>).filter((t) => {
+          if (t.kind && t.kind !== kind) return false;
+          const occMs = Date.parse(t.occurred_at);
+          if (fromMs !== null && Number.isFinite(occMs) && occMs < fromMs) return false;
+          if (toMs !== null && Number.isFinite(occMs) && occMs >= toMs) return false;
+          return (
             (!currency || t.currency_code === currency) &&
             (!allowedCatIds || (t.category_id !== null && allowedCatIds.has(t.category_id))) &&
-            (!allowedAccIds || (t.account_id !== null && allowedAccIds.has(t.account_id))),
-        );
+            (!allowedAccIds || (t.account_id !== null && allowedAccIds.has(t.account_id)))
+          );
+        });
 
         if (filteredTx.length === 0) {
           const msg = `No encontré movimientos para «${concept}» con los filtros indicados.`;
@@ -1062,10 +1228,42 @@ export async function executeAssistantTool(
 
         const catNameById = new Map(categories.map((c) => [c.id, c.name]));
         const txById = new Map(filteredTx.map((t) => [t.id, t]));
-        const { clear, doubtful } = splitConceptMatches(search.rows.filter((row) => txById.has(row.source_id)));
-        const toItems = (rows: HybridSearchRow[]) =>
-          rows
-            .map((row) => txById.get(row.source_id)!)
+        const rememberedClearIds = filteredTx
+          .filter((t) => rememberedIncludedIds.has(t.id))
+          .map((t) => t.id);
+        const excludedByMemoryCount = filteredTx.filter((t) => rememberedExcludedIds.has(t.id)).length;
+        const unrememberedRows = search.rows.filter(
+          (row) =>
+            txById.has(row.source_id) &&
+            !rememberedIncludedIds.has(row.source_id) &&
+            !rememberedExcludedIds.has(row.source_id),
+        );
+        const { clear: newClearRows, doubtful: newDoubtfulRows } = splitConceptMatches(
+          unrememberedRows,
+          rememberedClearIds.length > 0,
+        );
+        const clearIds = [...new Set([...rememberedClearIds, ...newClearRows.map((row) => row.source_id)])];
+        const doubtfulIds = [...new Set(newDoubtfulRows.map((row) => row.source_id))].filter(
+          (id) => !clearIds.includes(id),
+        );
+
+        if (clearIds.length === 0 && doubtfulIds.length === 0) {
+          const msg =
+            excludedByMemoryCount > 0
+              ? `No encontré movimientos para «${concept}» (${excludedByMemoryCount === 1 ? "dejé afuera 1 movimiento" : `dejé afuera ${excludedByMemoryCount} movimientos`} que ya habías descartado).`
+              : `No encontré movimientos para «${concept}» con los filtros indicados.`;
+          return {
+            reply: msg,
+            dataText: msg,
+            isEmpty: true,
+            embeddingTokens: search.embeddingTokens,
+            embeddingCostUsd: search.embeddingCostUsd,
+          };
+        }
+
+        const toItems = (txIds: string[]) =>
+          txIds
+            .map((txId) => txById.get(txId)!)
             .sort((x, y) => new Date(y.occurred_at).getTime() - new Date(x.occurred_at).getTime())
             .map((t) => ({
               amount: t.amount,
@@ -1077,8 +1275,9 @@ export async function executeAssistantTool(
 
         let reply = formatConceptConfirmationReply({
           concept,
-          clear: toItems(clear),
-          doubtful: toItems(doubtful),
+          clear: toItems(clearIds),
+          doubtful: toItems(doubtfulIds),
+          excludedByMemoryCount,
           now: ctx.now,
         });
         if (search.unindexedCount > 0) {
@@ -1091,8 +1290,8 @@ export async function executeAssistantTool(
             type: "confirm_concept_aggregate",
             actionId: randomUUID(),
             concept,
-            transactionIds: clear.map((row) => row.source_id),
-            doubtfulIds: doubtful.map((row) => row.source_id),
+            transactionIds: clearIds,
+            doubtfulIds,
             measure,
             kind,
             groupBy,
@@ -1421,10 +1620,13 @@ export async function executeAssistantTool(
         return { reply: msg, dataText: msg };
       }
 
-      const [accounts, categories] = await Promise.all([
+      const [accounts, categories, memories] = await Promise.all([
         listOwnAccounts(ctx.client, ctx.userId),
         listOwnCategories(ctx.client, ctx.userId),
+        ctx.memories ? Promise.resolve(ctx.memories) : listAssistantMemories(ctx.client, ctx.userId),
       ]);
+      const categoryRules = memories.filter((m): m is CategoryRuleMemory => m.memory_type === "category_rule");
+      const defaultAccounts = memories.filter((m): m is DefaultAccountMemory => m.memory_type === "default_account");
 
       const detectedCurrency =
         amountCheck.currency ??
@@ -1443,7 +1645,29 @@ export async function executeAssistantTool(
         detectedCurrency,
       );
 
+      let chosenAccount: Account | null = accountRes.status === "resolved" ? accountRes.account : null;
+      let usedDefaultAccount = false;
+
       if (accountRes.status === "missing") {
+        // Guard: if the user explicitly mentioned an account that doesn't exist (e.g. "con Ualá"),
+        // NEVER replace it with the default account — ask as usual.
+        const namedUnknownAccount =
+          (typeof rawArgs.cuenta === "string" && rawArgs.cuenta.trim().length > 0) ||
+          mentionsUnmatchedAccount(currentText);
+        if (!namedUnknownAccount) {
+          const targetCurrency = detectedCurrency ?? "ARS";
+          const defaultMem = defaultAccounts.find((m) => m.currency_code === targetCurrency);
+          const defaultAcc = defaultMem
+            ? accounts.find((a) => a.id === defaultMem.account_id && a.currency_code === targetCurrency)
+            : undefined;
+          if (defaultAcc) {
+            chosenAccount = defaultAcc;
+            usedDefaultAccount = true;
+          }
+        }
+      }
+
+      if (!chosenAccount && accountRes.status === "missing") {
         if (accounts.length === 0) {
           const msg = "Todavía no tenés cuentas creadas. Creá una cuenta en Patrimonio antes de registrar movimientos.";
           return { reply: msg, dataText: msg };
@@ -1470,7 +1694,7 @@ export async function executeAssistantTool(
         };
       }
 
-      if (accountRes.status === "ambiguous") {
+      if (!chosenAccount && accountRes.status === "ambiguous") {
         const opts = accountRes.candidates.map((a) => `${a.name} (${a.currency_code})`).join(", ");
         const reply = `Mencionaste una cuenta que coincide con más de una opción. ¿Cuál querés usar: ${opts}?`;
         return {
@@ -1498,6 +1722,9 @@ export async function executeAssistantTool(
         categories,
         typeof rawArgs.categoria === "string" ? rawArgs.categoria : null,
         note ?? currentText,
+        null,
+        categoryRules,
+        currentText,
       );
       if (categoryRes.status === "missing") {
         const msg = "No encontré una categoría válida para ese movimiento. Creá o indicá una categoría existente.";
@@ -1507,11 +1734,12 @@ export async function executeAssistantTool(
       return finalizeRegistration(ctx, {
         kind,
         amount: amountCheck.decimal,
-        account: accountRes.account,
+        account: chosenAccount!,
+        usedDefaultAccount,
         category: categoryRes.category,
         dateISO: dateCheck.dateISO,
         note,
-        currency: detectedCurrency ?? accountRes.account.currency_code,
+        currency: detectedCurrency ?? chosenAccount!.currency_code,
       });
     }
 
@@ -1658,6 +1886,7 @@ export async function executeAssistantTool(
         nextDateISO = dRes.dateISO;
       }
 
+      const previousCategoryId = tx.category_id;
       const nextNote =
         typeof rawArgs.nota === "string" ? rawArgs.nota.trim().slice(0, 240) || null : tx.note;
 
@@ -1671,7 +1900,7 @@ export async function executeAssistantTool(
           occurred_at: `${nextDateISO}T12:00:00-03:00`,
           currency_code: nextAccount.currency_code,
         });
-        const reply = formatTransactionUpdatedReply({
+        let reply = formatTransactionUpdatedReply({
           now: ctx.now,
           kind: tx.kind,
           amount: nextAmount,
@@ -1682,7 +1911,37 @@ export async function executeAssistantTool(
           note: nextNote,
           conversion: conversionInfo,
         });
-        return { reply, dataText: reply, updatedTransactionId: tx.id, didMutate: true };
+
+        let pendingAction: PendingAssistantAction | null = null;
+        if (nextCategory.id !== previousCategoryId && typeof rawArgs.comercio === "string") {
+          const merchantKey = normalizeMemoryKey(rawArgs.comercio);
+          const merchantLabel = normalizeMemoryLabel(rawArgs.comercio);
+          if (merchantKey && merchantLabel) {
+            const isCategoryOrAccount =
+              categories.some((c) => foldText(c.name) === merchantKey) ||
+              accounts.some((a) => foldText(a.name) === merchantKey);
+            const sources = [nextNote, tx.note, currentText, ...(ctx.recentUserTexts ?? [])]
+              .filter((s): s is string => Boolean(s && s.trim()))
+              .map(foldText);
+            const appearsAsWholeWord = sources.some((s) => containsWholePhrase(s, merchantKey));
+            if (!isCategoryOrAccount && appearsAsWholeWord) {
+              reply += `\n¿Querés que recuerde que «${merchantLabel}» va en ${nextCategory.name}?`;
+              pendingAction = {
+                type: "offer_memory",
+                actionId: randomUUID(),
+                memory: {
+                  kind: "category_rule",
+                  merchantLabel,
+                  txKind: tx.kind,
+                  categoryId: nextCategory.id,
+                  categoryName: nextCategory.name,
+                },
+              };
+            }
+          }
+        }
+
+        return { reply, dataText: reply, updatedTransactionId: tx.id, didMutate: true, pendingAction };
       } catch (error) {
         const msg = transactionErrorMessage(error);
         return { reply: msg, dataText: msg };
@@ -1760,6 +2019,45 @@ export async function executeAssistantTool(
         accountName,
         note: tx.note,
       });
+    }
+
+    case "recordar_cuenta_habitual": {
+      const currentText = ctx.userTexts[ctx.userTexts.length - 1] ?? "";
+      if (/\b(?:no|nunca|deja|dejes|olvida|olvidate|olvides|saca|borra|quita)\b/.test(foldText(currentText))) {
+        const msg = "No cambié nada. Para que deje de usar una cuenta habitual, tocá «Olvidar» en la sección «Lo que recuerdo».";
+        return { reply: msg, dataText: msg };
+      }
+      const accounts = await listOwnAccounts(ctx.client, ctx.userId);
+      if (accounts.length === 0) {
+        const msg = "Todavía no tenés cuentas creadas. Creá una cuenta en Patrimonio primero.";
+        return { reply: msg, dataText: msg };
+      }
+      const accountRes = resolveAccount(
+        [currentText],
+        accounts,
+        typeof rawArgs.cuenta === "string" ? rawArgs.cuenta : null,
+      );
+      if (accountRes.status === "missing") {
+        const opts = accounts.map((a) => `${a.name} (${a.currency_code})`).join(", ");
+        const msg = `No encontré esa cuenta. Indicame una de tus cuentas: ${opts}.`;
+        return { reply: msg, dataText: msg };
+      }
+      if (accountRes.status === "ambiguous") {
+        const opts = accountRes.candidates.map((a) => `${a.name} (${a.currency_code})`).join(", ");
+        const msg = `Coincide con más de una cuenta. ¿Cuál querés dejar como habitual: ${opts}?`;
+        return { reply: msg, dataText: msg };
+      }
+      const account = accountRes.account;
+      const saved = await saveDefaultAccountMemory(ctx.client, ctx.userId, {
+        accountId: account.id,
+        currencyCode: account.currency_code,
+      });
+      if (!saved.ok) {
+        return { reply: saved.error, dataText: saved.error };
+      }
+      const currencyWord = account.currency_code === "USD" ? "dólares" : "pesos";
+      const reply = `Dale. Si no nombrás la cuenta, voy a usar ${account.name} para los movimientos en ${currencyWord}.`;
+      return { reply, dataText: reply, didChangeMemories: true };
     }
 
     default: {

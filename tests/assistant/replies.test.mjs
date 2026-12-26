@@ -83,4 +83,8 @@ test("saludos y capacidades con listas numeradas, ventana de 24 horas o subjunti
   assert.equal(replies.verifyNoToolReply("Gastaste 24.", "hola, qué podés hacer?"), false);
   assert.equal(replies.verifyNoToolReply("Listo, registre el gasto.", "hola, qué podés hacer?"), false);
   assert.equal(replies.verifyNoToolReply("Para que sepas, registré el gasto.", "hola, qué podés hacer?"), false);
+  assert.equal(replies.verifyNoToolReply("Puedo registrar gastos, y corregir o deshacer los que anoté en las últimas 24 horas.", "hola"), true);
+  for (const claim of ["Esto es lo que anoté.", "Ya anoté el gasto.", "Podés deshacer el gasto. Lo registré recién.", "Podés corregir el gasto, ya lo anoté."]) {
+    assert.equal(replies.verifyNoToolReply(claim, "hola"), false, claim);
+  }
 });

@@ -49,10 +49,31 @@ function aliasesForAccount(accountName: string): string[] {
   return [...aliases];
 }
 
-function containsWholePhrase(haystack: string, phrase: string): boolean {
+export function containsWholePhrase(haystack: string, phrase: string): boolean {
   if (!phrase) return false;
   const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`).test(haystack);
+}
+
+/**
+ * Checks whether the user text explicitly mentions a known wallet/bank alias (e.g. "Ualá", "Galicia")
+ * or a "cuenta <nombre>" phrase that did not resolve to any existing account.
+ * Used to ensure default_account NEVER overrides an explicit unknown account.
+ */
+export function mentionsUnmatchedAccount(userText: string): boolean {
+  const folded = foldText(userText);
+  if (!folded) return false;
+  for (const [key, list] of Object.entries(ACCOUNT_ALIASES)) {
+    if (containsWholePhrase(folded, key)) return true;
+    for (const alias of list) {
+      if (containsWholePhrase(folded, alias)) return true;
+    }
+  }
+  if (/\b(?:con|desde|en)\s+(?:(?:la|el|mi|una)\s+)?(?:cuenta|tarjeta|banco|billetera|visa|master(?:card)?|amex|credito|debito)\b/.test(folded)) {
+    return true;
+  }
+  // "con Macro", "desde Personal Pay": a capitalised name could be an account, so asking is safer.
+  return /(?:^|\s)(?:con|desde)\s+(?:(?:la|el|mi)\s+)?\p{Lu}/u.test(userText);
 }
 
 export type AccountResolution =
@@ -141,17 +162,42 @@ const CATEGORY_KEYWORDS: Record<string, string[]> = {
   freelance: ["freelance", "cliente", "factura", "proyecto", "honorarios", "consultoria"],
 };
 
+export type CategoryRuleHint = {
+  merchant_key: string;
+  kind: CategoryKind;
+  category_id: string;
+};
+
 export function resolveCategory(
   kind: CategoryKind,
   categories: Category[],
   modelCategoryName?: string | null,
   noteOrText?: string | null,
   similarCategoryId?: string | null,
+  categoryRules?: CategoryRuleHint[] | null,
+  userMessageText?: string | null,
 ): CategoryResolution {
   const valid = categories.filter((c) => c.kind === kind);
   if (valid.length === 0) return { status: "missing", categories: [] };
 
-  // 1. Exact or normalized match on model's chosen category name.
+  // 1. Remembered category rule by merchant (longest merchant wins), unless the user names a category.
+  if (categoryRules?.length) {
+    const haystacks = [noteOrText, userMessageText].filter((s): s is string => Boolean(s?.trim())).map(foldText);
+    const rule = categoryRules
+      .filter((r) => r.kind === kind && haystacks.some((h) => containsWholePhrase(h, r.merchant_key)))
+      .sort((a, b) => b.merchant_key.length - a.merchant_key.length)[0];
+    const remembered = rule && valid.find((c) => c.id === rule.category_id);
+    if (remembered) {
+      // Drop the merchant first, so a shop called like a category does not count as naming it.
+      const message = foldText(userMessageText ?? "").replaceAll(rule.merchant_key, " ");
+      const named = valid
+        .filter((c) => containsWholePhrase(message, foldText(c.name)))
+        .sort((a, b) => b.name.length - a.name.length)[0];
+      return { status: "resolved", category: named ?? remembered };
+    }
+  }
+
+  // 2. Exact or normalized match on model's chosen category name.
   if (modelCategoryName) {
     const foldedHint = foldText(modelCategoryName);
     const exact = valid.find((c) => foldText(c.name) === foldedHint);
@@ -160,13 +206,13 @@ export function resolveCategory(
     if (partial) return { status: "resolved", category: partial };
   }
 
-  // 2. Similar historical movement category if valid for this kind.
+  // 3. Similar historical movement category if valid for this kind.
   if (similarCategoryId) {
     const similar = valid.find((c) => c.id === similarCategoryId);
     if (similar) return { status: "resolved", category: similar };
   }
 
-  // 3. Keyword match on note / user text.
+  // 4. Keyword match on note / user text.
   if (noteOrText) {
     const foldedText = foldText(noteOrText);
     for (const category of valid) {
@@ -182,7 +228,7 @@ export function resolveCategory(
     }
   }
 
-  // 4. Fallback to "Otros" / "Otros gastos" / "Otros ingresos" if present.
+  // 5. Fallback to "Otros" / "Otros gastos" / "Otros ingresos" if present.
   const fallback = valid.find((c) => foldText(c.name).startsWith("otro"));
   if (fallback) return { status: "resolved", category: fallback };
 

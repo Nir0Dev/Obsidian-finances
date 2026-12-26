@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { AssistantChat } from "./assistant-chat";
 import {
+  getAssistantMemorySummary,
   getAssistantParticipant,
   hasCurrentAssistantConsent,
   getAssistantUsageSummary,
@@ -31,9 +32,10 @@ async function AssistantContent() {
   }
 
   const budgetUsd = Number(participant.monthly_budget_usd) || 1.0;
-  const [messages, usage] = await Promise.all([
+  const [messages, usage, memories] = await Promise.all([
     listRecentAssistantMessages(userId),
     getAssistantUsageSummary(userId, budgetUsd),
+    getAssistantMemorySummary(userId),
   ]);
 
   return (
@@ -48,6 +50,7 @@ async function AssistantContent() {
         consented={hasCurrentAssistantConsent(participant)}
         initialMessages={messages}
         initialUsage={usage}
+        initialMemories={memories}
       />
     </div>
   );
