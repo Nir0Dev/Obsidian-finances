@@ -206,3 +206,18 @@
   .dashboard-navigation-indicator { transition: transform 270ms cubic-bezier(.22, .72, .28, 1), width 270ms cubic-bezier(.22, .72, .28, 1), height 270ms cubic-bezier(.22, .72, .28, 1), border-radius 270ms cubic-bezier(.22, .72, .28, 1), opacity 130ms ease; }
   .dashboard-navigation-indicator:not([data-visible]) { transition: opacity 100ms ease; }
 }
+
+/* The launcher loads on every screen, so it uses CSS and leaves GSAP for when the assistant opens. */
+.assistant-logo-orbit { transform-box: view-box; transform-origin: 52% 51%; }
+@media (prefers-reduced-motion: no-preference) {
+  .assistant-launcher-btn { animation: assistant-launcher-in .38s cubic-bezier(.34, 1.56, .64, 1) both; }
+  .assistant-launcher-btn:active { scale: .92; }
+  .assistant-launcher-btn .assistant-logo-orbit { transition: transform .7s cubic-bezier(.22, 1, .36, 1); }
+  .assistant-launcher-btn:is(:hover, :focus-visible) .assistant-logo-orbit { transform: rotate(360deg); }
+  [data-assistant-root]:has([data-assistant-typing]) .assistant-logo-orbit { animation: assistant-orbit 1.3s linear infinite; }
+}
+@keyframes assistant-launcher-in { from { opacity: 0; scale: .5; } }
+@keyframes assistant-orbit { to { transform: rotate(360deg); } }
+/* Still scrolls with wheel, touch and keyboard; only the bar is hidden. */
+.assistant-scroll { scrollbar-width: none; }
+.assistant-scroll::-webkit-scrollbar { display: none; }

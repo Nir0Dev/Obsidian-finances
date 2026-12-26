@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 
 type AssistantComposerProps = {
   value: string;
@@ -28,11 +28,25 @@ export function AssistantComposer({
   const internalRef = useRef<HTMLTextAreaElement>(null);
   const textareaRef = inputRef ?? internalRef;
 
-  useEffect(() => {
+  // Fit the field to its text, also when its width changes (rotation, quick box -> panel).
+  useLayoutEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 144)}px`;
+    const fit = () => {
+      el.style.height = "";
+      if (!el.value) return;
+      const borders = el.offsetHeight - el.clientHeight;
+      el.style.height = `${el.scrollHeight + borders}px`;
+    };
+    fit();
+    let width = el.offsetWidth;
+    const observer = new ResizeObserver(() => {
+      if (el.offsetWidth === width) return;
+      width = el.offsetWidth;
+      fit();
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
   }, [value, textareaRef]);
 
   function handleKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
@@ -71,7 +85,7 @@ export function AssistantComposer({
           placeholder="Escribí o dictá un gasto…"
           disabled={disabled}
           maxLength={1000}
-          className="min-h-11 max-h-36 flex-1 resize-none rounded-xl border border-[var(--line)] bg-[var(--canvas)] px-3 py-2.5 text-sm leading-relaxed text-[var(--ink)] placeholder:text-[var(--subtle)] focus:border-[var(--action)] focus:outline-none sm:px-3.5"
+          className="assistant-scroll h-11 min-h-11 max-h-[200px] flex-1 resize-none placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap rounded-xl border border-[var(--line)] bg-[var(--canvas)] px-3 py-2.5 text-sm leading-relaxed text-[var(--ink)] placeholder:text-[var(--subtle)] focus:border-[var(--action)] focus:outline-none sm:px-3.5"
         />
         {voiceControl}
         <button
@@ -86,6 +100,7 @@ export function AssistantComposer({
         >
           <svg
             aria-hidden="true"
+            data-assistant-send-icon="true"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"

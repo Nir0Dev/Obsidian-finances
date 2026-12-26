@@ -14,6 +14,7 @@ import { AssistantCards } from "./assistant-cards";
 import { AssistantComposer } from "./assistant-composer";
 import { AssistantConsentList } from "./assistant-consent-copy";
 import { AssistantMessageItem, type DisplayAssistantMessage } from "./assistant-message";
+import { useAssistantMotion } from "./assistant-motion";
 import { AssistantVoiceRecorder } from "./assistant-voice-recorder";
 import { quickBoxDisplayReply, selectQuickBoxView } from "./quick-box";
 import type {
@@ -125,11 +126,14 @@ export function AssistantChat({
     if (consented) setChatOptions(initialChatOptions);
   }
 
+  const rootRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const isNearBottomRef = useRef(true);
   const prevCountRef = useRef(initialMessages.length);
   const actionLockRef = useRef(false);
+
+  useAssistantMotion(rootRef, variant, hasConsent);
 
   const displayMessages: DisplayAssistantMessage[] = optimisticMsg
     ? [...messages, optimisticMsg]
@@ -352,7 +356,7 @@ export function AssistantChat({
       );
     }
     return (
-      <div className={variant === "panel" ? "min-h-0 flex-1 overflow-y-auto p-4" : ""}>
+      <div className={variant === "panel" ? "assistant-scroll min-h-0 flex-1 overflow-y-auto p-4" : ""}>
         <Surface className={variant === "page" ? "mt-4 max-w-2xl p-5 sm:p-6" : "p-5"}>
           <h2 className="text-lg font-semibold text-[var(--ink)]">Activación y privacidad del asistente</h2>
           <p className="mt-2.5 text-sm leading-relaxed text-[var(--muted)]">
@@ -396,7 +400,7 @@ export function AssistantChat({
         : "flex h-full min-h-0 flex-col overflow-hidden bg-[var(--panel)]";
 
   return (
-    <div className={containerClass}>
+    <div ref={rootRef} className={containerClass}>
       {showQuotaNotice && (
         <div
           role="status"
@@ -431,16 +435,16 @@ export function AssistantChat({
       {isMini && quickView ? (
         <div
           ref={listRef}
-          className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 py-2.5"
+          className="assistant-scroll flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 py-2.5"
         >
           {quickView.mode === "empty" && (
-            <p className="text-[13px] leading-snug text-[var(--muted)]">
+            <p data-assistant-intro="true" className="text-[13px] leading-snug text-[var(--muted)]">
               Hola, ¿qué anotamos?
             </p>
           )}
 
           {quickView.userMessage && !quickView.assistantMessage && (
-            <div data-assistant-entry="user" className="flex flex-col items-end gap-1">
+            <div data-assistant-entry="user" data-assistant-sending={quickView.userMessage.optimisticStatus ? "true" : undefined} className="flex flex-col items-end gap-1">
               <div
                 className={`max-w-[90%] rounded-xl px-3 py-1.5 text-xs leading-snug whitespace-pre-wrap ${
                   quickView.userMessage.optimisticStatus === "failed"
@@ -517,11 +521,11 @@ export function AssistantChat({
           <div
             ref={listRef}
             onScroll={handleListScroll}
-            className="flex flex-1 flex-col gap-3 overflow-y-auto px-3.5 py-4 sm:px-5"
+            className="assistant-scroll flex flex-1 flex-col gap-3 overflow-y-auto px-3.5 py-4 sm:px-5"
           >
             {displayMessages.length === 0 ? (
               <div className="my-auto flex flex-col items-start gap-4 py-4">
-                <div>
+                <div data-assistant-intro="true">
                   <p className="text-base font-semibold text-[var(--ink)]">
                     ¡Hola! ¿Qué querés registrar o consultar hoy?
                   </p>
@@ -534,6 +538,7 @@ export function AssistantChat({
                   {SUGGESTIONS.map((suggestion) => (
                     <button
                       key={suggestion}
+                      data-assistant-intro="true"
                       type="button"
                       disabled={isPending || usage.exhausted}
                       onClick={() => sendText(suggestion)}
@@ -551,7 +556,7 @@ export function AssistantChat({
                 const showSeparator = Boolean(dayKey && dayKey !== prevDayKey);
 
                 return (
-                  <div key={msg.id} data-assistant-entry={msg.role} className="flex flex-col gap-3">
+                  <div key={msg.id} data-assistant-entry={msg.role} data-assistant-sending={msg.optimisticStatus ? "true" : undefined} className="flex flex-col gap-3">
                     {showSeparator && (
                       <div className="flex items-center justify-center py-1">
                         <span
@@ -610,7 +615,7 @@ export function AssistantChat({
           activePending.type === "confirm_undo" ||
           activePending.type === "suggested_query" ||
           activePending.type === "offer_memory") && (
-          <div className="flex flex-wrap gap-2 border-t border-[var(--line)] bg-[var(--panel)] px-3.5 py-2.5 sm:px-4">
+          <div data-assistant-options="true" className="flex flex-wrap gap-2 border-t border-[var(--line)] bg-[var(--panel)] px-3.5 py-2.5 sm:px-4">
             <button
               type="button"
               onClick={() => sendText("sí")}

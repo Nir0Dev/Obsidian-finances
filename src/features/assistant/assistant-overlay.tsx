@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import type { AssistantSessionLoadResult } from "./actions";
 import { AssistantChat } from "./assistant-chat";
 import { AssistantLogo } from "./assistant-logo";
+import { MOTION_OK, playExit } from "./assistant-motion";
 
 export type OverlayMode = "mini" | "panel";
 
@@ -38,103 +39,64 @@ export function AssistantOverlay({
   onNavigateToPage,
   onConsentAccepted,
 }: AssistantOverlayProps) {
-  const shellRef = useRef<HTMLDivElement>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
-  const animatedNodesRef = useRef<WeakSet<Element>>(new WeakSet());
+  const backdropRef = useRef<HTMLDivElement>(null);
 
   const isPanel = mode === "panel";
 
-  // GSAP entrance & mini <-> panel transition with gsap.context + matchMedia cleanup
+  // Quick box grows from the button; the panel slides from the side on desktop and from below on phones.
   useLayoutEffect(() => {
     const surface = surfaceRef.current;
     if (!surface) return;
-
-    const ctx = gsap.context(() => {
-      const mm = gsap.matchMedia();
-      mm.add("(prefers-reduced-motion: no-preference)", () => {
-        gsap.killTweensOf(surface);
-        if (mode === "mini") {
-          gsap.fromTo(
-            surface,
-            { opacity: 0, y: 12, scale: 0.96, transformOrigin: "bottom right" },
-            { opacity: 1, y: 0, scale: 1, duration: 0.22, ease: "power2.out", clearProps: "transform" },
-          );
-        } else {
-          gsap.fromTo(
-            surface,
-            { opacity: 0.72, x: 18 },
-            { opacity: 1, x: 0, duration: 0.24, ease: "power2.out", clearProps: "transform" },
-          );
-        }
-      });
-    }, shellRef);
-
-    return () => ctx.revert();
+    const mm = gsap.matchMedia();
+    mm.add({ motion: MOTION_OK, desktop: "(min-width: 1024px)" }, (context) => {
+      const { motion, desktop } = context.conditions as { motion: boolean; desktop: boolean };
+      if (!motion) return;
+      if (mode === "mini") {
+        gsap.from(surface, { opacity: 0, y: 28, scale: 0.82, transformOrigin: "right bottom", duration: 0.36, ease: "back.out(1.5)", clearProps: "transform,opacity" });
+      } else {
+        gsap.from(surface, { ...(desktop ? { xPercent: 100 } : { yPercent: 100 }), duration: 0.38, ease: "power3.out", clearProps: "transform" });
+        if (backdropRef.current) gsap.from(backdropRef.current, { opacity: 0, duration: 0.3, clearProps: "opacity" });
+      }
+      gsap.from(surface.querySelectorAll("[data-assistant-header-logo]"), { rotate: -120, scale: 0.6, duration: 0.55, delay: 0.06, ease: "back.out(1.6)", clearProps: "transform" });
+    });
+    return () => mm.revert();
   }, [mode]);
 
-  // Animate newly added message entries, typing dots, and recording indicator inside gsap.context
-  useEffect(() => {
+  // The quick box adjusts its height smoothly when a reply arrives, keeping the composer in place.
+  useLayoutEffect(() => {
+    const surface = surfaceRef.current;
+    if (!surface || isPanel) return;
+    const mm = gsap.matchMedia();
+    mm.add(MOTION_OK, (context) => {
+      let height = surface.offsetHeight;
+      const observer = new MutationObserver(() => {
+        const from = gsap.isTweening(surface) ? surface.offsetHeight : height;
+        surface.style.height = "";
+        const to = surface.offsetHeight;
+        height = to;
+        if (Math.abs(to - from) < 3) return;
+        context.add(() => {
+          gsap.fromTo(surface, { height: from }, { height: to, duration: 0.28, ease: "power2.out", overwrite: "auto", clearProps: "height" });
+        });
+      });
+      observer.observe(surface, { childList: true, subtree: true });
+      return () => observer.disconnect();
+    });
+    return () => mm.revert();
+  }, [isPanel]);
+
+  // Closing motion, whatever closed it (button, Escape, Back or navigation).
+  const isPanelRef = useRef(isPanel);
+  useLayoutEffect(() => {
+    isPanelRef.current = isPanel;
+  }, [isPanel]);
+  useLayoutEffect(() => {
     const surface = surfaceRef.current;
     if (!surface) return;
-
-    const mm = gsap.matchMedia();
-    let observer: MutationObserver | null = null;
-    let obsCtx: gsap.Context | null = null;
-    // Looping animations are reverted with this effect, so they must be able to start again afterwards.
-    const loopingNodes = new WeakSet<Element>();
-
-    mm.add("(prefers-reduced-motion: no-preference)", () => {
-      obsCtx = gsap.context(() => {}, surface);
-      const animateNew = () => {
-        if (!obsCtx) return;
-        obsCtx.add(() => {
-          surface.querySelectorAll("[data-assistant-entry]").forEach((el) => {
-            if (animatedNodesRef.current.has(el)) return;
-            animatedNodesRef.current.add(el);
-            gsap.fromTo(
-              el,
-              { opacity: 0, y: 8 },
-              { opacity: 1, y: 0, duration: 0.2, ease: "power2.out", clearProps: "transform" },
-            );
-          });
-
-          const typingWrap = surface.querySelector("[data-assistant-typing]");
-          if (typingWrap && !loopingNodes.has(typingWrap)) {
-            loopingNodes.add(typingWrap);
-            const dots = typingWrap.querySelectorAll("[data-assistant-dot]");
-            if (dots.length > 0) {
-              gsap.fromTo(
-                dots,
-                { opacity: 0.3, scale: 0.85 },
-                { opacity: 1, scale: 1.15, duration: 0.32, stagger: 0.1, repeat: -1, yoyo: true, ease: "sine.inOut" },
-              );
-            }
-          }
-
-          const recDot = surface.querySelector("[data-assistant-rec-dot]");
-          if (recDot && !loopingNodes.has(recDot)) {
-            loopingNodes.add(recDot);
-            gsap.fromTo(
-              recDot,
-              { opacity: 0.35, scale: 0.85 },
-              { opacity: 1, scale: 1.2, duration: 0.35, repeat: -1, yoyo: true, ease: "sine.inOut" },
-            );
-          }
-        });
-      };
-
-      animateNew();
-      observer = new MutationObserver(animateNew);
-      observer.observe(surface, { childList: true, subtree: true });
-    });
-
-    return () => {
-      observer?.disconnect();
-      obsCtx?.revert();
-      mm.revert();
-    };
-  }, [mode, session]);
+    return () => playExit(surface, isPanelRef.current, window.innerWidth < 1024);
+  }, []);
 
   // The expanded panel is modal: Tab cycles inside it instead of reaching the page behind.
   useEffect(() => {
@@ -166,9 +128,9 @@ export function AssistantOverlay({
     const rafId = requestAnimationFrame(() => {
       const input = surfaceRef.current?.querySelector<HTMLTextAreaElement>("#assistant-input");
       if (input && !input.disabled) {
-        if (document.activeElement !== input) input.focus();
+        if (document.activeElement !== input) input.focus({ preventScroll: true });
       } else {
-        closeBtnRef.current?.focus();
+        closeBtnRef.current?.focus({ preventScroll: true });
       }
     });
     return () => cancelAnimationFrame(rafId);
@@ -176,7 +138,7 @@ export function AssistantOverlay({
 
   return (
     <div
-      ref={shellRef}
+      data-assistant-root="true"
       id={isPanel ? "assistant-floating-panel" : "assistant-quick-box"}
       role={isPanel ? "dialog" : "region"}
       aria-modal={isPanel ? true : undefined}
@@ -189,6 +151,7 @@ export function AssistantOverlay({
     >
       {isPanel && (
         <div
+          ref={backdropRef}
           aria-hidden="true"
           onClick={onClose}
           className="hidden flex-1 bg-black/45 backdrop-blur-[2px] lg:block"
@@ -210,6 +173,7 @@ export function AssistantOverlay({
         >
           <div className="flex min-w-0 items-center gap-2">
             <span
+              data-assistant-header-logo="true"
               className={`inline-flex shrink-0 items-center justify-center bg-[var(--accent-soft)] text-[var(--action)] ${
                 isPanel ? "h-8 w-8 rounded-xl" : "h-7 w-7 rounded-lg"
               }`}

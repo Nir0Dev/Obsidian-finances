@@ -31,13 +31,15 @@ export function AssistantLogo({ size = 20, className = "" }: AssistantLogoProps)
           strokeWidth="1.75"
           strokeLinejoin="round"
         />
-        <path
-          d="M2.6 13.4A8.3 8.3 0 0 1 11 1.9"
-          stroke="currentColor"
-          strokeWidth="1.75"
-          strokeLinecap="round"
-        />
-        <circle cx="16.4" cy="4.8" r="2.1" fill="currentColor" />
+        <g className="assistant-logo-orbit">
+          <path
+            d="M2.6 13.4A8.3 8.3 0 0 1 11 1.9"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+          />
+          <circle cx="16.4" cy="4.8" r="2.1" fill="currentColor" />
+        </g>
       </svg>
     );
   }

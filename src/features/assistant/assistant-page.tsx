@@ -45,7 +45,7 @@ async function AssistantContent() {
     : { accounts: [], categories: [], movementStates: {} };
 
   return (
-    <div className="mx-auto flex max-w-4xl flex-col gap-3">
+    <div data-assistant-root="true" className="mx-auto flex max-w-4xl flex-col gap-3">
       <header className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--action)]">

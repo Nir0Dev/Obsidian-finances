@@ -205,6 +205,7 @@ function MovementCardView({
         {editingField === "category" && canEdit && (
           <div
             role="group"
+            data-assistant-options="true"
             aria-label="Elegí una categoría"
             className="mt-2 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-2"
           >
@@ -237,6 +238,7 @@ function MovementCardView({
         {editingField === "account" && canEdit && (
           <div
             role="group"
+            data-assistant-options="true"
             aria-label="Elegí una cuenta"
             className="mt-2 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-2"
           >
@@ -352,6 +354,7 @@ function MovementCardView({
       {editingField === "category" && canEdit && (
         <div
           role="group"
+            data-assistant-options="true"
           aria-label="Elegí una categoría"
           className="mt-2.5 rounded-xl border border-[var(--line)] bg-[var(--canvas)] p-2.5"
         >
@@ -387,6 +390,7 @@ function MovementCardView({
       {editingField === "account" && canEdit && (
         <div
           role="group"
+            data-assistant-options="true"
           aria-label="Elegí una cuenta"
           className="mt-2.5 rounded-xl border border-[var(--line)] bg-[var(--canvas)] p-2.5"
         >
@@ -632,6 +636,7 @@ function GoalsCardView({ card }: { card: GoalsCard }) {
               <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--raised)]">
                 <div
                   className={`h-full rounded-full transition-[width] duration-300 ${reached ? "bg-[var(--positive)]" : "bg-[var(--action)]"}`}
+                  data-assistant-bar="true"
                   style={{ width: `${barWidth}%` }}
                 />
               </div>
@@ -661,7 +666,7 @@ export function AssistantCards({
   if (!cards.length) return null;
 
   return (
-    <div className={compact ? "mt-1.5 flex flex-col gap-2" : "mt-2.5 flex flex-col gap-2.5"}>
+    <div data-assistant-cards="true" className={compact ? "mt-1.5 flex flex-col gap-2" : "mt-2.5 flex flex-col gap-2.5"}>
       {cards.map((card, index) => {
         switch (card.type) {
           case "movement": {
