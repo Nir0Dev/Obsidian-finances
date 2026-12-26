@@ -392,6 +392,8 @@ const EXPLICIT_MONEY = /(?<![\p{L}\d])([+−-]?)\s*(US\s*\$|U\$[SD]|USD\b|ARS\b|
 const SPELLED_MONEY = /\b(?:un[ao]?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|veinte|treinta|cuarenta|cincuenta|cien(?:to)?)\s+(?:pesos?|d[oó]lar(?:es)?|USD|ARS)\b/iu;
 
 const COUNT_OR_PERCENT = /\b(\d+(?:[.,]\d+)?)\s*(?:%|movimientos?|transacciones?|operaciones?|gastos?|ingresos?|tarjetas?|cuentas?|pagos?|objetivos?|elementos?|suscripciones?|meses?)(?=$|[^\p{L}\d])/giu;
+const LIST_ORDINAL = /^\s*\d{1,2}\.\s+(?!\s*(?:pesos?|d[oó]lar(?:es)?|ARS|USD|mil|lucas?|palos?)\b)(?=\p{L})/gmu;
+const HOURS_24_WINDOW = /\b24\s+(?:horas?|hs\.?)(?=$|[^\p{L}\d])/giu;
 const AMBIGUOUS_SCALE = /^(?:\s*(?:mil(?:l[oó]n(?:es)?)?|bill[oó]n(?:es)?|lucas?|palos?|centavos?|k)\b|[ \u00a0\u202f]+\d{3}\b|[eE][+−-]?\d)/iu;
 type MoneyReference = { cents: bigint | null; currency: "ARS" | "USD" };
 
@@ -422,12 +424,15 @@ function answerNumbers(text: string) {
     return " ".repeat(match.length);
   });
   const counts: bigint[] = [];
-  const rest = withoutMoney.replace(COUNT_OR_PERCENT, (match, raw: string) => {
-    const cents = raw === "0" ? 0n : parseArgentineNumberToCents(raw);
-    if (cents === null) return match;
-    counts.push(cents);
-    return " ".repeat(match.length);
-  });
+  const rest = withoutMoney
+    .replace(LIST_ORDINAL, (match) => " ".repeat(match.length))
+    .replace(HOURS_24_WINDOW, (match) => " ".repeat(match.length))
+    .replace(COUNT_OR_PERCENT, (match, raw: string) => {
+      const cents = raw === "0" ? 0n : parseArgentineNumberToCents(raw);
+      if (cents === null) return match;
+      counts.push(cents);
+      return " ".repeat(match.length);
+    });
   const plain: bigint[] = [];
   for (const candidate of extractAmountsFromText(rest)) {
     if (candidate.currency) money.push({ cents: candidate.cents, currency: candidate.currency });
@@ -459,6 +464,12 @@ const AFFIRMATIVE_MUTATION_COMPOUND =
 const NEGATION_BEFORE_VERB =
   /\b(?:no|nunca|tampoco|todavia\s+no|aun\s+no|sin)\s+(?:se\s+)?(?:(?:lo|la|los|las|te)\s+)?(?:(?:pude|pudimos|puedo|he|ha|han|fue|quedo)\s+)?$/;
 
+const SUBJUNCTIVE_TRIGGER =
+  /\b(?:queres|quieras|quiere|para|necesitas)\s+que\s+(?:(?:te|lo|la|los|las|me)\s+)?$/;
+
+const ACCENTED_MUTATION_PAST =
+  /(?:registré|guardé|anoté|cargué|corregí|actualicé|modifiqué|eliminé|borré|anulé)/i;
+
 function hasUnverifiedMutationClaim(replyText: string): boolean {
   const folded = replyText
     .normalize("NFD")
@@ -472,9 +483,17 @@ function hasUnverifiedMutationClaim(replyText: string): boolean {
       const verbStart = match.index + (match[0].startsWith(match[1]) ? 0 : 1);
       // Look only inside the current sentence/clause before the matched verb.
       const before = folded.slice(Math.max(0, verbStart - 40), verbStart).split(/[.!?;:\n]/).pop() ?? "";
-      if (!NEGATION_BEFORE_VERB.test(before)) {
-        return true;
+      if (NEGATION_BEFORE_VERB.test(before)) continue;
+      if (
+        regex === AFFIRMATIVE_MUTATION_PAST &&
+        match[1] !== "deshice" &&
+        match[1] !== "corregi" &&
+        SUBJUNCTIVE_TRIGGER.test(before) &&
+        !ACCENTED_MUTATION_PAST.test(replyText)
+      ) {
+        continue;
       }
+      return true;
     }
   }
   return false;

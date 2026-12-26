@@ -74,3 +74,13 @@ test("el formato no confunde cantidades ni unidades con importes autorizados", (
   assert.equal(replies.verifyOpenAnswerNumbers("Gastaste USD 5 con 5 movimientos.", evidence), true);
   assert.equal(replies.formatModelMoney("Gastaste USD 5,00 y ARS 863,00."), "Gastaste US$ 5 y $ 863.");
 });
+
+test("saludos y capacidades con listas numeradas, ventana de 24 horas o subjuntivo pasan sin relajar importes ni mutaciones falsas", () => {
+  const greeting = "¡Hola! Puedo ayudarte con:\n1. Consultar tus saldos y tarjetas.\n2. Registrar gastos o corregir los de las últimas 24 horas.\nDecime qué querés que registre.";
+  assert.equal(replies.verifyNoToolReply(greeting, "hola, qué podés hacer?"), true);
+  assert.equal(replies.verifyNoToolReply("Por ejemplo, podés escribirme: gasté $ 500 en café.", "hola, qué podés hacer?"), false);
+  assert.equal(replies.verifyNoToolReply("Podés registrar hasta $ 24 por hora.", "hola, qué podés hacer?"), false);
+  assert.equal(replies.verifyNoToolReply("Gastaste 24.", "hola, qué podés hacer?"), false);
+  assert.equal(replies.verifyNoToolReply("Listo, registre el gasto.", "hola, qué podés hacer?"), false);
+  assert.equal(replies.verifyNoToolReply("Para que sepas, registré el gasto.", "hola, qué podés hacer?"), false);
+});

@@ -425,3 +425,79 @@ test("la síntesis no recibe notas ni acepta un importe incrustado en una etique
   assert.notEqual(res.reply, malformed);
   assert.match(res.reply, /\$ 731,20/);
 });
+
+test("consulta de suscripciones sin gastos fijos no confunde movimientos con suscripciones ni duplica la aclaración", async () => {
+  const catSub = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+  const runWithSynthesis = async (synthesisText) => {
+    const env = makeMemEnv([
+      { id: randomUUID(), user_id: USER_ID, kind: "expense", amount: "7.14", currency_code: "USD", account_id: ACC_MP, category_id: catSub, note: "Nube", occurred_at: "2026-12-04T12:00:00-03:00", created_at: "2026-12-04T12:00:00-03:00", fixed_expense_id: null },
+      { id: randomUUID(), user_id: USER_ID, kind: "expense", amount: "10.00", currency_code: "USD", account_id: ACC_MP, category_id: catSub, note: "Música", occurred_at: "2026-12-06T12:00:00-03:00", created_at: "2026-12-06T12:00:00-03:00", fixed_expense_id: null },
+    ]);
+    const originalFrom = env.client.from;
+    env.client.from = (table) => {
+      if (table !== "categories") return originalFrom(table);
+      const chain = {
+        select: () => chain,
+        eq: () => chain,
+        order: () => chain,
+        range: () => chain,
+        then: (res, rej) => Promise.resolve({
+          data: [
+            { id: CAT_COMIDA, user_id: USER_ID, name: "Comida", kind: "expense", created_at: "2026-01-01T00:00:00Z" },
+            { id: catSub, user_id: USER_ID, name: "Suscripciones", kind: "expense", created_at: "2026-01-01T00:00:00Z" },
+          ],
+          error: null,
+        }).then(res, rej),
+      };
+      return chain;
+    };
+    env.client.rpc = async (name) => {
+      if (name === "assistant_aggregate") {
+        return { data: [{ currency_code: "USD", group_key: null, group_label: null, movement_count: 2, value: "17.14" }], error: null };
+      }
+      return { data: [], error: null };
+    };
+    let calls = 0;
+    const usage = { promptTokens: 1, completionTokens: 1, totalTokens: 2, costUsd: 0 };
+    const aiClient = {
+      async chat() {
+        calls++;
+        if (calls === 1) {
+          return {
+            toolCalls: [
+              { id: "c1", type: "function", function: { name: "calcular", arguments: JSON.stringify({ medida: "suma", tipo: "expense", categorias: ["Suscripciones"], mes: "2026-12" }) } },
+              { id: "c2", type: "function", function: { name: "buscar_movimientos", arguments: JSON.stringify({ categoria: "Suscripciones", mes: "2026-12" }) } },
+            ],
+            usage,
+          };
+        }
+        return { content: synthesisText, toolCalls: [], finishReason: "stop", usage };
+      },
+    };
+    return procesarMensaje(
+      { client: env.client, userId: USER_ID, requestId: randomUUID(), now: NOW, aiClient },
+      "¿Cuántas suscripciones tengo actualmente?",
+    );
+  };
+
+  // 1) Synthesis falsely calls 2 movements "2 suscripciones registradas" -> rejected, falls back to deterministic reply
+  const badCount = await runWithSynthesis("Tenés 2 suscripciones registradas, que suman US$ 17,14 en total.\n\nNo puedo confirmarte fechas de vencimiento.");
+  assert.doesNotMatch(badCount.reply, /2 suscripciones registradas/i);
+  assert.match(badCount.reply, /2 movimientos/);
+  assert.equal((badCount.reply.match(/no puedo confirmar/gi) ?? []).length, 1);
+
+  // 2) Synthesis correctly describes 2 gastos and clarifies once -> kept without duplicating disclaimer
+  const goodSynthesis = await runWithSynthesis("En lo que va de diciembre registraste 2 gastos en Suscripciones por US$ 17,14. No puedo confirmar cuáles siguen activas.");
+  assert.match(goodSynthesis.reply, /2 gastos en Suscripciones/);
+  assert.equal((goodSynthesis.reply.match(/no puedo confirmar/gi) ?? []).length, 1);
+
+  // 3) Synthesis adds an unrelated "no puedo confirmar" -> falls back so it never emits two disclaimers
+  const otherDisclaimer = await runWithSynthesis("En lo que va de diciembre registraste 2 gastos en Suscripciones por US$ 17,14. No puedo confirmarte fechas de vencimiento.");
+  assert.equal((otherDisclaimer.reply.match(/no puedo confirmar/gi) ?? []).length, 1);
+  assert.match(otherDisclaimer.reply, /siguen activas/);
+
+  // 4) Synthesis repeats "no puedo decirte / no puedo confirmar" twice -> falls back to single disclaimer
+  const repeatedDisclaimer = await runWithSynthesis("No puedo decirte cuántas suscripciones tenés activas. En Suscripciones hay 2 movimientos por US$ 17,14. No puedo confirmar cuáles siguen activas.");
+  assert.equal((repeatedDisclaimer.reply.match(/no puedo (?:decirte|confirmar)/gi) ?? []).length, 1);
+  assert.match(repeatedDisclaimer.reply, /2 movimientos/);
+});
