@@ -1,3 +1,4 @@
+import { keepRequestedCalls } from "./requested-calls.ts";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { listOwnAccounts } from "../accounts/accounts.ts";
@@ -140,6 +141,7 @@ function buildSystemPrompt(params: {
     "   - Si el mensaje menciona más de un gasto/ingreso, NO llames a registrar_movimiento; pedí que los envíe de a uno.",
     "   - Elegí una categoría existente del tipo correcto.",
     "   - Si informa un gasto o ingreso igual a uno anterior, llamá igual a registrar_movimiento, sin buscarlo antes: el código detecta el duplicado y pide confirmación.",
+    "   - Los mensajes anteriores ya fueron procesados y sus movimientos ya están guardados: no los registres ni los busques de nuevo. Llamá a registrar_movimiento una sola vez, solo con lo que informa el mensaje actual.",
     "   - Si el usuario pide cuotas o pagar un gasto fijo, explicá que todavía no está disponible en el asistente y NO llames a registrar_movimiento.",
     "   - Al llamar a corregir_movimiento para cambiar una categoría, pasá 'comercio' si el movimiento o mensajes recientes nombran un comercio o lugar.",
     "3. Al llamar a calcular:",
@@ -660,8 +662,10 @@ export async function procesarMensaje(
   // 5. Multi-tool handling:
   // - If ANY call mutates data, reject without executing (never silently drop or partially mutate).
   // - If ALL calls are read-only, execute up to 3 and combine verified data for the answer / 2nd call!
-  const allReadOnly = firstCall.toolCalls.every((tc) => READ_ONLY_TOOLS.has(tc.function.name));
-  if (firstCall.toolCalls.length > 1 && !allReadOnly) {
+  // - Calls that only repeat something from the history are left out first (see keepRequestedCalls).
+  const toolCalls = keepRequestedCalls(trimmed, firstCall.toolCalls, (name) => READ_ONLY_TOOLS.has(name));
+  const allReadOnly = toolCalls.every((tc) => READ_ONLY_TOOLS.has(tc.function.name));
+  if (toolCalls.length > 1 && !allReadOnly) {
     return {
       reply: "Detecté más de una acción en el mismo mensaje. Enviamelas de a una para registrar o consultar sin errores.",
       toolCalled: null,
@@ -678,7 +682,7 @@ export async function procesarMensaje(
     };
   }
 
-  const callsToRun = allReadOnly ? firstCall.toolCalls.slice(0, 3) : [firstCall.toolCalls[0]];
+  const callsToRun = allReadOnly ? toolCalls.slice(0, 3) : [toolCalls[0]];
   const recentUserTexts = recentHistory.filter((m) => m.role === "user").map((m) => m.content);
   const loadedMemories = await listAssistantMemories(contexto.client, contexto.userId);
   const executedCalls: Array<{
