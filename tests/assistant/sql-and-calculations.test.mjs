@@ -83,7 +83,7 @@ test("SQL asistente: migración, RLS, aislamiento entre dos usuarios, cupo atóm
     assert.equal(Number(deleted), 1);
 
     // Item 4: >50 messages ordering returns the 50 MOST RECENT in stable chronological order (seq tie-breaker)
-    const sameTs = "2026-12-26T16:00:00Z";
+    const sameTs = new Date(Date.now() + 60_000).toISOString();
     for (let i = 1; i <= 55; i++) {
       await q("insert into assistant_messages(user_id,role,content,created_at) values('user_a',$1,$2,$3)", [
         i % 2 === 1 ? "user" : "assistant",
