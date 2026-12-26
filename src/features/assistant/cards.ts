@@ -66,6 +66,19 @@ export type GoalsCard = {
   rows: { name: string; currency: Currency; saved: string; target: string; percent: number }[];
 };
 
+/** Options for "which account?": only the message still waiting for an answer shows them. */
+export type AccountChoiceCard = {
+  type: "account_choice";
+  rows: {
+    accountId: string;
+    name: string;
+    currency: Currency;
+    kind: string;
+    icon: string | null;
+    iconColor: string | null;
+  }[];
+};
+
 export type AssistantCard =
   | MovementCard
   | BalancesCard
@@ -73,7 +86,8 @@ export type AssistantCard =
   | MovementsCard
   | CreditCardsCard
   | FixedExpensesCard
-  | GoalsCard;
+  | GoalsCard
+  | AccountChoiceCard;
 
 const DECIMAL_RE = /^-?\d+\.\d{2}$/;
 const NON_NEGATIVE_DECIMAL_RE = /^\d+\.\d{2}$/;
@@ -313,6 +327,33 @@ export function parseAssistantCard(value: unknown): AssistantCard | null {
           });
         }
         return { type: "goals", rows };
+      }
+
+      case "account_choice": {
+        if (!Array.isArray(value.rows)) return null;
+        const rows: AccountChoiceCard["rows"] = [];
+        for (const item of value.rows) {
+          if (
+            !isRecord(item) ||
+            !isNonEmptyString(item.accountId) ||
+            !isNonEmptyString(item.name) ||
+            !isCurrency(item.currency) ||
+            !isNonEmptyString(item.kind) ||
+            !isNullableString(item.icon) ||
+            !isNullableString(item.iconColor)
+          ) {
+            return null;
+          }
+          rows.push({
+            accountId: item.accountId,
+            name: item.name,
+            currency: item.currency,
+            kind: item.kind,
+            icon: item.icon,
+            iconColor: item.iconColor,
+          });
+        }
+        return { type: "account_choice", rows };
       }
 
       default:

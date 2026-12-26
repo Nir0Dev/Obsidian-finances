@@ -42,7 +42,8 @@ function aliasesForAccount(accountName: string): string[] {
     }
   }
   for (const [key, list] of Object.entries(ACCOUNT_ALIASES)) {
-    if (folded.includes(key)) {
+    // "NaranjaX" and "Naranja X" are the same brand.
+    if (folded.includes(key) || (key.includes(" ") && folded.replaceAll(" ", "").includes(key.replaceAll(" ", "")))) {
       for (const alias of list) aliases.add(alias);
     }
   }
@@ -53,6 +54,17 @@ export function containsWholePhrase(haystack: string, phrase: string): boolean {
   if (!phrase) return false;
   const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`).test(haystack);
+}
+
+/** Removes from an already folded text every name or alias of the given accounts, longest first. */
+export function stripAccountNames(foldedText: string, accounts: Account[]): string {
+  const names = [...new Set(accounts.flatMap((a) => aliasesForAccount(a.name)))].sort((a, b) => b.length - a.length);
+  let rest = foldedText;
+  for (const name of names) {
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    rest = rest.replace(new RegExp(`(^|[^a-z0-9])${escaped}(?=$|[^a-z0-9])`, "g"), "$1 ");
+  }
+  return rest;
 }
 
 /**
@@ -101,7 +113,15 @@ export function resolveAccount(
   }
 
   // Step 1: exact full-name matches in user's own text.
-  const exactMatches = accounts.filter((acc) => containsWholePhrase(foldedUserText, foldText(acc.name)));
+  const named = accounts.filter((acc) => containsWholePhrase(foldedUserText, foldText(acc.name)));
+  // "NaranjaX Master" also contains "NaranjaX": the longer name is the one the user meant.
+  const exactMatches = named.filter(
+    (acc) =>
+      !named.some(
+        (other) =>
+          foldText(other.name) !== foldText(acc.name) && containsWholePhrase(foldText(other.name), foldText(acc.name)),
+      ),
+  );
   if (exactMatches.length === 1) {
     return { status: "resolved", account: exactMatches[0] };
   }
@@ -115,9 +135,14 @@ export function resolveAccount(
   }
 
   // Step 2: alias / distinctive-word matches in user's own text.
-  const aliasMatches = accounts.filter((acc) =>
+  const byAlias = accounts.filter((acc) =>
     aliasesForAccount(acc.name).some((alias) => containsWholePhrase(foldedUserText, alias)),
   );
+  // "naranja master" names one more word of "NaranjaX Master" than of "NaranjaX".
+  const namedWords = (acc: Account) =>
+    foldText(acc.name).split(/[^a-z0-9]+/).filter((word) => word.length >= 3 && containsWholePhrase(foldedUserText, word)).length;
+  const mostWords = Math.max(0, ...byAlias.map(namedWords));
+  const aliasMatches = byAlias.filter((acc) => namedWords(acc) === mostWords);
 
   if (aliasMatches.length === 1) {
     return { status: "resolved", account: aliasMatches[0] };

@@ -132,6 +132,7 @@ export function AssistantChat({
   const isNearBottomRef = useRef(true);
   const prevCountRef = useRef(initialMessages.length);
   const actionLockRef = useRef(false);
+  const chosenAccountRef = useRef<{ requestId: string; accountId: string } | null>(null);
 
   useAssistantMotion(rootRef, variant, hasConsent);
 
@@ -154,6 +155,10 @@ export function AssistantChat({
     !optimisticMsg && lastMessage?.role === "assistant"
       ? lastMessage.metadata?.pendingAction
       : null;
+
+  const choiceMessageId = activePending?.type === "complete_registration" ? lastMessage?.id : undefined;
+  const handleChooseAccount = (choice: { accountId: string; name: string; currency: string }) =>
+    sendText(`${choice.name} (${choice.currency})`, undefined, choice.accountId);
 
   function scrollToBottom(behavior: ScrollBehavior = "auto") {
     const list = listRef.current;
@@ -222,12 +227,16 @@ export function AssistantChat({
     });
   }
 
-  function sendText(textToSend: string, retryRequestId?: string) {
+  function sendText(textToSend: string, retryRequestId?: string, accountId?: string) {
     const trimmed = textToSend.trim();
     if (!trimmed || isPending || actionLockRef.current) return;
     actionLockRef.current = true;
 
     const reqId = retryRequestId ?? crypto.randomUUID();
+    // A retry must repeat the same choice.
+    if (accountId) chosenAccountRef.current = { requestId: reqId, accountId };
+    const chosenAccountId =
+      chosenAccountRef.current?.requestId === reqId ? chosenAccountRef.current.accountId : undefined;
     const isRetryingOptimistic = Boolean(retryRequestId && optimisticMsg?.failedRequestId === retryRequestId);
 
     setError(null);
@@ -248,7 +257,7 @@ export function AssistantChat({
 
     startTransition(async () => {
       try {
-        const res = await sendAssistantMessageAction(trimmed, reqId);
+        const res = await sendAssistantMessageAction(trimmed, reqId, chosenAccountId);
         if (!res.ok) {
           setError(res.error ?? "No pudimos enviar el mensaje.");
           if (res.usage) setUsage(res.usage);
@@ -487,6 +496,9 @@ export function AssistantChat({
                     disabled={isPending || usage.exhausted}
                     onCorrectMovement={handleCorrectMovement}
                     onUndoMovement={handleUndo}
+                    choiceMessageId={choiceMessageId}
+                    onChooseAccount={handleChooseAccount}
+                    onCancelChoice={() => sendText("cancelar")}
                   />
                 )}
 
@@ -575,6 +587,9 @@ export function AssistantChat({
                       disabled={isPending || usage.exhausted}
                       onCorrectMovement={handleCorrectMovement}
                       onUndoMovement={handleUndo}
+                      choiceMessageId={choiceMessageId}
+                      onChooseAccount={handleChooseAccount}
+                      onCancelChoice={() => sendText("cancelar")}
                       onRetryFailed={(text, reqId) => sendText(text, reqId)}
                     />
                   </div>

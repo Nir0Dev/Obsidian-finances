@@ -2,7 +2,10 @@
 
 import { useState } from "react";
 import { decimalToCents } from "@/lib/money";
+import { PaymentLogo } from "@/features/accounts/payment-logo";
+import { paymentProvider } from "@/features/accounts/payment-providers";
 import type {
+  AccountChoiceCard,
   AggregateCard,
   AssistantCard,
   BalancesCard,
@@ -25,6 +28,9 @@ type AssistantCardsProps = {
   disabled?: boolean;
   onCorrectMovement?: (input: { transactionId: string; categoryId?: string; accountId?: string }) => void;
   onUndoMovement?: (transactionId: string) => void;
+  choiceMessageId?: string;
+  onChooseAccount?: (choice: { accountId: string; name: string; currency: string }) => void;
+  onCancelChoice?: () => void;
 };
 
 const LIST_PREVIEW_LIMIT = 5;
@@ -652,6 +658,81 @@ function GoalsCardView({ card }: { card: GoalsCard }) {
   );
 }
 
+const ACCOUNT_KIND_LABELS: Record<string, string> = {
+  cash: "Efectivo",
+  bank: "Banco",
+  credit: "Crédito",
+  investment: "Inversión",
+  wallet: "Billetera",
+  other: "Otra",
+};
+
+/** Same look as the account picker in Patrimonio, for accounts without a known brand. */
+const ACCOUNT_KIND_ICONS: Record<string, { icon: string; iconColor: string }> = {
+  cash: { icon: "cash", iconColor: "#1baf7a" },
+  bank: { icon: "bank", iconColor: "#3987e5" },
+  credit: { icon: "credit-card", iconColor: "#d55181" },
+  investment: { icon: "trending-up", iconColor: "#1baf7a" },
+  wallet: { icon: "wallet", iconColor: "#3987e5" },
+  other: { icon: "other", iconColor: "#3987e5" },
+};
+
+function AccountChoiceView({
+  card,
+  disabled,
+  onChoose,
+  onCancel,
+}: {
+  card: AccountChoiceCard;
+  disabled?: boolean;
+  onChoose: (choice: { accountId: string; name: string; currency: string }) => void;
+  onCancel?: () => void;
+}) {
+  return (
+    <div role="group" aria-label="Elegí una cuenta" data-assistant-choice="true">
+      <ul className="grid grid-cols-2 gap-2">
+        {card.rows.map((row) => (
+          <li key={row.accountId} className="flex min-w-0">
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => onChoose(row)}
+              className="flex min-h-14 w-full min-w-0 items-center gap-2.5 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-2.5 text-left transition-colors hover:border-[var(--action)] hover:bg-[var(--raised)] disabled:opacity-50"
+            >
+              <PaymentLogo
+                name={row.name}
+                size={28}
+                className=""
+                {...(row.icon && row.iconColor
+                  ? { icon: row.icon, iconColor: row.iconColor }
+                  : paymentProvider(row.name)
+                    ? {}
+                    : ACCOUNT_KIND_ICONS[row.kind] ?? ACCOUNT_KIND_ICONS.other)}
+              />
+              <span className="min-w-0 flex-1">
+                <span className="block text-xs font-medium leading-tight break-words text-[var(--ink)]">{row.name}</span>
+                <span className="mt-0.5 block text-[11px] leading-tight text-[var(--muted)]">
+                  {ACCOUNT_KIND_LABELS[row.kind] ?? "Cuenta"} · {row.currency}
+                </span>
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {onCancel && (
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={onCancel}
+          className="mt-1 inline-flex min-h-11 items-center rounded-lg px-2 text-xs font-medium text-[var(--muted)] underline hover:text-[var(--ink)]"
+        >
+          Cancelar
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function AssistantCards({
   cards,
   messageId,
@@ -662,12 +743,17 @@ export function AssistantCards({
   disabled,
   onCorrectMovement,
   onUndoMovement,
+  choiceMessageId,
+  onChooseAccount,
+  onCancelChoice,
 }: AssistantCardsProps) {
-  if (!cards.length) return null;
+  // Once answered, the options are only noise in the conversation.
+  const visible = cards.filter((card) => card.type !== "account_choice" || (choiceMessageId === messageId && onChooseAccount));
+  if (!visible.length) return null;
 
   return (
     <div data-assistant-cards="true" className={compact ? "mt-1.5 flex flex-col gap-2" : "mt-2.5 flex flex-col gap-2.5"}>
-      {cards.map((card, index) => {
+      {visible.map((card, index) => {
         switch (card.type) {
           case "movement": {
             const latestId = latestMovementCardMsgId?.get(card.transactionId);
@@ -698,6 +784,16 @@ export function AssistantCards({
             return <FixedExpensesCardView key={`fixed-expenses-${index}`} card={card} />;
           case "goals":
             return <GoalsCardView key={`goals-${index}`} card={card} />;
+          case "account_choice":
+            return (
+              <AccountChoiceView
+                key={`account-choice-${index}`}
+                card={card}
+                disabled={disabled}
+                onChoose={onChooseAccount!}
+                onCancel={onCancelChoice}
+              />
+            );
         }
       })}
     </div>

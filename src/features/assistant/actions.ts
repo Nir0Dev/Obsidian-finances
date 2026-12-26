@@ -240,6 +240,7 @@ export async function revokeAssistantConsentAction(): Promise<{ ok: boolean; err
 export async function sendAssistantMessageAction(
   rawText: string,
   clientRequestId?: string,
+  selectedAccountId?: string,
 ): Promise<AssistantActionResult> {
   const { userId } = await auth.protect();
   if (!isAssistantEnabled()) return { ok: false, error: "El asistente no está habilitado." };
@@ -355,6 +356,7 @@ export async function sendAssistantMessageAction(
           content: m.metadata?.pendingAction?.type === "confirm_concept_aggregate" ? m.content.split("\n")[0] : m.content,
         })),
         pendingAction,
+        selectedAccountId: typeof selectedAccountId === "string" ? selectedAccountId : null,
         lastToolCalled: lastAssistant?.metadata?.toolCalled ?? null,
         aiClient: getAiClient(),
         resolveQuote: () => getDollarType(client, userId).then(getQuote).catch(() => null),

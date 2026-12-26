@@ -1,4 +1,5 @@
 import { keepRequestedCalls } from "./requested-calls.ts";
+import { askForAccount, readPendingAnswer } from "./pending-registration.ts";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { listOwnAccounts } from "../accounts/accounts.ts";
@@ -21,7 +22,7 @@ import {
   type OpenRouterClient,
 } from "./openrouter.ts";
 import { cleanModelText, formatAggregateReply, formatModelMoney, verifyNoToolReply } from "./replies.ts";
-import { foldText, isWithin24Hours, parseStrictDateISO, resolveAccount, resolveCategory } from "./resolve.ts";
+import { foldText, isWithin24Hours, mentionsUnmatchedAccount, parseStrictDateISO, resolveAccount, resolveCategory } from "./resolve.ts";
 import {
   ALLOWED_CURRENCIES,
   ALLOWED_GROUP_BY,
@@ -52,6 +53,8 @@ export type AssistantContext = {
   now: Date;
   history?: AssistantHistoryMessage[];
   pendingAction?: PendingAssistantAction | null;
+  /** Account tapped in the options of a pending registration; ignored unless it was one of them. */
+  selectedAccountId?: string | null;
   lastToolCalled?: string | null;
   aiClient?: OpenRouterClient;
   resolveQuote?: () => Promise<ConversionQuote | null>;
@@ -138,6 +141,7 @@ function buildSystemPrompt(params: {
     "2. Al llamar a registrar_movimiento:",
     "   - Pasá el importe numérico exacto que escribió el usuario en el mensaje actual (sin símbolo de moneda).",
     "   - Pasá 'cuenta' SOLO si el usuario la nombró explícitamente en el mensaje actual; si no la nombró, omití 'cuenta' (el código usará su cuenta habitual o le preguntará). Si nombró una cuenta o banco que no figura en la lista, llamá igual a la función con ese nombre: el código le preguntará cuál usar.",
+    "   - Si informa un gasto o ingreso sin decir de cuánto fue, llamá igual a la función con importe 0: el código le pide el importe y conserva el resto.",
     "   - Si el mensaje menciona más de un gasto/ingreso, NO llames a registrar_movimiento; pedí que los envíe de a uno.",
     "   - Elegí una categoría existente del tipo correcto.",
     "   - Si informa un gasto o ingreso igual a uno anterior, llamá igual a registrar_movimiento, sin buscarlo antes: el código detecta el duplicado y pide confirmación.",
@@ -542,7 +546,21 @@ export async function procesarMensaje(
       ]);
       const categoryRules = memories.filter((m): m is CategoryRuleMemory => m.memory_type === "category_rule");
       const candidates = accounts.filter((a) => validCandidateIds.includes(a.id));
-      const accRes = resolveAccount([trimmed], candidates.length > 0 ? candidates : accounts, null, d.currency);
+      const options = candidates.length > 0 ? candidates : accounts;
+      const tapped = candidates.find((a) => a.id === contexto.selectedAccountId);
+      const answer = readPendingAnswer(trimmed, accounts);
+      const newAmount = !tapped && answer.isBare && answer.amounts.length === 1 ? answer.amounts[0] : null;
+      const amount = newAmount?.decimal ?? d.amount.trim();
+      const currency = newAmount?.currency ?? d.currency ?? null;
+      // A question, or an amount with its own description, is a new request and not the answer.
+      const isAnswer = Boolean(tapped) || (!answer.isQuestion && (answer.amounts.length === 0 || newAmount !== null));
+      let accRes: ReturnType<typeof resolveAccount> = { status: "missing", accounts: options };
+      if (tapped) {
+        accRes = { status: "resolved", account: tapped };
+      } else if (isAnswer) {
+        accRes = resolveAccount([trimmed], options, null, answer.currency ?? currency);
+        if (accRes.status === "missing") accRes = resolveAccount([trimmed], accounts, null, answer.currency ?? currency);
+      }
       if (accRes.status === "resolved") {
         const note = sanitizePendingNote(d.note);
         const originalUserText = typeof d.originalUserText === "string" ? d.originalUserText : "";
@@ -572,12 +590,12 @@ export async function procesarMensaje(
           },
           {
             kind: d.kind,
-            amount: d.amount.trim(),
+            amount,
             account: accRes.account,
             category: catRes.category,
             dateISO: d.dateISO.trim(),
             note,
-            currency: d.currency ?? accRes.account.currency_code,
+            currency: currency ?? accRes.account.currency_code,
           },
         );
         return emptyUsageResponse(res.reply, {
@@ -588,16 +606,63 @@ export async function procesarMensaje(
           pendingAction: res.pendingAction ?? null,
         });
       }
-      if (accRes.status === "ambiguous") {
-        const opts = accRes.candidates.map((a) => `${a.name} (${a.currency_code})`).join(", ");
-        return emptyUsageResponse(`Todavía coincide con más de una cuenta. Elegí una: ${opts}.`, {
+      const askAgain = (choices: typeof accounts, question?: string) => {
+        const ask = askForAccount({ kind: d.kind, amount, currency }, choices, question);
+        return emptyUsageResponse(ask.reply, {
+          cards: ask.cards,
           pendingAction: {
             ...pending,
-            candidateAccountIds: accRes.candidates.map((a) => a.id),
+            draft: { ...d, amount, currency },
+            candidateAccountIds: choices.map((a) => a.id),
           },
         });
+      };
+      if (accRes.status === "ambiguous") {
+        return askAgain(accRes.candidates, "¿Con cuál de estas cuentas lo registro?");
+      }
+      if (isAnswer && newAmount && !mentionsUnmatchedAccount(trimmed)) return askAgain(options);
+      if (isAnswer && mentionsUnmatchedAccount(trimmed)) {
+        return askAgain(accounts, "No encontré esa cuenta entre las tuyas. ¿Con cuál lo registro?");
       }
       // Otherwise the user changed topic: fall through to normal LLM handling and clear pendingAction.
+    }
+  }
+
+  if (contexto.pendingAction?.type === "complete_amount") {
+    const pending = contexto.pendingAction;
+    const ownAccounts = await listOwnAccounts(contexto.client, contexto.userId);
+    const answer = readPendingAnswer(trimmed, ownAccounts);
+    if (
+      !answer.isQuestion &&
+      answer.isBare &&
+      answer.amounts.length === 1 &&
+      pending.args &&
+      typeof pending.args === "object" &&
+      typeof pending.originalUserText === "string"
+    ) {
+      // The tool validates everything again, now with both messages as the user's own words.
+      const res = await executeAssistantTool(
+        {
+          client: contexto.client,
+          userId: contexto.userId,
+          requestId: contexto.requestId,
+          now: contexto.now,
+          userTexts: [`${pending.originalUserText} . ${trimmed}`],
+          resolveQuote: contexto.resolveQuote,
+          recordOperation: contexto.recordOperation,
+          findOperation: contexto.findOperation,
+          syncEmbeddings: contexto.syncEmbeddings,
+        },
+        "registrar_movimiento",
+        { ...pending.args, importe: answer.amounts[0].decimal },
+      );
+      return emptyUsageResponse(res.reply, {
+        toolCalled: "registrar_movimiento",
+        ...(res.cards?.length ? { cards: res.cards } : {}),
+        createdTransactionId: res.createdTransactionId,
+        didMutate: Boolean(res.didMutate),
+        pendingAction: res.pendingAction ?? null,
+      });
     }
   }
 

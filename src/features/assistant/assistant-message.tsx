@@ -16,6 +16,9 @@ type AssistantMessageProps = {
   disabled: boolean;
   onCorrectMovement: (input: { transactionId: string; categoryId?: string; accountId?: string }) => void;
   onUndoMovement: (transactionId: string) => void;
+  choiceMessageId?: string;
+  onChooseAccount?: (choice: { accountId: string; name: string; currency: string }) => void;
+  onCancelChoice?: () => void;
   onRetryFailed?: (text: string, requestId: string) => void;
 };
 
@@ -52,6 +55,9 @@ export function AssistantMessageItem({
   disabled,
   onCorrectMovement,
   onUndoMovement,
+  choiceMessageId,
+  onChooseAccount,
+  onCancelChoice,
   onRetryFailed,
 }: AssistantMessageProps) {
   const isUser = message.role === "user";
@@ -88,6 +94,9 @@ export function AssistantMessageItem({
             disabled={disabled}
             onCorrectMovement={onCorrectMovement}
             onUndoMovement={onUndoMovement}
+            choiceMessageId={choiceMessageId}
+            onChooseAccount={onChooseAccount}
+            onCancelChoice={onCancelChoice}
           />
         )}
 

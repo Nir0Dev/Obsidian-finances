@@ -1,3 +1,4 @@
+import { askForAccount } from "./pending-registration.ts";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { listOwnAccounts, type Account } from "../accounts/accounts.ts";
@@ -138,6 +139,13 @@ export type PendingAssistantAction =
         originalUserText: string;
       };
       candidateAccountIds: string[];
+    }
+  | {
+      /** The movement was understood but its amount is missing. */
+      type: "complete_amount";
+      actionId: string;
+      args: { tipo: "income" | "expense"; categoria?: string; cuenta?: string; moneda?: string; fecha?: string; nota?: string };
+      originalUserText: string;
     }
   | {
       type: "confirm_duplicate";
@@ -1758,6 +1766,29 @@ export async function executeAssistantTool(
       // Item 2: Amount MUST come from the CURRENT message only.
       const amountCheck = verifyModelAmount([currentText], rawArgs.importe as string | number);
       if (!amountCheck.ok) {
+        if (amountCheck.candidates.length === 0) {
+          // Keep what is already known, so the next message only needs the amount.
+          const text = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim().slice(0, 240) : undefined);
+          const day = parseStrictDateISO(text(rawArgs.fecha) ?? null, ctx.now);
+          const msg = kind === "income" ? "¿De cuánto fue el ingreso?" : "¿De cuánto fue el gasto?";
+          return {
+            reply: msg,
+            dataText: msg,
+            pendingAction: {
+              type: "complete_amount",
+              actionId: randomUUID(),
+              args: {
+                tipo: kind,
+                categoria: text(rawArgs.categoria),
+                cuenta: text(rawArgs.cuenta),
+                moneda: text(rawArgs.moneda),
+                fecha: day.ok ? day.dateISO : text(rawArgs.fecha),
+                nota: text(rawArgs.nota),
+              },
+              originalUserText: currentText,
+            },
+          };
+        }
         const msg = "No me quedó claro el importe exacto. ¿Me confirmás de cuánto fue el movimiento?";
         return { reply: msg, dataText: msg };
       }
@@ -1820,11 +1851,11 @@ export async function executeAssistantTool(
           const msg = "Todavía no tenés cuentas creadas. Creá una cuenta en Patrimonio antes de registrar movimientos.";
           return { reply: msg, dataText: msg };
         }
-        const opts = accounts.map((a) => `${a.name} (${a.currency_code})`).join(", ");
-        const reply = `¿Con qué cuenta lo registro? Podés elegir entre ${opts}.`;
+        const ask = askForAccount({ kind, amount: amountCheck.decimal, currency: detectedCurrency }, accounts);
         return {
-          reply,
-          dataText: reply,
+          reply: ask.reply,
+          cards: ask.cards,
+          dataText: ask.reply,
           pendingAction: {
             type: "complete_registration",
             actionId: randomUUID(),
@@ -1843,11 +1874,15 @@ export async function executeAssistantTool(
       }
 
       if (!chosenAccount && accountRes.status === "ambiguous") {
-        const opts = accountRes.candidates.map((a) => `${a.name} (${a.currency_code})`).join(", ");
-        const reply = `Mencionaste una cuenta que coincide con más de una opción. ¿Cuál querés usar: ${opts}?`;
+        const ask = askForAccount(
+          { kind, amount: amountCheck.decimal, currency: detectedCurrency },
+          accountRes.candidates,
+          "¿Con cuál de estas cuentas lo registro?",
+        );
         return {
-          reply,
-          dataText: reply,
+          reply: ask.reply,
+          cards: ask.cards,
+          dataText: ask.reply,
           pendingAction: {
             type: "complete_registration",
             actionId: randomUUID(),
