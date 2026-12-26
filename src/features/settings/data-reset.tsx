@@ -5,6 +5,7 @@ import { Surface } from "@/components/surface";
 import { useEffect, useActionState, useRef, useState } from "react";
 import Link from "next/link";
 import { closeDialogOnBackdropClick } from "@/lib/dialog";
+import { disconnectPushDevice } from "@/features/pwa/push-device";
 import { resetFinanceAction, type ResetResult } from "./reset-actions";
 
 const choices = {
@@ -22,18 +23,18 @@ const choices = {
     title: "Empezar de cero",
     shortDesc: "Borra todos tus datos financieros pero conserva tu usuario para arrancar limpio.",
     detail: "Borra tus movimientos, gastos fijos, objetivos, cuentas, categorías y métodos personalizados. Conservás tu usuario. Esta acción es irreversible.",
-    backupNotice: "Antes de empezar de cero, guardá un respaldo completo de tus cuentas y movimientos.",
-    backupLabel: "Descargar todos mis datos (Excel)",
+    backupNotice: "Antes de empezar de cero, guardá un respaldo de tus cuentas, tarjetas, categorías y movimientos.",
+    backupLabel: "Descargar respaldo financiero (Excel)",
     backupHref: "/dashboard/settings/data/export",
     confirmLabel: "Sí, empezar de cero",
     requireText: false,
   },
   delete_account: {
     title: "Eliminar mi cuenta",
-    shortDesc: "Elimina de forma permanente todos tus datos financieros y tu usuario.",
-    detail: "Borra todos tus datos financieros y elimina tu usuario de Clerk de forma permanente. Para confirmar, necesitás haber iniciado sesión en los últimos 10 minutos.",
-    backupNotice: "Guardá tus datos antes de eliminar la cuenta: una vez borrada no podrás recuperarlos.",
-    backupLabel: "Descargar todos mis datos (Excel)",
+    shortDesc: "Elimina de forma permanente tus datos en Obsidian Finances y tu usuario de Clerk.",
+    detail: "Borra tus datos financieros, perfil, alertas, suscripciones push, registros del asistente y constancias legales en Obsidian Finances, y elimina tu usuario de Clerk de forma permanente. Para confirmar, necesitás haber iniciado sesión en los últimos 10 minutos.",
+    backupNotice: "Guardá tu respaldo financiero antes de eliminar la cuenta (cuentas, tarjetas, categorías y movimientos). Para solicitar acceso integral a todos tus datos (Ley 25.326), consultá Legal y privacidad.",
+    backupLabel: "Descargar respaldo financiero (Excel)",
     backupHref: "/dashboard/settings/data/export",
     confirmLabel: "Eliminar mi cuenta",
     requireText: true,
@@ -49,7 +50,16 @@ function Confirmation({ mode, cancel }: { mode: Mode; cancel: () => void }) {
   const choice = choices[mode];
 
   useEffect(() => {
-    if (result.deleted) window.location.replace("/");
+    if (!result.deleted) return;
+    let active = true;
+    void disconnectPushDevice(false)
+      .catch(() => {})
+      .finally(() => {
+        if (active) window.location.replace("/");
+      });
+    return () => {
+      active = false;
+    };
   }, [result.deleted]);
 
   if (result.deleted) {

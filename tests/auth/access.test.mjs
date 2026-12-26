@@ -50,11 +50,44 @@ before(async () => {
 
 after(() => server?.kill());
 
-test("la portada y las páginas de autenticación son públicas", async () => {
-  for (const route of ["/", "/sign-in", "/sign-up"]) {
+test("la portada, autenticación y toda la sección legal V1 son públicas sin sesión", async () => {
+  for (const route of [
+    "/",
+    "/sign-in",
+    "/sign-up",
+    "/legal",
+    "/legal/terminos",
+    "/legal/privacidad",
+    "/legal/cookies",
+    "/legal/inteligencia-artificial",
+  ]) {
     const response = await fetch(`${baseUrl}${route}`, { redirect: "manual" });
     assert.equal(response.status, 200, `${route} debe permanecer pública\n${diagnostics()}`);
   }
+
+  // Las rutas de hoja de ruta V2/V3 no deben existir ni publicarse en V1.
+  for (const futureRoute of ["/legal/whatsapp", "/legal/conexiones"]) {
+    const response = await fetch(`${baseUrl}${futureRoute}`, { redirect: "manual" });
+    assert.equal(response.status, 404, `${futureRoute} no debe existir en V1\n${diagnostics()}`);
+  }
+
+  // Portada y registro muestran enlaces legales antes de recolectar datos; /sign-up muestra ambas casillas sin DNI ni fecha de nacimiento.
+  const homeHtml = await (await fetch(`${baseUrl}/`)).text();
+  assert.match(homeHtml, /href="\/legal"/);
+  assert.match(homeHtml, /href="\/legal\/terminos"/);
+  assert.match(homeHtml, /href="\/legal\/privacidad"/);
+
+  const signUpHtml = await (await fetch(`${baseUrl}/sign-up`)).text();
+  assert.match(signUpHtml, /Declaro tener 18 años o más/);
+  assert.match(signUpHtml, /Política de privacidad/);
+  assert.match(signUpHtml, /Términos y condiciones/);
+  assert.doesNotMatch(signUpHtml, /name="(?:dni|birth|fecha_nacimiento)"/i);
+
+  // Privacidad incluye la leyenda oficial de la AAIP (art. 3 Res. 14/2018) y plazos legales.
+  const privacyHtml = await (await fetch(`${baseUrl}/legal/privacidad`)).text();
+  assert.match(privacyHtml, /LA AGENCIA DE ACCESO A LA INFORMACIÓN PÚBLICA/);
+  assert.match(privacyHtml, /10 días corridos/);
+  assert.match(privacyHtml, /5 días hábiles/);
 });
 
 test("/login redirige a /sign-in", async () => {

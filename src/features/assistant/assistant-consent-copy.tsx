@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 
 export function AssistantConsentList() {
   return (
@@ -32,9 +33,17 @@ export function AssistantConsentList() {
         el código de la app sin enviarse a la IA.
       </li>
       <li>
-        <strong className="text-[var(--ink)]">Revocación:</strong> podés retirar tu consentimiento en
+        <strong className="text-[var(--ink)]">Revocación y transparencia:</strong> podés retirar tu consentimiento en
         cualquier momento desde Ajustes (sección Asistente); al hacerlo se eliminan tus mensajes, recuerdos y vectores
-        del asistente sin tocar tus movimientos.
+        del asistente sin tocar tus movimientos. Leé el detalle completo en{" "}
+        <Link href="/legal/inteligencia-artificial" className="text-[var(--action)] underline">
+          Transparencia e IA
+        </Link>{" "}
+        y en la{" "}
+        <Link href="/legal/privacidad" className="text-[var(--action)] underline">
+          Política de privacidad
+        </Link>
+        .
       </li>
     </ul>
   );

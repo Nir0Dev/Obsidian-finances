@@ -10,6 +10,7 @@ const icons = {
   profile: "M20 21v-2a7 7 0 0 0-14 0v2M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z",
   security: "m12 3 8 4v5c0 5-8 9-8 9s-8-4-8-9V7l8-4Zm-3 9 2 2 4-4",
   settings: "M4 7h16M4 12h16M4 17h16M8 5v4m8 1v4m-6 1v4",
+  legal: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Zm0 0v6h6M8 13h8M8 17h5",
   logout: "M9 4H4v16h5m6-12 4 4-4 4m-7-4h11",
   chevron: "m8 14 4-4 4 4",
   light: "M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5",
@@ -177,6 +178,7 @@ function AccountMenu() {
           </div>
         </div>
         <Link href="/dashboard/settings" role="menuitem" onClick={() => setOpen(false)}><AccountIcon name="settings" />Ajustes</Link>
+        <Link href="/legal" role="menuitem" onClick={() => setOpen(false)}><AccountIcon name="legal" />Legal y privacidad</Link>
         <div className="account-menu-footer"><button type="button" role="menuitem" disabled={signingOut} onClick={logout}><AccountIcon name="logout" />{signingOut ? "Cerrando sesión…" : "Cerrar sesión"}</button></div>
         {error && <p role="alert" className="account-menu-error">{error}</p>}
       </div>}

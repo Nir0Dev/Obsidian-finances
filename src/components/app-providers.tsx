@@ -56,18 +56,41 @@ export function AppProviders({ children }: { children: ReactNode }) {
 
   return (
     <ThemeContext.Provider value={{ theme, setTheme }}>
-      <ClerkProvider localization={esES} appearance={{ variables: {
-        colorPrimary: light ? "#4359a5" : "#c084fc",
-        colorPrimaryForeground: light ? "#ffffff" : "#190c29",
-        colorBackground: light ? "#ffffff" : "#15151c",
-        colorForeground: light ? "#222633" : "#ffffff",
-        colorMutedForeground: light ? "#596174" : "#ababba",
-        colorInput: light ? "#f4f5f8" : "#0b0b0f",
-        colorInputForeground: light ? "#222633" : "#ffffff",
-        colorRing: light ? "#4359a5" : "#c084fc",
-        borderRadius: "0.875rem",
-        fontFamily: 'var(--font-inter), system-ui, sans-serif',
-      } }}>
+      <ClerkProvider
+        localization={{
+          ...esES,
+          signUp: {
+            ...esES.signUp,
+            legalConsent: {
+              ...esES.signUp?.legalConsent,
+              checkbox: {
+                ...esES.signUp?.legalConsent?.checkbox,
+                label__termsOfServiceAndPrivacyPolicy:
+                  "Acepto los {{termsOfServiceLink||Términos y condiciones}} y declaro haber leído la {{privacyPolicyLink||Política de privacidad}}",
+              },
+            },
+          },
+        }}
+        appearance={{
+          options: {
+            termsPageUrl: "/legal/terminos",
+            privacyPageUrl: "/legal/privacidad",
+            helpPageUrl: "/legal",
+          },
+          variables: {
+            colorPrimary: light ? "#4359a5" : "#c084fc",
+            colorPrimaryForeground: light ? "#ffffff" : "#190c29",
+            colorBackground: light ? "#ffffff" : "#15151c",
+            colorForeground: light ? "#222633" : "#ffffff",
+            colorMutedForeground: light ? "#596174" : "#ababba",
+            colorInput: light ? "#f4f5f8" : "#0b0b0f",
+            colorInputForeground: light ? "#222633" : "#ffffff",
+            colorRing: light ? "#4359a5" : "#c084fc",
+            borderRadius: "0.875rem",
+            fontFamily: 'var(--font-inter), system-ui, sans-serif',
+          },
+        }}
+      >
         {children}
       </ClerkProvider>
     </ThemeContext.Provider>

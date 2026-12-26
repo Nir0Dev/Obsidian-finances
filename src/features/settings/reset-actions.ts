@@ -71,7 +71,7 @@ export async function resetFinanceAction(_previous: ResetResult, form: FormData)
     return {
       status: "error",
       message: financeDeleted
-        ? "Los datos financieros se borraron, pero no pudimos completar la operación de cuenta. Reintentá para terminar."
+        ? "Tus datos en Obsidian Finances se borraron, pero falló la baja de tu usuario en Clerk. Reintentá ahora para completar la eliminación o escribinos desde Centro legal."
         : "No se pudo completar la operación. Intentá nuevamente.",
     };
   }

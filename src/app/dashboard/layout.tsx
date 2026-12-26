@@ -8,6 +8,9 @@ import { AlertsShortcut, DashboardAlertsShortcut } from "@/features/alerts/alert
 import { UnassignedMovementsAlert } from "@/features/alerts/unassigned-movements-alert";
 import { AssistantLauncher } from "@/features/assistant/assistant-launcher";
 import { isAssistantParticipant } from "@/features/assistant/server";
+import { getLegalConfig } from "@/features/legal/config";
+import { LegalAcceptanceGate } from "@/features/legal/legal-gate";
+import { getLegalAcceptanceStatus, hasExistingUserActivity } from "@/features/legal/server";
 import "./navigation.css";
 import "./dropdowns.css";
 
@@ -23,7 +26,40 @@ export default function DashboardLayout({ children }: Readonly<{ children: React
 
 async function PrivateDashboardLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const { userId } = await auth.protect();
-  const showAssistant = await isAssistantParticipant(userId);
+  const [showAssistant, legalStatus] = await Promise.all([
+    isAssistantParticipant(userId),
+    getLegalAcceptanceStatus(userId).catch(() => null),
+  ]);
+
+  const requiresLegalGate =
+    legalStatus !== null &&
+    (legalStatus.state === "needs_initial" || legalStatus.state === "needs_reconsent");
+
+  if (requiresLegalGate) {
+    const isExistingAccount =
+      legalStatus.state === "needs_reconsent" ? true : await hasExistingUserActivity(userId);
+    const legalConfig = getLegalConfig();
+
+    return (
+      <div className="flex min-h-screen flex-col">
+        <header className="flex items-center justify-between gap-4 border-b border-[var(--line)] bg-[var(--sidebar)] px-4 py-4 sm:px-10">
+          <div className="min-w-0">
+            <Brand />
+          </div>
+          <AuthControls />
+        </header>
+        <main id="contenido" tabIndex={-1} className="flex-1 px-4 py-6 sm:px-10 sm:py-10">
+          <LegalAcceptanceGate
+            mode={legalStatus.state as "needs_initial" | "needs_reconsent"}
+            isExistingAccount={isExistingAccount}
+            previousVersion={legalStatus.previousVersion}
+            previousAcceptedAt={legalStatus.previousAcceptedAt}
+            privacyEmailDisplay={legalConfig.privacyEmail.display}
+          />
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto flex min-h-screen max-w-[1600px] flex-col lg:mx-0 lg:grid lg:max-w-none lg:grid-cols-[218px_minmax(0,1fr)]">

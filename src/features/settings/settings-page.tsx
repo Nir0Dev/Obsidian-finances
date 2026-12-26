@@ -30,6 +30,9 @@ import {
   getAssistantUsageSummary,
   hasCurrentAssistantConsent,
 } from "@/features/assistant/server";
+import { getLegalAcceptanceStatus } from "@/features/legal/server";
+import { SettingsLegalSection } from "@/features/legal/settings-legal-section";
+import type { LegalAcceptanceSummary } from "@/features/legal/acceptance";
 
 export default function SettingsPage() {
   return (
@@ -47,14 +50,16 @@ async function SettingsContent() {
   let categoriesError: string | null = null;
   let templatesError = false;
   let exportAccounts: Account[] = [];
+  let legalStatus: LegalAcceptanceSummary | null = null;
 
   try {
     const client = createServerSupabaseClient();
-    const [categoryResult, templateResult, methodResult, accountResult] = await Promise.allSettled([
+    const [categoryResult, templateResult, methodResult, accountResult, legalResult] = await Promise.allSettled([
       listOwnCategories(client, userId),
       listAccountTemplates(client, userId),
       listAccountMethods(client, userId),
       listOwnAccounts(client, userId),
+      getLegalAcceptanceStatus(userId),
     ]);
     if (categoryResult.status === "fulfilled") categories = categoryResult.value;
     else categoriesError = categoryErrorMessage(categoryResult.reason);
@@ -62,6 +67,7 @@ async function SettingsContent() {
     else templatesError = true;
     if (methodResult.status === "fulfilled") methods = methodResult.value;
     if (accountResult.status === "fulfilled") exportAccounts = accountResult.value;
+    if (legalResult.status === "fulfilled") legalStatus = legalResult.value;
   } catch (error) {
     categoriesError = categoryErrorMessage(error);
     templatesError = true;
@@ -177,7 +183,7 @@ async function SettingsContent() {
           </section>
           <section aria-labelledby="data-export-title" className="border-t border-[var(--line)] pt-5">
             <h3 id="data-export-title" className="font-medium">Exportar</h3>
-            <p className="mb-3 mt-2 text-sm text-[var(--muted)]">Descargá el historial de una cuenta o de todas, en la moneda original y con fechas de Buenos Aires. Las transferencias incluyen la cuenta relacionada.</p>
+            <p className="mb-3 mt-2 text-sm text-[var(--muted)]">Descargá el historial de una cuenta o de todas (cuentas, configuración de tarjetas, categorías y movimientos), en la moneda original y con fechas de Buenos Aires. Las transferencias incluyen la cuenta relacionada. Para el acceso integral a todos tus datos (Ley 25.326), consultá Legal y privacidad.</p>
             <ExportForm>
               <FinanceSelect label="Cuenta del extracto" labelClassName="sr-only" name="account"
                 options={[{ value: "", label: "Todas las cuentas" }, ...exportAccounts.map(account => ({
@@ -186,6 +192,7 @@ async function SettingsContent() {
             </ExportForm>
           </section>
         </Surface>
+        <SettingsLegalSection status={legalStatus} showAssistant={Boolean(assistantParticipant)} />
         <DataReset />
       </section>
     </div>

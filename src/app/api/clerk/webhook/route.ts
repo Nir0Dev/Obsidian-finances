@@ -12,5 +12,11 @@ export async function POST(request: NextRequest) {
     const { error } = await pushDatabase().rpc("seed_categories_for", { clerk_user_id: event.data.id });
     if (error) return Response.json({ ok: false }, { status: 503 });
   }
+  if (event.type === "user.deleted") {
+    const deletedUserId = event.data.id;
+    if (!deletedUserId) return Response.json({ ok: false }, { status: 400 });
+    const { error } = await pushDatabase().rpc("delete_user_data_for", { p_user_id: deletedUserId });
+    if (error) return Response.json({ ok: false }, { status: 503 });
+  }
   return Response.json({ ok: true });
 }

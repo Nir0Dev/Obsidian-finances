@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { getDollarType, getQuote } from "@/features/exchange/exchange-server";
 import { dashboardMonth } from "@/features/overview/dashboard-month";
+import { recordAssistantLegalAudit } from "@/features/legal/server";
 import { runCorrectMovement, runTranscribeAudio, runUndoMovement } from "./action-core";
 import type { CorrectMovementInput } from "./correct-movement";
 import { syncUserEmbeddings } from "./embeddings";
@@ -142,6 +143,11 @@ export async function acceptAssistantConsentAction(): Promise<{ ok: boolean; err
 
   if (error) return { ok: false, error: "No pudimos guardar tu consentimiento. Intentá nuevamente." };
 
+  const legalAudit = await recordAssistantLegalAudit(service, userId, CURRENT_CONSENT_VERSION, "accept");
+  if (!legalAudit.ok) {
+    return { ok: false, error: "No pudimos registrar la constancia de consentimiento. Intentá nuevamente." };
+  }
+
   // First indexing happens after explicit consent AND records its embedding cost in assistant_usage!
   const now = new Date();
   const month = dashboardMonth(undefined, now).value;
@@ -215,6 +221,14 @@ export async function revokeAssistantConsentAction(): Promise<{ ok: boolean; err
     return {
       ok: false,
       error: "No pudimos completar el borrado de tus datos del asistente. Intentá nuevamente.",
+    };
+  }
+
+  const legalAudit = await recordAssistantLegalAudit(service, userId, CURRENT_CONSENT_VERSION, "revoke");
+  if (!legalAudit.ok) {
+    return {
+      ok: false,
+      error: "Se borraron los datos del asistente, pero no pudimos registrar la revocación legal. Intentá nuevamente.",
     };
   }
 

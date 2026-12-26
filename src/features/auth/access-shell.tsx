@@ -1,5 +1,7 @@
+import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import { Brand } from "../../components/brand";
+import { LEGAL_DOCUMENTS } from "@/features/legal/config";
 
 export function AccessShell({ label, intro, children }: {
   label: string;
@@ -19,7 +21,19 @@ export function AccessShell({ label, intro, children }: {
           </Suspense>
         </div>
       </main>
-      <footer className="px-4 py-5 text-center text-sm text-[var(--subtle)]">Obsidian Finances · Finanzas personales</footer>
+      <footer className="border-t border-[var(--line)]/60 px-4 py-5 text-center text-xs text-[var(--subtle)] sm:text-sm">
+        <p>Obsidian Finances · Finanzas personales gratuitas para mayores de 18 años</p>
+        <nav aria-label="Documentación legal y privacidad" className="mt-2.5 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs text-[var(--muted)]">
+          <Link href="/legal" className="underline hover:text-[var(--ink)]">
+            Centro legal
+          </Link>
+          {LEGAL_DOCUMENTS.map((doc) => (
+            <Link key={doc.slug} href={doc.href} className="underline hover:text-[var(--ink)]">
+              {doc.shortTitle}
+            </Link>
+          ))}
+        </nav>
+      </footer>
     </div>
   );
 }
