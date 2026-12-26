@@ -372,21 +372,50 @@ export function formatTransactionDeletedReply(details?: {
     ". El saldo de la cuenta quedó actualizado.";
 }
 
+export type ConceptMovementItem = {
+  amount: string;
+  currency_code: string;
+  category: string;
+  note: string | null;
+  occurred_at: string;
+};
+
+const NOTE_PREVIEW_MAX = 80;
+
 export function formatConceptConfirmationReply(params: {
   concept: string;
-  totalCount: number;
-  byCategory: Array<{ category: string; count: number; examples: string[] }>;
+  clear: ConceptMovementItem[];
+  doubtful: ConceptMovementItem[];
+  now: Date;
 }): string {
-  const lines = ["Encontré " + movementCount(params.totalCount) + " que podrían corresponder a «" + params.concept + "»:"];
-  for (const group of params.byCategory) {
-    const examples = group.examples.length ? ", por ejemplo " + conjunction.format(group.examples.slice(0, 2)) : "";
-    lines.push("- " + group.category + ": " + movementCount(group.count) + examples);
+  // Every movement is listed: a wrong match hidden behind examples would silently change the total.
+  const line = (item: ConceptMovementItem) => {
+    const text = item.note?.trim() ?? "";
+    const note = text.length > NOTE_PREVIEW_MAX ? text.slice(0, NOTE_PREVIEW_MAX).trimEnd() + "…" : text;
+    return "- " + spokenDate(item.occurred_at, params.now) + ": " + fmtDecimal(item.amount, item.currency_code) +
+      " en " + item.category + (note ? " («" + note + "»)" : "");
+  };
+  const { clear, doubtful } = params;
+  const lines = [
+    "Encontré " + movementCount(clear.length) + (clear.length === 1 ? " que podría" : " que podrían") +
+      " corresponder a «" + params.concept + "»:",
+    ...clear.map(line),
+  ];
+  if (doubtful.length) {
+    lines.push(
+      "",
+      (doubtful.length === 1 ? "Dejé afuera 1 movimiento dudoso:" : "Dejé afuera " + doubtful.length + " movimientos dudosos:"),
+      ...doubtful.map(line),
+    );
   }
-  lines.push("¿Querés que calcule el total con estos movimientos? Respondé «sí» para confirmar o «no» para cancelar.");
+  lines.push(
+    "",
+    (clear.length === 1 ? "¿Hago el cálculo con ese movimiento?" : "¿Hago el cálculo con esos " + clear.length + "?") +
+      " Respondé «sí» para confirmar o «no» para cancelar." +
+      (doubtful.length ? " Si los dudosos también van, respondé «incluir todos»." : ""),
+  );
   return lines.join("\n");
 }
-
-
 
 const EXPLICIT_MONEY = /(?<![\p{L}\d])([+−-]?)\s*(US\s*\$|U\$[SD]|USD\b|ARS\b|\$)\s*([+−-]?)\s*(\d+(?:[.,]\d+)*)|(?<![\p{L}\d])([+−-]?)\s*(\d+(?:[.,]\d+)*)\s*(USD|ARS|pesos?|d[oó]lar(?:es)?)\b/giu;
 const SPELLED_MONEY = /\b(?:un[ao]?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|veinte|treinta|cuarenta|cincuenta|cien(?:to)?)\s+(?:pesos?|d[oó]lar(?:es)?|USD|ARS)\b/iu;

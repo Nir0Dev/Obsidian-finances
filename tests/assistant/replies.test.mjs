@@ -44,9 +44,9 @@ test("chat conserva contexto en saldos, listas, registro, corrección y deshacer
     replies.formatTransactionCreatedReply({ ...txn, conversion: { originalAmount: "7", originalCurrency: "USD", rate: "119.7429", dollarType: "Blue" } }),
     replies.formatTransactionUpdatedReply(txn),
     replies.formatTransactionDeletedReply({ ...txn }),
-    replies.formatConceptConfirmationReply({ concept: "Arte", totalCount: 1, byCategory: [{ category: "Paseos", count: 1, examples: ["Galería"] }] }),
+    replies.formatConceptConfirmationReply({ concept: "Arte", clear: [{ amount: "837", currency_code: "ARS", category: "Paseos", note: "Galería", occurred_at: "2026-12-17T13:00:00Z" }], doubtful: [], now }),
   ];
-  const patterns = [/Nube.*\$ 838,20/, /debés \$ 837.*18 de enero de 2027/, /vence el 19 de diciembre/, /US\$ 20 de US\$ 67/, /ayer.*\nNo pude buscar por significado/, /fecha de hoy.*US\$ 7.*119,7429/, /Corregí.*838,20/, /Deshice.*Nube/, /1 movimiento.*\n- Paseos: 1 movimiento/];
+  const patterns = [/Nube.*\$ 838,20/, /debés \$ 837.*18 de enero de 2027/, /vence el 19 de diciembre/, /US\$ 20 de US\$ 67/, /ayer.*\nNo pude buscar por significado/, /fecha de hoy.*US\$ 7.*119,7429/, /Corregí.*838,20/, /Deshice.*Nube/, /1 movimiento que podría.*\n- ayer: \$ 837 en Paseos \(«Galería»\)/];
   responses.forEach((reply, index) => {
     assert.match(reply, patterns[index]);
     assert.doesNotMatch(reply, /[\[\]]|\bmov\./);

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import { splitConceptMatches } from "../../src/features/assistant/tools.ts";
 import { procesarMensaje } from "../../src/features/assistant/engine.ts";
 import { buildTransactionIndexText, formatPgVector, hashIndexText, syncUserEmbeddings } from "../../src/features/assistant/embeddings.ts";
 import { createMigratedTestDb } from "../helpers/pglite-db.mjs";
@@ -150,6 +151,24 @@ test("búsqueda semántica SQL + confirmación de cálculo por concepto coincide
     assert.match(r2.reply, /\$ 20\.800,75/);
     assert.match(r2.reply, /incluye 2 movimientos que confirmaste/);
 
+    // A doubtful movement (similarity 0.52, no shared words) is shown, left out of "sí" and added only on request.
+    const tx4 = (await one("insert into transactions(kind,account_id,category_id,currency_code,amount,note,occurred_at) values('expense',$1,$2,'ARS',2100.00,'Almuerzo ficticio','2026-12-15T13:00:00-03:00') returning id", [acc, catCom])).id;
+    await q(
+      "insert into assistant_embeddings(source_type,source_id,transaction_id,model,content_hash,content_text,embedding) values('transaction',$1,$1,'baai/bge-m3','h4','Almuerzo ficticio · Comida',$2::vector)",
+      [tx4, formatPgVector(unitVec(0).map((v, i) => (i === 0 ? 0.52 : i === 3 ? Math.sqrt(1 - 0.52 ** 2) : v)))],
+    );
+    const ask = (text, pendingAction) => procesarMensaje(
+      { client: pgClient, userId: "user_sem", requestId: randomUUID(), now, aiClient, syncEmbeddings: false, pendingAction },
+      text,
+    );
+    const split = await ask("¿Cuánto gasté en salidas con amigos?");
+    assert.deepEqual([...split.pendingAction.transactionIds].sort(), [tx1, tx2].sort());
+    assert.deepEqual(split.pendingAction.doubtfulIds, [tx4]);
+    assert.match(split.reply, /Birras en Palermo[\s\S]*Dejé afuera 1 movimiento dudoso:\n- .*\$ 2\.100 en Comida \(«Almuerzo ficticio»\)/);
+    assert.match((await ask("sí", split.pendingAction)).reply, /\$ 20\.800,75/);
+    assert.match((await ask("Incluir todos", split.pendingAction)).reply, /\$ 22\.900,75[\s\S]*incluye 3 movimientos/);
+    await q("delete from transactions where id = $1", [tx4]);
+
     // Verify exact category query does NOT call embeddings at all
     const catAiClient = {
       ...aiClient,
@@ -201,6 +220,13 @@ test("búsqueda semántica SQL + confirmación de cálculo por concepto coincide
   } finally {
     await db.close();
   }
+});
+
+test("coincidencias por concepto: sin ninguna clara se conservan las mejores candidatas", () => {
+  const row = (similarity, lexical_match = false) => ({ similarity, lexical_match });
+  assert.equal(splitConceptMatches([row(0.52), row(0.5)]).clear.length, 2);
+  const mixed = splitConceptMatches([row(0.48, true), row(0.553), row(0.57)]);
+  assert.deepEqual([mixed.clear.length, mixed.doubtful.length], [2, 1]);
 });
 
 test("syncUserEmbeddings: sincroniza solo nuevos/modificados y saltea los que conservan el hash", async () => {

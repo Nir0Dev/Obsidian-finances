@@ -252,7 +252,11 @@ export async function sendAssistantMessageAction(
         userId,
         requestId,
         now,
-        history: recentMessages.slice(-6).map((m) => ({ role: m.role, content: m.content })),
+        history: recentMessages.slice(-6).map((m) => ({
+          role: m.role,
+          // The confirmation lists every matching note; the model only needs its first line.
+          content: m.metadata?.pendingAction?.type === "confirm_concept_aggregate" ? m.content.split("\n")[0] : m.content,
+        })),
         pendingAction,
         lastToolCalled: lastAssistant?.metadata?.toolCalled ?? null,
         aiClient: getAiClient(),

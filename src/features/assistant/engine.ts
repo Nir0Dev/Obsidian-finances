@@ -74,6 +74,12 @@ function isNegative(text: string): boolean {
   return NO_WORDS.has(foldText(text).replace(/[.!?,]+$/g, ""));
 }
 
+function isIncludeAll(text: string): boolean {
+  return /^(?:si,?\s+)?(?:(?:inclui|incluir|incluilos|suma|sumalos)\s+)?(?:a\s+)?todos$/.test(
+    foldText(text).replace(/[.!?,]+$/g, ""),
+  );
+}
+
 const READ_ONLY_TOOLS = new Set([
   "consultar_saldos",
   "calcular",
@@ -197,8 +203,14 @@ export async function procesarMensaje(
       return emptyUsageResponse(result.reply, { toolCalled: "calcular" });
     }
 
-    if (contexto.pendingAction.type === "confirm_concept_aggregate" && isAffirmative(trimmed)) {
+    if (
+      contexto.pendingAction.type === "confirm_concept_aggregate" &&
+      (isAffirmative(trimmed) || isIncludeAll(trimmed))
+    ) {
       const pending = contexto.pendingAction;
+      const transactionIds = isIncludeAll(trimmed)
+        ? [...pending.transactionIds, ...(pending.doubtfulIds ?? [])]
+        : pending.transactionIds;
       const result = await runConfirmedAggregate(
         {
           client: contexto.client,
@@ -214,10 +226,10 @@ export async function procesarMensaje(
           from: pending.from,
           to: pending.to,
           currency: pending.currency,
-          transactionIds: pending.transactionIds,
+          transactionIds,
           periodLabel: pending.periodLabel,
           conceptLabel: pending.concept,
-          confirmedCount: pending.transactionIds.length,
+          confirmedCount: transactionIds.length,
           appliedFilters: pending.appliedFilters,
         },
       );

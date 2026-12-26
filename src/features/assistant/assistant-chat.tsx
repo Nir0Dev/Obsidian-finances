@@ -277,6 +277,16 @@ export function AssistantChat({ consented, initialMessages, initialUsage }: Assi
             >
               {activePending.type === "suggested_query" ? "Sí, mostrame" : "Confirmar"}
             </button>
+            {activePending.type === "confirm_concept_aggregate" && Boolean(activePending.doubtfulIds?.length) && (
+              <button
+                type="button"
+                onClick={() => sendText("incluir todos")}
+                disabled={isPending || usage.exhausted}
+                className="rounded-lg border border-[var(--line)] px-4 py-2 text-xs text-[var(--ink)]"
+              >
+                Incluir todos
+              </button>
+            )}
             <button
               type="button"
               onClick={() => sendText("no")}

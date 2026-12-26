@@ -55,6 +55,8 @@ import {
 
 export const SEMANTIC_SEARCH_MAX = 50;
 export const SEMANTIC_MIN_SIMILARITY = 0.50;
+// Below this, unrelated notes score as high as related ones, so the user decides.
+export const SEMANTIC_CLEAR_SIMILARITY = 0.56;
 
 export const ALLOWED_MEASURES = ["suma", "promedio", "cantidad", "maximo", "minimo"] as const;
 export const ALLOWED_GROUP_BY = ["ninguno", "dia", "mes", "categoria", "cuenta"] as const;
@@ -116,6 +118,7 @@ export type PendingAssistantAction =
       actionId: string;
       concept: string;
       transactionIds: string[];
+      doubtfulIds?: string[];
       measure: AllowedMeasure;
       kind: "expense" | "income";
       groupBy: AllowedGroupBy;
@@ -621,6 +624,13 @@ type HybridSearchRow = {
   score: number;
 };
 
+/** Splits results into clear matches and doubtful ones; with no clear match, the best guesses are all we have. */
+export function splitConceptMatches<T extends { similarity: number; lexical_match: boolean }>(rows: T[]) {
+  const isClear = (row: T) => row.lexical_match || Number(row.similarity) >= SEMANTIC_CLEAR_SIMILARITY;
+  const clear = rows.filter(isClear);
+  return clear.length ? { clear, doubtful: rows.filter((row) => !isClear(row)) } : { clear: rows, doubtful: [] };
+}
+
 async function runSemanticOrLexicalSearch(
   ctx: ToolExecutionContext,
   params: {
@@ -1007,11 +1017,19 @@ export async function executeAssistantTool(
         }
 
         const ids = search.rows.map((r) => r.source_id);
-        const { data: txRows } = await ctx.client
+        const { data: txRows, error: txError } = await ctx.client
           .from("transactions")
-          .select("id,category_id,account_id,note,currency_code")
+          .select("id,category_id,account_id,note,currency_code,amount::text,occurred_at")
           .eq("user_id", ctx.userId)
           .in("id", ids);
+        if (txError) {
+          return {
+            reply: "No pude consultar esos movimientos en este momento. Probá de nuevo.",
+            dataText: "",
+            embeddingTokens: search.embeddingTokens,
+            embeddingCostUsd: search.embeddingCostUsd,
+          };
+        }
 
         const allowedCatIds = catMatch.matched.length > 0 ? new Set(catMatch.matched.map((c) => c.id)) : null;
         const allowedAccIds = accMatch.matched.length > 0 ? new Set(accMatch.matched.map((a) => a.id)) : null;
@@ -1022,6 +1040,8 @@ export async function executeAssistantTool(
           account_id: string | null;
           note: string | null;
           currency_code: string;
+          amount: string;
+          occurred_at: string;
         }>).filter(
           (t) =>
             (!currency || t.currency_code === currency) &&
@@ -1041,31 +1061,38 @@ export async function executeAssistantTool(
         }
 
         const catNameById = new Map(categories.map((c) => [c.id, c.name]));
-        const grouped = new Map<string, { category: string; count: number; examples: string[] }>();
-        for (const tx of filteredTx) {
-          const catName = (tx.category_id && catNameById.get(tx.category_id)) || "Sin categoría";
-          const entry = grouped.get(catName) ?? { category: catName, count: 0, examples: [] };
-          entry.count++;
-          if (tx.note && entry.examples.length < 2) entry.examples.push(tx.note);
-          grouped.set(catName, entry);
-        }
+        const txById = new Map(filteredTx.map((t) => [t.id, t]));
+        const { clear, doubtful } = splitConceptMatches(search.rows.filter((row) => txById.has(row.source_id)));
+        const toItems = (rows: HybridSearchRow[]) =>
+          rows
+            .map((row) => txById.get(row.source_id)!)
+            .sort((x, y) => new Date(y.occurred_at).getTime() - new Date(x.occurred_at).getTime())
+            .map((t) => ({
+              amount: t.amount,
+              currency_code: t.currency_code,
+              category: (t.category_id && catNameById.get(t.category_id)) || "Sin categoría",
+              note: t.note,
+              occurred_at: new Date(t.occurred_at).toISOString(),
+            }));
 
         let reply = formatConceptConfirmationReply({
           concept,
-          totalCount: filteredTx.length,
-          byCategory: [...grouped.values()].sort((a, b) => b.count - a.count),
+          clear: toItems(clear),
+          doubtful: toItems(doubtful),
+          now: ctx.now,
         });
         if (search.unindexedCount > 0) {
           reply += `\nAviso: ${search.unindexedCount} elementos quedaron sin indexar en esta consulta.`;
         }
         return {
           reply,
-          dataText: reply,
+          dataText: "",
           pendingAction: {
             type: "confirm_concept_aggregate",
             actionId: randomUUID(),
             concept,
-            transactionIds: filteredTx.map((t) => t.id),
+            transactionIds: clear.map((row) => row.source_id),
+            doubtfulIds: doubtful.map((row) => row.source_id),
             measure,
             kind,
             groupBy,
