@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { Surface } from "@/components/surface";
 import {
   acceptAssistantConsentAction,
@@ -32,7 +32,16 @@ export function AssistantChat({ consented, initialMessages, initialUsage }: Assi
   });
   const [isPending, startTransition] = useTransition();
 
+  const listRef = useRef<HTMLDivElement>(null);
+
   const lastMessage = messages.at(-1);
+  const lastMessageId = lastMessage?.id;
+  // Keep the newest message in view, both on load and after each reply.
+  useEffect(() => {
+    const list = listRef.current;
+    if (list) list.scrollTop = list.scrollHeight;
+  }, [lastMessageId, hasConsent]);
+
   const activePending = lastMessage?.role === "assistant" ? lastMessage.metadata?.pendingAction : null;
 
   function handleAcceptConsent() {
@@ -216,7 +225,7 @@ export function AssistantChat({ consented, initialMessages, initialUsage }: Assi
       )}
 
       <Surface className="flex min-h-[420px] flex-col justify-between p-4 sm:p-6">
-        <div className="flex flex-col gap-3 overflow-y-auto pr-1" style={{ maxHeight: "55vh" }}>
+        <div ref={listRef} className="flex flex-col gap-3 overflow-y-auto pr-1" style={{ maxHeight: "55vh" }}>
           {messages.length === 0 ? (
             <p className="text-sm text-[var(--muted)]">
               Probá escribiendo algo como «Gasté 5000 en café con Mercado Pago», «¿Cuánto gasté en Comida este mes?» o
