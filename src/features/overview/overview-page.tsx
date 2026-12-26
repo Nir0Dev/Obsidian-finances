@@ -240,7 +240,7 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
               )}
             </div>
             <div className="balance-daily-activity min-w-0">
-              <h2 className="text-sm font-medium text-white">Actividad por día · {trendCurrency}</h2>
+              <h2 className="text-sm font-medium">Actividad por día · {trendCurrency}</h2>
               {dailyTrend === null ? (
                 <p className="mt-2 text-sm text-white/85">No hay cotización para mostrar la actividad total.</p>
               ) : dailyTrend.length > 0 ? (
