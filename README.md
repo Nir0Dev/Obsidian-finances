@@ -17,7 +17,7 @@ Para usar la aplicación publicada, abrí el sitio e iniciá sesión.
 | Gastos fijos | Vencimientos semanales, mensuales o anuales y registro de pagos como egresos. |
 | Objetivos | Metas independientes o vinculadas a una cuenta, aportes, avance y ahorro mensual sugerido. |
 | Alertas | Bandeja privada de avisos y notificaciones push en navegadores compatibles. |
-| Asistente (piloto) | Chat privado para registrar movimientos y consultar tus finanzas con mensajes escritos o por voz, desde su página o el botón flotante. Solo lo ven las cuentas habilitadas. |
+| Asistente (piloto) | Chat privado para registrar movimientos y consultar tus finanzas con mensajes escritos o por voz, desde su página o el botón flotante. Convierte entre pesos y dólares según la cuenta, y puede calcular el gasto a partir del saldo que quedó. Solo lo ven las cuentas habilitadas. |
 | Ajustes | Métodos de pago, categorías e importación de CSV o Excel con vista previa; también podés exportar tus datos. |
 | Legal | Términos, privacidad, cookies y uso de inteligencia artificial, disponibles sin iniciar sesión. |
 
