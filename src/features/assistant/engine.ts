@@ -4,6 +4,7 @@ import { listOwnAccounts } from "../accounts/accounts.ts";
 import { listOwnCategories } from "../categories/categories.ts";
 import type { ConversionQuote } from "../movements/transactions/transactions.ts";
 import { localDay } from "../planning/planning.ts";
+import { decimalToCents } from "../../lib/money.ts";
 import {
   listAssistantMemories,
   normalizeMemoryKey,
@@ -18,9 +19,14 @@ import {
   type OpenRouterClient,
 } from "./openrouter.ts";
 import { cleanModelText, formatAggregateReply, formatModelMoney, verifyNoToolReply } from "./replies.ts";
-import { foldText, resolveAccount, resolveCategory } from "./resolve.ts";
+import { foldText, isWithin24Hours, parseStrictDateISO, resolveAccount, resolveCategory } from "./resolve.ts";
 import {
+  ALLOWED_CURRENCIES,
+  ALLOWED_GROUP_BY,
+  ALLOWED_KINDS,
+  ALLOWED_MEASURES,
   ASSISTANT_TOOLS,
+  CONCEPT_CONFIRM_MAX,
   confirmOfferMemory,
   executeAssistantTool,
   finalizeRegistration,
@@ -131,6 +137,7 @@ function buildSystemPrompt(params: {
     "   - Pasá 'cuenta' SOLO si el usuario la nombró explícitamente en el mensaje actual; si no la nombró, omití 'cuenta' (el código usará su cuenta habitual o le preguntará). Si nombró una cuenta o banco que no figura en la lista, llamá igual a la función con ese nombre: el código le preguntará cuál usar.",
     "   - Si el mensaje menciona más de un gasto/ingreso, NO llames a registrar_movimiento; pedí que los envíe de a uno.",
     "   - Elegí una categoría existente del tipo correcto.",
+    "   - Si informa un gasto o ingreso igual a uno anterior, llamá igual a registrar_movimiento, sin buscarlo antes: el código detecta el duplicado y pide confirmación.",
     "   - Si el usuario pide cuotas o pagar un gasto fijo, explicá que todavía no está disponible en el asistente y NO llames a registrar_movimiento.",
     "   - Al llamar a corregir_movimiento para cambiar una categoría, pasá 'comercio' si el movimiento o mensajes recientes nombran un comercio o lugar.",
     "3. Al llamar a calcular:",
@@ -176,6 +183,36 @@ function combineReadReplies(results: ToolExecutionResult[]): string {
   }
 
   return [...new Set(merged.map((result) => result.reply).filter(Boolean))].join("\n\n");
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isUuid(value: unknown): value is string {
+  return typeof value === "string" && UUID_RE.test(value);
+}
+
+function isPositiveDecimalAmount(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  if (!/^\d+(?:\.\d{1,2})?$/.test(trimmed)) return false;
+  try {
+    return decimalToCents(trimmed) > 0n;
+  } catch {
+    return false;
+  }
+}
+
+function isValidCalendarDateISO(value: unknown, now: Date): value is string {
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return false;
+  return parseStrictDateISO(trimmed, now).ok;
+}
+
+function sanitizePendingNote(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed ? trimmed.slice(0, 240) : null;
 }
 
 function emptyUsageResponse(reply: string, overrides: Partial<AssistantResponse> = {}): AssistantResponse {
@@ -244,10 +281,51 @@ export async function procesarMensaje(
       (isAffirmative(trimmed) || isIncludeAll(trimmed))
     ) {
       const pending = contexto.pendingAction;
+      const rawClearIds = Array.isArray(pending.transactionIds) ? pending.transactionIds : [];
+      const rawDoubtfulIds = Array.isArray(pending.doubtfulIds) ? pending.doubtfulIds : [];
+      const validShape =
+        typeof pending.concept === "string" &&
+        pending.concept.trim().length > 0 &&
+        ALLOWED_MEASURES.includes(pending.measure) &&
+        ALLOWED_KINDS.includes(pending.kind) &&
+        ALLOWED_GROUP_BY.includes(pending.groupBy) &&
+        (pending.currency === null || ALLOWED_CURRENCIES.includes(pending.currency)) &&
+        rawClearIds.length > 0 &&
+        rawClearIds.length <= CONCEPT_CONFIRM_MAX &&
+        rawDoubtfulIds.length <= CONCEPT_CONFIRM_MAX &&
+        rawClearIds.every(isUuid) &&
+        rawDoubtfulIds.every(isUuid);
+      if (!validShape) {
+        return emptyUsageResponse("Los datos de esa consulta pendiente no son válidos. Repetí tu pedido.", {
+          pendingAction: null,
+        });
+      }
+
+      const allCandidateIds = [...new Set([...rawClearIds, ...rawDoubtfulIds])];
+      const { data: ownedRows, error: ownedErr } = await contexto.client
+        .from("transactions")
+        .select("id")
+        .eq("user_id", contexto.userId)
+        .in("id", allCandidateIds);
+      if (ownedErr) {
+        return emptyUsageResponse("No pude verificar los movimientos de esa consulta. Probá de nuevo.", {
+          pendingAction: null,
+        });
+      }
+      const ownedSet = new Set(((ownedRows ?? []) as Array<{ id: string }>).map((r) => r.id));
+      const verifiedClearIds = rawClearIds.filter((id) => ownedSet.has(id));
+      const verifiedDoubtfulIds = rawDoubtfulIds.filter((id) => ownedSet.has(id));
+
       const includeAll = isIncludeAll(trimmed);
       const transactionIds = includeAll
-        ? [...pending.transactionIds, ...(pending.doubtfulIds ?? [])]
-        : pending.transactionIds;
+        ? [...new Set([...verifiedClearIds, ...verifiedDoubtfulIds])]
+        : verifiedClearIds;
+      if (transactionIds.length === 0) {
+        return emptyUsageResponse("Esos movimientos ya no están disponibles. Repetí la consulta.", {
+          pendingAction: null,
+        });
+      }
+
       const [result, existingMemories] = await Promise.all([
         runConfirmedAggregate(
           {
@@ -277,8 +355,8 @@ export async function procesarMensaje(
       const proposedChoices = includeAll
         ? transactionIds.map((transactionId) => ({ transactionId, included: true }))
         : [
-            ...pending.transactionIds.map((transactionId) => ({ transactionId, included: true })),
-            ...(pending.doubtfulIds ?? []).map((transactionId) => ({ transactionId, included: false })),
+            ...verifiedClearIds.map((transactionId) => ({ transactionId, included: true })),
+            ...verifiedDoubtfulIds.map((transactionId) => ({ transactionId, included: false })),
           ];
       const conceptKey = normalizeMemoryKey(pending.concept);
       const savedByTx = new Map(
@@ -319,6 +397,23 @@ export async function procesarMensaje(
 
     if (contexto.pendingAction.type === "confirm_undo" && isAffirmative(trimmed)) {
       const pending = contexto.pendingAction;
+      if (!isUuid(pending.transactionId)) {
+        return emptyUsageResponse("Los datos para deshacer ese movimiento no son válidos. Repetí tu pedido.", {
+          pendingAction: null,
+        });
+      }
+      const op = contexto.findOperation ? await contexto.findOperation(pending.transactionId) : null;
+      if (!op) {
+        return emptyUsageResponse("Solo puedo deshacer movimientos creados por el asistente en las últimas 24 horas.", {
+          pendingAction: null,
+        });
+      }
+      if (!isWithin24Hours(op.created_at, contexto.now)) {
+        return emptyUsageResponse(
+          "Pasaron más de 24 horas desde que se registró ese movimiento. Eliminalo desde la pantalla de Movimientos.",
+          { pendingAction: null },
+        );
+      }
       const res = await finalizeUndo(
         {
           client: contexto.client,
@@ -346,12 +441,27 @@ export async function procesarMensaje(
 
     if (contexto.pendingAction.type === "confirm_duplicate" && isAffirmative(trimmed)) {
       const d = contexto.pendingAction.draft;
+      if (
+        !d ||
+        typeof d !== "object" ||
+        !ALLOWED_KINDS.includes(d.kind) ||
+        !isPositiveDecimalAmount(d.amount) ||
+        !ALLOWED_CURRENCIES.includes(d.currency) ||
+        !isValidCalendarDateISO(d.dateISO, contexto.now) ||
+        !isUuid(d.accountId) ||
+        !isUuid(d.categoryId) ||
+        (d.note !== null && d.note !== undefined && typeof d.note !== "string")
+      ) {
+        return emptyUsageResponse("Los datos de ese movimiento pendiente no son válidos. Repetí tu pedido.", {
+          pendingAction: null,
+        });
+      }
       const [accounts, categories] = await Promise.all([
         listOwnAccounts(contexto.client, contexto.userId),
         listOwnCategories(contexto.client, contexto.userId),
       ]);
       const account = accounts.find((a) => a.id === d.accountId);
-      const category = categories.find((c) => c.id === d.categoryId);
+      const category = categories.find((c) => c.id === d.categoryId && c.kind === d.kind);
       if (!account || !category) {
         return emptyUsageResponse("No encontré la cuenta o categoría original. Volvé a intentarlo.", {
           pendingAction: null,
@@ -369,11 +479,11 @@ export async function procesarMensaje(
         },
         {
           kind: d.kind,
-          amount: d.amount,
+          amount: d.amount.trim(),
           account,
           category,
-          dateISO: d.dateISO,
-          note: d.note,
+          dateISO: d.dateISO.trim(),
+          note: sanitizePendingNote(d.note),
           currency: d.currency,
         },
         true,
@@ -388,23 +498,41 @@ export async function procesarMensaje(
 
     if (contexto.pendingAction.type === "complete_registration") {
       const pending = contexto.pendingAction;
+      const d = pending.draft;
+      if (
+        !d ||
+        typeof d !== "object" ||
+        !ALLOWED_KINDS.includes(d.kind) ||
+        !isPositiveDecimalAmount(d.amount) ||
+        (d.currency !== null && d.currency !== undefined && !ALLOWED_CURRENCIES.includes(d.currency)) ||
+        !isValidCalendarDateISO(d.dateISO, contexto.now) ||
+        (d.note !== null && d.note !== undefined && typeof d.note !== "string") ||
+        !Array.isArray(pending.candidateAccountIds)
+      ) {
+        return emptyUsageResponse("Los datos de ese movimiento pendiente no son válidos. Repetí tu pedido.", {
+          pendingAction: null,
+        });
+      }
+      const validCandidateIds = pending.candidateAccountIds.filter(isUuid);
       const [accounts, categories, memories] = await Promise.all([
         listOwnAccounts(contexto.client, contexto.userId),
         listOwnCategories(contexto.client, contexto.userId),
         listAssistantMemories(contexto.client, contexto.userId),
       ]);
       const categoryRules = memories.filter((m): m is CategoryRuleMemory => m.memory_type === "category_rule");
-      const candidates = accounts.filter((a) => pending.candidateAccountIds.includes(a.id));
-      const accRes = resolveAccount([trimmed], candidates.length > 0 ? candidates : accounts, null, pending.draft.currency);
+      const candidates = accounts.filter((a) => validCandidateIds.includes(a.id));
+      const accRes = resolveAccount([trimmed], candidates.length > 0 ? candidates : accounts, null, d.currency);
       if (accRes.status === "resolved") {
+        const note = sanitizePendingNote(d.note);
+        const originalUserText = typeof d.originalUserText === "string" ? d.originalUserText : "";
         const catRes = resolveCategory(
-          pending.draft.kind,
+          d.kind,
           categories,
-          pending.draft.categoryHint,
-          pending.draft.note ?? pending.draft.originalUserText,
+          typeof d.categoryHint === "string" ? d.categoryHint : null,
+          note ?? originalUserText,
           null,
           categoryRules,
-          pending.draft.originalUserText,
+          originalUserText,
         );
         if (catRes.status === "missing") {
           return emptyUsageResponse("No encontré una categoría válida para ese movimiento.", {
@@ -422,13 +550,13 @@ export async function procesarMensaje(
             recordOperation: contexto.recordOperation,
           },
           {
-            kind: pending.draft.kind,
-            amount: pending.draft.amount,
+            kind: d.kind,
+            amount: d.amount.trim(),
             account: accRes.account,
             category: catRes.category,
-            dateISO: pending.draft.dateISO,
-            note: pending.draft.note,
-            currency: pending.draft.currency ?? accRes.account.currency_code,
+            dateISO: d.dateISO.trim(),
+            note,
+            currency: d.currency ?? accRes.account.currency_code,
           },
         );
         return emptyUsageResponse(res.reply, {

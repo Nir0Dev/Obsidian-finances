@@ -68,6 +68,7 @@ import {
 } from "./resolve.ts";
 
 export const SEMANTIC_SEARCH_MAX = 50;
+export const CONCEPT_CONFIRM_MAX = 100;
 export const SEMANTIC_MIN_SIMILARITY = 0.50;
 // Below this, unrelated notes score as high as related ones, so the user decides.
 export const SEMANTIC_CLEAR_SIMILARITY = 0.56;
@@ -1256,6 +1257,16 @@ export async function executeAssistantTool(
             reply: msg,
             dataText: msg,
             isEmpty: true,
+            embeddingTokens: search.embeddingTokens,
+            embeddingCostUsd: search.embeddingCostUsd,
+          };
+        }
+
+        if (clearIds.length > CONCEPT_CONFIRM_MAX) {
+          const msg = `Encontré más de ${CONCEPT_CONFIRM_MAX} movimientos para «${concept}». Acotá por fecha o categoría para poder calcular el total exacto.`;
+          return {
+            reply: msg,
+            dataText: msg,
             embeddingTokens: search.embeddingTokens,
             embeddingCostUsd: search.embeddingCostUsd,
           };

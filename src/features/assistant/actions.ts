@@ -17,6 +17,7 @@ import {
   type AssistantMemorySummary,
 } from "./memories";
 import { createOpenRouterClient } from "./openrouter";
+import { claimPendingActionRequest } from "./pending-claim";
 import { formatTransactionDeletedReply } from "./replies";
 import { foldText, isWithin24Hours } from "./resolve";
 import {
@@ -35,7 +36,24 @@ import {
 import type { PendingAssistantAction } from "./tools";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const YES_WORDS = new Set(["si", "dale", "ok", "okay", "confirmo", "confirmar", "de una", "si por favor", "claro", "adelante"]);
+const YES_WORDS = new Set([
+  "si",
+  "dale",
+  "ok",
+  "okay",
+  "confirmo",
+  "confirmar",
+  "de una",
+  "si por favor",
+  "claro",
+  "adelante",
+  "incluir todos",
+  "inclui todos",
+  "todos",
+  "recordalo",
+  "si recordalo",
+  "si, recordalo",
+]);
 
 function revalidateFinancialAndAssistantPages() {
   revalidatePath("/dashboard/transactions");
@@ -209,12 +227,12 @@ export async function sendAssistantMessageAction(
 
   // Item 6: Guard against concurrent confirmations of the SAME pendingAction (even with different client requestIds).
   if (pendingAction?.actionId && UUID_REGEX.test(pendingAction.actionId) && YES_WORDS.has(foldText(text).replace(/[.!?,]+$/g, ""))) {
-    const { data: actionClaimRows } = await service.rpc("assistant_claim_request", {
-      p_user_id: userId,
-      p_request_id: pendingAction.actionId,
-    });
-    const actionClaim = Array.isArray(actionClaimRows) ? actionClaimRows[0] : actionClaimRows;
-    if (actionClaim && !actionClaim.claimed) {
+    const actionClaim = await claimPendingActionRequest(service, userId, pendingAction.actionId);
+    if (actionClaim.status === "error") {
+      await releaseClaims();
+      return { ok: false, error: actionClaim.error };
+    }
+    if (actionClaim.status === "already_handled") {
       await service
         .from("assistant_requests")
         .update({ status: "completed", updated_at: new Date().toISOString() })
@@ -315,9 +333,9 @@ export async function sendAssistantMessageAction(
     });
   }
 
-  // Persist user + assistant messages (24h expiration; seq guarantees stable ordering) and check insert error!
+  // Persist user + assistant messages via service client (always using userId from auth.protect()).
   const expiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString();
-  const { error: insertMsgErr } = await client.from("assistant_messages").insert([
+  const { error: insertMsgErr } = await service.from("assistant_messages").insert([
     {
       user_id: userId,
       role: "user",
@@ -450,7 +468,8 @@ export async function undoAssistantTransactionAction(transactionId: string): Pro
 
   const now = new Date();
   const expiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString();
-  await client.from("assistant_messages").insert({
+  const service = getAssistantServiceClient();
+  const { error: insertMsgErr } = await service.from("assistant_messages").insert({
     user_id: userId,
     role: "assistant",
     content: undoReply,
@@ -463,6 +482,16 @@ export async function undoAssistantTransactionAction(transactionId: string): Pro
     listRecentAssistantMessages(userId),
     getAssistantUsageSummary(userId, Number(participant.monthly_budget_usd) || 1.0, now),
   ]);
+
+  if (insertMsgErr) {
+    return {
+      ok: false,
+      error:
+        "El movimiento se deshizo correctamente, pero no pudimos guardar el aviso en el chat. Recargá la página para ver el estado actualizado.",
+      messages,
+      usage,
+    };
+  }
 
   return { ok: true, messages, usage };
 }

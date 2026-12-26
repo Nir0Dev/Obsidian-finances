@@ -28,16 +28,25 @@ test("SQL asistente: migración, RLS, aislamiento entre dos usuarios, cupo atóm
     const accA = (await one("insert into accounts(name,kind,currency_code,opening_balance) values('Mercado Pago','wallet','ARS',10000) returning id")).id;
     const catA = (await one("insert into categories(name,kind) values('Comida','expense') returning id")).id;
     const txA = (await one("insert into transactions(kind,account_id,category_id,currency_code,amount,note,occurred_at) values('expense',$1,$2,'ARS',2500,'Café con amigos','2026-12-20T15:00:00-03:00') returning id", [accA, catA])).id;
-    await q("insert into assistant_messages(role,content) values('user','Hola A')");
-    await q("insert into assistant_messages(role,content,expires_at) values('user','Viejo A', now() - interval '1 hour')");
     await q(
       "insert into assistant_embeddings(source_type,source_id,transaction_id,model,content_hash,content_text,embedding) values('transaction',$1,$1,'baai/bge-m3','h1','Café con amigos · Comida',$2::vector)",
       [txA, makeUnitVector(0)],
     );
 
-    // Expired message is hidden by RLS immediately
+    // Authenticated user CANNOT insert or delete assistant_messages (server-only writes)
+    await assert.rejects(q("insert into assistant_messages(role,content) values('user','Forjado A')"), /permission denied/);
+    await assert.rejects(q("delete from assistant_messages where user_id='user_a'"), /permission denied/);
+
+    // Only service_role can insert messages
+    await db.exec("reset role; set role service_role");
+    await q("insert into assistant_messages(user_id,role,content) values('user_a','user','Hola A')");
+    await q("insert into assistant_messages(user_id,role,content,expires_at) values('user_a','user','Viejo A', now() - interval '1 hour')");
+
+    // Expired message is hidden by RLS immediately, while valid own message IS readable
+    await login("user_a");
     const msgsA = await q("select content from assistant_messages");
     assert.deepEqual(msgsA.map((m) => m.content), ["Hola A"]);
+    await assert.rejects(q("delete from assistant_messages"), /permission denied/);
 
     // User A cannot self-enable participant or modify usage/operations
     await assert.rejects(q("insert into assistant_participants(user_id) values('user_a')"), /permission denied/);
@@ -74,16 +83,15 @@ test("SQL asistente: migración, RLS, aislamiento entre dos usuarios, cupo atóm
     assert.equal(Number(deleted), 1);
 
     // Item 4: >50 messages ordering returns the 50 MOST RECENT in stable chronological order (seq tie-breaker)
-    await db.exec("reset role; set role authenticated");
-    await q("select set_config('request.jwt.claims', $1, false)", [JSON.stringify({ sub: "user_a", role: "authenticated" })]);
     const sameTs = "2026-12-26T16:00:00Z";
     for (let i = 1; i <= 55; i++) {
-      await q("insert into assistant_messages(role,content,created_at) values($1,$2,$3)", [
+      await q("insert into assistant_messages(user_id,role,content,created_at) values('user_a',$1,$2,$3)", [
         i % 2 === 1 ? "user" : "assistant",
         `msg-${i}`,
         sameTs,
       ]);
     }
+    await login("user_a");
     const latest50 = (await q("select content, seq from assistant_messages order by created_at desc, seq desc limit 50")).reverse();
     assert.equal(latest50.length, 50);
     assert.equal(latest50[0].content, "msg-6");
